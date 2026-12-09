@@ -3,68 +3,8 @@ import { format, parseISO } from 'date-fns';
 import { useExamTimetable } from '../store/examTimetable';
 import { createId } from '../lib/id';
 import { useStore } from '../store/AppStore';
-import {
-  Add,
-  Chip,
-  Hero,
-  Icon,
-  Panel,
-  Pill,
-  PLAN_NAV,
-  Progress,
-  SectionNav,
-  type Tone,
-} from '../reference/Reference';
+import { Add, Chip, Hero, Icon, Panel, Pill, PLAN_NAV, SectionNav } from '../reference/Reference';
 import type { ExamTimetableEntry } from '../types';
-
-const SAMPLE_EXAMS = [
-  {
-    title: 'Operating Systems',
-    meta: 'Tue 15 Dec · 10:00 · Hall 2 · Seat A-14',
-    percent: 40,
-    chips: [
-      { tone: 'am' as Tone, label: 'Revising' },
-      { tone: 'hp' as Tone, label: '8 days' },
-    ],
-    outline: true,
-    icon: 'file' as const,
-  },
-  {
-    title: 'DBMS',
-    meta: 'Fri 18 Dec · 10:00 · Hall 1',
-    percent: 15,
-    chips: [
-      { tone: 'lo' as Tone, label: 'Scheduled' },
-      { tone: 'am' as Tone, label: '11 days' },
-    ],
-    icon: 'file' as const,
-  },
-  {
-    title: 'Computer Networks',
-    meta: 'Wed 23 Dec · 14:00 · Hall 4',
-    percent: 5,
-    chips: [
-      { tone: 'lo' as Tone, label: 'Scheduled' },
-      { tone: 'lo' as Tone, label: '16 days' },
-    ],
-    icon: 'file' as const,
-  },
-  {
-    title: 'Data Structures',
-    meta: 'Sat 28 Nov · 10:00',
-    percent: 0,
-    chips: [{ tone: 'im' as Tone, label: 'Completed' }],
-    icon: 'check' as const,
-  },
-];
-
-const SYLLABUS = [
-  'M1 Introduction',
-  'M2 Process management',
-  'M3 Deadlocks',
-  'M4 Memory management',
-  'M5 File systems',
-];
 
 type Draft = {
   subject: string;
@@ -85,13 +25,18 @@ export function ExamTimetablePage() {
   const [editing, setEditing] = useState<ExamTimetableEntry | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(EMPTY_DRAFT);
   const [deleting, setDeleting] = useState<ExamTimetableEntry | null>(null);
-  const [ticks, setTicks] = useState<Record<number, boolean>>({ 0: true, 1: true });
 
   const realExams = useMemo(() => {
     const sorted = [...exams.items].sort((a, b) => a.date.localeCompare(b.date));
     if (descending) sorted.reverse();
     return sorted;
   }, [exams.items, descending]);
+  const nextExam = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return [...exams.items]
+      .filter((exam) => !exam.completed && exam.date >= today)
+      .sort((a, b) => a.date.localeCompare(b.date))[0];
+  }, [exams.items]);
 
   const addExam = () => {
     if (!draft.date) {
@@ -148,15 +93,31 @@ export function ExamTimetablePage() {
         eyebrow="Exam schedule"
         title="Know Your Countdown"
         note={
-          <div className="note">
-            <span className="ic">
-              <Icon name="clock" />
-            </span>
-            <div>
-              <b>Next: Operating Systems</b>
-              <span>15 Dec · 10:00 · Hall 2</span>
+          nextExam ? (
+            <div className="note">
+              <span className="ic">
+                <Icon name="clock" />
+              </span>
+              <div>
+                <b>Next: {nextExam.subject}</b>
+                <span>
+                  {format(parseISO(nextExam.date), 'd MMM')}
+                  {nextExam.startTime ? ` · ${nextExam.startTime}` : ''}
+                  {nextExam.room ? ` · ${nextExam.room}` : ''}
+                </span>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="note">
+              <span className="ic">
+                <Icon name="clock" />
+              </span>
+              <div>
+                <b>No upcoming exams</b>
+                <span>Add an exam to start your countdown.</span>
+              </div>
+            </div>
+          )
         }
         actions={
           <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
@@ -215,22 +176,21 @@ export function ExamTimetablePage() {
         <section className="gl m1">
           <div className="ct">Next Exam In</div>
           <span className="pb">
-            <Icon name="pause" />
+            <Icon name="clock" />
           </span>
-          <div className="val">8 days</div>
+          <div className="val">
+            {nextExam
+              ? `${Math.max(0, Math.ceil((parseISO(nextExam.date).getTime() - Date.now()) / 86_400_000))} days`
+              : '—'}
+          </div>
         </section>
         <section className="gl m2">
-          <div className="ct">Syllabus Revised</div>
-          <div className="val">40%</div>
-          <span className="nt">OS · 2 of 5 modules</span>
+          <div className="ct">Scheduled exams</div>
+          <div className="val">{realExams.filter((exam) => !exam.completed).length}</div>
         </section>
         <section className="gl m4">
-          <div className="ct">Study days before OS</div>
-          <div style={{ marginTop: 14, fontSize: 14, color: '#c9c8cc' }}>
-            Weekdays free · 6<br />
-            Class days · 2
-          </div>
-          <div className="val">6 days</div>
+          <div className="ct">Completed exams</div>
+          <div className="val">{realExams.filter((exam) => exam.completed).length}</div>
         </section>
       </div>
 
@@ -248,92 +208,64 @@ export function ExamTimetablePage() {
               Date
             </button>
           </div>
-          {realExams.length > 0
-            ? realExams.map((exam) => (
-                <div className="rw" key={exam.id}>
-                  <Icon name={exam.completed ? 'check' : 'file'} />
-                  <span className="g1">
-                    {exam.subject}
-                    <small>
-                      {format(parseISO(exam.date), 'EEE d MMM')}
-                      {exam.courseCode ? ` · ${exam.courseCode}` : ''}
-                      {exam.room ? ` · ${exam.room}` : ''}
-                    </small>
-                  </span>
-                  {exam.semester && <Chip tone="lo">{exam.semester}</Chip>}
-                  <Chip tone={exam.completed ? 'im' : 'am'}>
-                    {exam.completed ? 'Completed' : 'Scheduled'}
-                  </Chip>
-                  <button
-                    type="button"
-                    className="ib sr-only"
-                    aria-label={`Mark ${exam.subject} completed`}
-                    onClick={() => exams.update(exam.id, { completed: true })}
-                  >
-                    <Icon name="check" />
-                  </button>
-                  <button
-                    type="button"
-                    className="pill d s sr-only"
-                    aria-label={`Edit ${exam.subject}`}
-                    onClick={() => {
-                      setEditing(exam);
-                      setEditDraft({
-                        subject: exam.subject,
-                        courseCode: exam.courseCode ?? '',
-                        semester: exam.semester ?? '',
-                        date: exam.date,
-                      });
-                    }}
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    className="ib sr-only"
-                    aria-label={`Delete ${exam.subject}`}
-                    onClick={() => setDeleting(exam)}
-                  >
-                    <Icon name="close" />
-                  </button>
-                </div>
-              ))
-            : SAMPLE_EXAMS.map((exam) => (
-                <div
-                  className="rw"
-                  key={exam.title}
-                  style={exam.outline ? { outline: '1px solid #ffb02e' } : undefined}
+          {realExams.length > 0 ? (
+            realExams.map((exam) => (
+              <div className="rw" key={exam.id}>
+                <Icon name={exam.completed ? 'check' : 'file'} />
+                <span className="g1">
+                  {exam.subject}
+                  <small>
+                    {format(parseISO(exam.date), 'EEE d MMM')}
+                    {exam.courseCode ? ` · ${exam.courseCode}` : ''}
+                    {exam.room ? ` · ${exam.room}` : ''}
+                  </small>
+                </span>
+                {exam.semester && <Chip tone="lo">{exam.semester}</Chip>}
+                <Chip tone={exam.completed ? 'im' : 'am'}>
+                  {exam.completed ? 'Completed' : 'Scheduled'}
+                </Chip>
+                <button
+                  type="button"
+                  className="ib sr-only"
+                  aria-label={`Mark ${exam.subject} completed`}
+                  onClick={() => exams.update(exam.id, { completed: true })}
                 >
-                  <Icon name={exam.icon} />
-                  <span className="g1">
-                    {exam.title}
-                    <small>{exam.meta}</small>
-                    {exam.percent > 0 && <Progress percent={exam.percent} />}
-                  </span>
-                  {exam.chips.map((chip) => (
-                    <Chip key={chip.label} tone={chip.tone}>
-                      {chip.label}
-                    </Chip>
-                  ))}
-                </div>
-              ))}
+                  <Icon name="check" />
+                </button>
+                <button
+                  type="button"
+                  className="pill d s sr-only"
+                  aria-label={`Edit ${exam.subject}`}
+                  onClick={() => {
+                    setEditing(exam);
+                    setEditDraft({
+                      subject: exam.subject,
+                      courseCode: exam.courseCode ?? '',
+                      semester: exam.semester ?? '',
+                      date: exam.date,
+                    });
+                  }}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="ib sr-only"
+                  aria-label={`Delete ${exam.subject}`}
+                  onClick={() => setDeleting(exam)}
+                >
+                  <Icon name="close" />
+                </button>
+              </div>
+            ))
+          ) : (
+            <p className="text-subtle py-1 text-sm">No exams scheduled yet.</p>
+          )}
         </Panel>
 
         <Panel>
-          <h3>OS syllabus</h3>
-          <span className="eb">Readiness comes from these ticks</span>
-          {SYLLABUS.map((item, index) => (
-            <label className="rw c" key={item}>
-              <input
-                type="checkbox"
-                checked={ticks[index] ?? false}
-                onChange={(event) =>
-                  setTicks((state) => ({ ...state, [index]: event.target.checked }))
-                }
-              />
-              <span className="g1">{item}</span>
-            </label>
-          ))}
+          <h3>Exam notes</h3>
+          <p className="text-subtle py-1 text-sm">No exam notes yet.</p>
         </Panel>
       </div>
 

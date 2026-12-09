@@ -2,65 +2,7 @@ import { useRef, useState } from 'react';
 import { useStore } from '../store/AppStore';
 import { useMaterials } from '../store/materials';
 import { createId } from '../lib/id';
-import {
-  Add,
-  Chip,
-  Icon,
-  Panel,
-  Pill,
-  Progress,
-  LIBRARY_NAV,
-  SectionNav,
-  type Tone,
-} from '../reference/Reference';
-
-const FOLDERS = [
-  { name: 'Operating Systems', count: 6, selected: true },
-  { name: 'DBMS', count: 4 },
-  { name: 'Networks', count: 3 },
-  { name: 'Data Structures', count: 3 },
-  { name: 'Past papers', count: 2 },
-];
-
-const FILES = [
-  {
-    name: 'Module 3 notes.pdf',
-    type: 'Notes',
-    tone: 'lo' as Tone,
-    size: '2.1 MB',
-    icon: 'file' as const,
-    studied: true,
-    selected: true,
-  },
-  {
-    name: 'Scheduling slides.pdf',
-    type: 'Slides',
-    tone: 'lo' as Tone,
-    size: '4.8 MB',
-    icon: 'file' as const,
-  },
-  {
-    name: 'Deadlocks explained · YouTube',
-    type: 'Video',
-    tone: 'am' as Tone,
-    size: 'Link',
-    icon: 'link' as const,
-  },
-  {
-    name: 'Lab manual · Drive',
-    type: 'Lab',
-    tone: 'lo' as Tone,
-    size: 'Link',
-    icon: 'link' as const,
-  },
-  {
-    name: '2024 question paper.pdf',
-    type: 'Past paper',
-    tone: 'am' as Tone,
-    size: '0.6 MB',
-    icon: 'file' as const,
-  },
-];
+import { Add, Chip, Icon, Panel, Pill, LIBRARY_NAV, SectionNav } from '../reference/Reference';
 
 export function MaterialsPage() {
   const { studyResources, toast } = useStore();
@@ -70,7 +12,17 @@ export function MaterialsPage() {
   const [addingLink, setAddingLink] = useState(false);
   const [linkTitle, setLinkTitle] = useState('');
   const [linkUrl, setLinkUrl] = useState('');
-  const [studied, setStudied] = useState<Record<string, boolean>>({ 'Module 3 notes.pdf': true });
+
+  const files = materials.metadata.files;
+  const folders = materials.metadata.folders;
+  const links = studyResources.items;
+  const totalBytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
+  const visibleFiles = files.filter((file) =>
+    file.name.toLowerCase().includes(search.toLowerCase()),
+  );
+  const visibleLinks = links.filter((link) =>
+    link.title.toLowerCase().includes(search.toLowerCase()),
+  );
 
   const upload = async (file?: File) => {
     if (!file) return;
@@ -112,7 +64,10 @@ export function MaterialsPage() {
       <SectionNav items={LIBRARY_NAV} active="/materials" />
       <div className="wh">
         <div>
-          <div className="eb">18 items · 42 MB on this device</div>
+          <div className="eb">
+            {files.length + links.length} item{files.length + links.length === 1 ? '' : 's'} ·{' '}
+            {Math.round(totalBytes / 1024)} KB on this device
+          </div>
           <h2 className="t">Study materials</h2>
         </div>
         <span className="sp" />
@@ -167,88 +122,55 @@ export function MaterialsPage() {
             onChange={(event) => setSearch(event.target.value)}
           />
         </div>
-        <span className="eb">Storage</span>
-        <Progress percent={20} style={{ width: 160, margin: 0 }} />
-        <span className="eb">Large files: link from Drive</span>
       </div>
 
       <div className="cols a3" style={{ marginTop: 0 }}>
         <Panel style={{ margin: 0 }}>
           <h3>Folders</h3>
-          {FOLDERS.map((folder) => (
-            <div
-              className="rw c"
-              key={folder.name}
-              style={folder.selected ? { outline: '1px solid #ffb02e' } : undefined}
-            >
-              <Icon name="folder" />
-              <span className="g1">{folder.name}</span>
-              <span className="eb">{folder.count}</span>
-            </div>
-          ))}
-        </Panel>
-
-        <Panel style={{ margin: 0 }}>
-          <h3>Operating Systems</h3>
-          <div className="dz">Drop files here or choose from device</div>
-          {FILES.filter((file) => file.name.toLowerCase().includes(search.toLowerCase())).map(
-            (file) => (
-              <div
-                className="rw c"
-                key={file.name}
-                style={file.selected ? { outline: '1px solid #ffb02e' } : undefined}
-              >
-                <input
-                  type="checkbox"
-                  aria-label={`Studied ${file.name}`}
-                  checked={studied[file.name] ?? false}
-                  onChange={(event) =>
-                    setStudied((state) => ({ ...state, [file.name]: event.target.checked }))
-                  }
-                />
-                <Icon name={file.icon} />
-                <span className="g1">{file.name}</span>
-                <Chip tone={file.tone}>{file.type}</Chip>
-                <span className="eb">{file.size}</span>
+          {folders.length === 0 ? (
+            <p className="text-subtle py-1 text-sm">No folders yet.</p>
+          ) : (
+            folders.map((folder) => (
+              <div className="rw c" key={folder.id}>
+                <Icon name="folder" />
+                <span className="g1">{folder.name}</span>
               </div>
-            ),
+            ))
           )}
-          {materials.metadata.files.map((file) => (
-            <div className="rw c" key={file.id}>
-              <Icon name="file" />
-              <span className="g1">{file.name}</span>
-              <Chip tone="lo">Uploaded</Chip>
-              <span className="eb">{Math.round(file.sizeBytes / 1024)} KB</span>
-            </div>
-          ))}
         </Panel>
 
         <Panel style={{ margin: 0 }}>
-          <h3>Module 3 notes.pdf</h3>
-          <div className="pdf" style={{ marginTop: 12 }}>
-            <i style={{ width: '60%', height: 12, background: '#8a8880' }} />
-            <i />
-            <i />
-            <i style={{ width: '80%' }} />
-            <i />
-            <i style={{ width: '55%' }} />
-            <i />
-            <i style={{ width: '70%' }} />
-          </div>
-          <p className="eb" style={{ marginTop: 12 }}>
-            Page 1 of 12 · marked studied
-          </p>
-          <p>
-            <Pill dark small>
-              Open
-            </Pill>{' '}
-            <Pill dark small>
-              Move
-            </Pill>{' '}
-            <Pill dark small>
-              Rename
-            </Pill>
-          </p>
+          <h3>Files</h3>
+          <div className="dz">Drop files here or choose from device</div>
+          {visibleFiles.length === 0 ? (
+            <p className="text-subtle py-1 text-sm">No files uploaded yet.</p>
+          ) : (
+            visibleFiles.map((file) => (
+              <div className="rw c" key={file.id}>
+                <Icon name="file" />
+                <span className="g1">{file.name}</span>
+                <Chip tone="lo">Uploaded</Chip>
+                <span className="eb">{Math.round(file.sizeBytes / 1024)} KB</span>
+              </div>
+            ))
+          )}
+        </Panel>
+
+        <Panel style={{ margin: 0 }}>
+          <h3>Resource links</h3>
+          {visibleLinks.length === 0 ? (
+            <p className="text-subtle py-1 text-sm">No resource links yet.</p>
+          ) : (
+            visibleLinks.map((link) => (
+              <div className="rw c" key={link.id}>
+                <Icon name="link" />
+                <a className="g1" href={link.url} target="_blank" rel="noreferrer">
+                  {link.title}
+                </a>
+                <Chip tone="am">Link</Chip>
+              </div>
+            ))
+          )}
         </Panel>
       </div>
     </>

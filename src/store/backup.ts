@@ -278,18 +278,27 @@ async function commitRestore(
     if (mode === 'replace') {
       for (const key of Object.keys(snapshot.storage)) profileStorage.removeItem(key);
     }
+    const announcements: Array<{ key: string; value: string | null }> = [];
+    const writtenKeys = new Set<string>();
     for (const [key, value] of Object.entries(prepared.data)) {
-      if (!profileStorage.setItem(key, JSON.stringify(value))) {
+      const raw = JSON.stringify(value);
+      if (!profileStorage.setItem(key, raw)) {
         throw new Error(profileStorage.reason ?? `Could not persist "${key}".`);
       }
+      writtenKeys.add(key);
+      announcements.push({ key, value: raw });
     }
     if (mode === 'replace') {
+      // Keys that were removed by the replacement must also clear mounted stores.
+      for (const key of Object.keys(snapshot.storage)) {
+        if (!writtenKeys.has(key)) announcements.push({ key, value: null });
+      }
       if (!legacy) await profileBlobs.replaceAll(prepared.blobs);
     } else {
       for (const entry of prepared.blobs) await profileBlobs.put(entry.id, entry.blob);
-      for (const [key, value] of Object.entries(prepared.data))
-        announceLocalStorageChange({ key, value: JSON.stringify(value), profileId });
     }
+    // Refresh mounted stores only after metadata and attachments are consistent.
+    for (const change of announcements) announceLocalStorageChange({ ...change, profileId });
     onProgress?.({
       phase: 'complete',
       completed: prepared.blobs.length,
@@ -635,6 +644,10 @@ async function restoreSnapshotForProfile(
   }
   if (isRestoreSnapshot(snapshot) && snapshot.blobs)
     await materialBlobs.forProfile(profileId).replaceAll(snapshot.blobs);
+  // Undo and rollback are external writes too: refresh mounted stores to the
+  // restored values instead of leaving imported state in memory.
+  for (const [key, value] of Object.entries(storageSnapshot))
+    announceLocalStorageChange({ key, value, profileId });
 }
 
 export function pickBackupFile(): Promise<File | null> {

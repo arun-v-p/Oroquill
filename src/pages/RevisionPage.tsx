@@ -1,121 +1,71 @@
-import { useState } from 'react';
-import {
-  Add,
-  Chip,
-  Panel,
-  Pill,
-  Progress,
-  STUDY_NAV,
-  SectionNav,
-  Segmented,
-  type Tone,
-} from '../reference/Reference';
+import { format, parseISO } from 'date-fns';
+import { useStore } from '../store/AppStore';
+import { Chip, Panel, Progress, STUDY_NAV, SectionNav } from '../reference/Reference';
 
-const DAYS: { label: string; count: number; tone: Tone }[] = [
-  { label: 'Mon 3', count: 3, tone: 'hp' },
-  { label: 'Tue 2', count: 2, tone: 'am' },
-  { label: 'Wed 1', count: 1, tone: 'lo' },
-  { label: 'Thu 0', count: 0, tone: 'lo' },
-  { label: 'Fri 2', count: 2, tone: 'lo' },
-  { label: 'Sat 1', count: 1, tone: 'lo' },
-  { label: 'Sun 0', count: 0, tone: 'lo' },
-];
-
-const DUE = [
-  { title: 'Paging', meta: 'Operating Systems · review #3 · next in 7 days', confidence: 3 },
-  {
-    title: 'Deadlock conditions',
-    meta: 'Operating Systems · review #2 · next in 3 days',
-    confidence: 4,
-  },
-  { title: 'Joins', meta: 'DBMS · review #1 · next in 3 days', confidence: 2 },
-];
-
-const TOPICS = [
-  { title: 'Deadlocks', meta: 'OS · linked: note, exam', percent: 80 },
-  { title: 'CPU scheduling', meta: 'OS · linked: exam', percent: 55 },
-  { title: 'Normalisation', meta: 'DBMS · linked: note', percent: 30 },
-];
-
+/** Displays only revision plans already persisted in this account's store. */
 export function RevisionPage() {
-  const [view, setView] = useState<'Today' | 'Week' | 'All'>('Today');
-  const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
+  const { revisionPlans } = useStore();
+  const plans = revisionPlans.items;
+  const sessions = plans.flatMap((plan) => plan.sessions);
+  const done = sessions.filter((session) => session.completed).length;
+  const percent = sessions.length === 0 ? 0 : Math.round((done / sessions.length) * 100);
 
   return (
     <>
       <SectionNav items={STUDY_NAV} active="/revision" />
       <div className="wh">
         <div>
-          <div className="eb">Spaced review · +1, +3, +7, +21 days</div>
+          <div className="eb">
+            {plans.length} plan{plans.length === 1 ? '' : 's'} · {done} of {sessions.length}{' '}
+            sessions complete
+          </div>
           <h2 className="t">Revision</h2>
         </div>
-        <span className="sp" />
-        <Segmented
-          options={['Today', 'Week', 'All'] as const}
-          value={view}
-          onChange={setView}
-          label="Revision range"
-        />
-        <Add label="Topic" />
       </div>
 
-      <div className="dr" style={{ marginTop: 0 }}>
-        {DAYS.map((day) => (
-          <Chip key={day.label} tone={day.tone}>
-            {day.label}
-          </Chip>
-        ))}
-        <span className="sp" />
-        <span className="eb">9 reviews this week · 7 of 16 topics revised</span>
-      </div>
-
-      <div className="cols a21" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0 }}>
-          <h3>Due today</h3>
-          {DUE.map((item) => (
-            <div className="rw" key={item.title}>
-              <span className="g1">
-                {item.title}
-                <small>{item.meta}</small>
-              </span>
-              <span className="cf" role="img" aria-label={`Confidence ${item.confidence} of 5`}>
-                {Array.from({ length: 5 }, (_, index) => (
-                  <i key={index} className={index < item.confidence ? 'on' : undefined} />
-                ))}
-              </span>
-              <Pill
-                small
-                onClick={() => setReviewed((state) => ({ ...state, [item.title]: true }))}
-              >
-                {reviewed[item.title] ? 'Reviewed' : 'Reviewed'}
-              </Pill>
-            </div>
-          ))}
-          <h3 style={{ marginTop: 22 }}>Tomorrow</h3>
-          <div className="rw c">
-            <span className="g1">
-              TCP handshake <span className="eb">· Networks</span>
-            </span>
-            <Chip tone="am">Tomorrow</Chip>
-          </div>
+      {plans.length === 0 ? (
+        <Panel style={{ marginTop: 0 }}>
+          <p className="text-subtle py-1 text-sm">No revision plans yet.</p>
         </Panel>
+      ) : (
+        <div className="cols a21" style={{ marginTop: 0 }}>
+          <Panel style={{ margin: 0 }}>
+            {plans.map((plan) => (
+              <section key={plan.id} aria-label={plan.title}>
+                <h3>{plan.title}</h3>
+                <p className="eb" style={{ marginTop: 4 }}>
+                  Exam {format(parseISO(plan.examAt), 'd MMM, HH:mm')} · {plan.status}
+                </p>
+                {plan.sessions.length === 0 ? (
+                  <p className="text-subtle py-1 text-sm">No sessions in this plan.</p>
+                ) : (
+                  plan.sessions.map((session) => (
+                    <div className="rw c" key={session.id}>
+                      <span className="g1">
+                        {format(parseISO(`${session.scheduledDate}T12:00:00`), 'EEE d MMM')}
+                        <small>
+                          {session.scheduledTime} · {session.durationMinutes}m
+                        </small>
+                      </span>
+                      <Chip tone={session.completed ? 'im' : 'am'}>
+                        {session.completed ? 'Completed' : 'Scheduled'}
+                      </Chip>
+                    </div>
+                  ))
+                )}
+              </section>
+            ))}
+          </Panel>
 
-        <Panel style={{ margin: 0 }}>
-          <h3>Topic progress</h3>
-          {TOPICS.map((topic) => (
-            <div className="rw c" key={topic.title}>
-              <span className="g1">
-                {topic.title}
-                <small>{topic.meta}</small>
-                <Progress percent={topic.percent} />
-              </span>
-            </div>
-          ))}
-          <p className="eb" style={{ marginTop: 16 }}>
-            Rate confidence after each review. Low scores come back sooner.
-          </p>
-        </Panel>
-      </div>
+          <Panel style={{ margin: 0 }}>
+            <h3>Progress</h3>
+            <Progress percent={percent} />
+            <p className="eb" style={{ marginTop: 12 }}>
+              {done} of {sessions.length} sessions complete
+            </p>
+          </Panel>
+        </div>
+      )}
     </>
   );
 }

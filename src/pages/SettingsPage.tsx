@@ -32,13 +32,6 @@ const SECTIONS = [
   'Account & sync',
   'Preferences',
 ];
-const SUBJECTS: { name: string; color: string }[] = [
-  { name: 'Data Structures', color: '#ffb02e' },
-  { name: 'Operating Systems', color: '#4f9dff' },
-  { name: 'Computer Networks', color: '#3fd68c' },
-  { name: 'DBMS', color: '#e8588f' },
-];
-
 export function SettingsPage() {
   const { settings, updateSettings, toast, tasks, deadlines, timetable, notes, planner } =
     useStore();
@@ -56,10 +49,6 @@ export function SettingsPage() {
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [attendanceMinimum, setAttendanceMinimum] = useState('75');
-  const [glow, setGlow] = useState(true);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [timerSound, setTimerSound] = useState(true);
 
   const exportBackup = () => {
     try {
@@ -194,15 +183,7 @@ export function SettingsPage() {
 
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
           <Panel style={{ margin: 0 }}>
-            <SectionHead
-              title="Backup & restore"
-              action={
-                <Chip tone="am" className="ml-auto">
-                  Last backup: never
-                </Chip>
-              }
-              style={{ marginBottom: 6 }}
-            />
+            <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
             <span className="eb">Your data lives on this device. Back up regularly.</span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
@@ -247,53 +228,20 @@ export function SettingsPage() {
                   ? 'Merge keeps existing data'
                   : 'Replace overwrites existing data'}
               </span>
-              <span className="sp" />
-              <span className="eb">Remind me</span>
-              <div style={{ width: 150 }}>
-                <select
-                  aria-label="Backup reminder"
-                  defaultValue="Every week"
-                  style={{ margin: 0 }}
-                >
-                  <option>Every week</option>
-                  <option>Every month</option>
-                </select>
-              </div>
             </div>
           </Panel>
 
           <Panel style={{ margin: 0 }}>
-            <h3>Academic setup</h3>
-            <div className="cols a11" style={{ marginTop: 8 }}>
-              <label className="f" style={{ margin: 0 }}>
-                Scheme
-                <select defaultValue="KTU 2019">
-                  <option>KTU 2019</option>
-                </select>
-              </label>
-              <label className="f" style={{ margin: 0 }}>
-                Semester
-                <select defaultValue="Semester 5">
-                  <option>Semester 5</option>
-                </select>
-              </label>
-            </div>
-            <label className="f">
-              Attendance minimum (%)
-              <input
-                type="number"
-                value={attendanceMinimum}
-                onChange={(event) => setAttendanceMinimum(event.target.value)}
-              />
-            </label>
-            <h3 style={{ marginTop: 18 }}>Subjects</h3>
-            {SUBJECTS.map((subject) => (
-              <div className="rw c" key={subject.name}>
-                <span className="sw2" style={{ background: subject.color }} />
-                <span className="g1">{subject.name}</span>
-                <span className="eb">Colour</span>
-              </div>
-            ))}
+            <h3>Subjects</h3>
+            {materials.metadata.subjects.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">No subjects yet.</p>
+            ) : (
+              materials.metadata.subjects.map((subject) => (
+                <div className="rw c" key={subject.id}>
+                  <span className="g1">{subject.name}</span>
+                </div>
+              ))
+            )}
           </Panel>
 
           <div className="cols a11" style={{ margin: 0 }}>
@@ -335,22 +283,6 @@ export function SettingsPage() {
                   System
                 </button>
               </div>
-              <label className="rw c">
-                <span className="g1">Glow effects</span>
-                <input
-                  type="checkbox"
-                  checked={glow}
-                  onChange={(event) => setGlow(event.target.checked)}
-                />
-              </label>
-              <label className="rw c">
-                <span className="g1">Reduce motion</span>
-                <input
-                  type="checkbox"
-                  checked={reduceMotion}
-                  onChange={(event) => setReduceMotion(event.target.checked)}
-                />
-              </label>
             </Panel>
 
             <Panel style={{ margin: 0 }}>
@@ -425,14 +357,6 @@ export function SettingsPage() {
                   Email link
                 </Link>
               </p>
-              <label className="rw c">
-                <span className="g1">Timer sound</span>
-                <input
-                  type="checkbox"
-                  checked={timerSound}
-                  onChange={(event) => setTimerSound(event.target.checked)}
-                />
-              </label>
               <label className="rw c">
                 <span className="g1">Week starts Monday</span>
                 <input

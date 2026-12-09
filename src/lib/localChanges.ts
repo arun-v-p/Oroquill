@@ -13,10 +13,15 @@ export interface LocalStorageChange {
   key: string;
   value: string | null;
   profileId?: StorageProfileId;
+  /** Identifies the writer so a hook can ignore its own announcement. */
+  sourceId?: symbol;
 }
 
 export function announceLocalStorageChange(
-  change: Omit<LocalStorageChange, 'profileId'> & { profileId?: StorageProfileId },
+  change: Omit<LocalStorageChange, 'profileId' | 'sourceId'> & {
+    profileId?: StorageProfileId;
+    sourceId?: symbol;
+  },
 ): void {
   window.dispatchEvent(
     new CustomEvent<LocalStorageChange>(LOCAL_STORAGE_CHANGE, {

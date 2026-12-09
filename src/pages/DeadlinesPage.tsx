@@ -25,78 +25,6 @@ type Row = {
   deadline?: Deadline;
 };
 
-const SAMPLE_ROWS: { heading: string; rows: Row[] }[] = [
-  {
-    heading: 'Overdue',
-    rows: [
-      {
-        id: 's1',
-        title: 'Python lab record',
-        meta: '· Python · was due Sat',
-        chips: [
-          { tone: 'hp', label: 'High priority' },
-          { tone: 'hp', label: 'Overdue 2d' },
-        ],
-      },
-      {
-        id: 's2',
-        title: 'CD assignment 2',
-        meta: '· Compiler Design · was due Fri',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'hp', label: 'Overdue 3d' },
-        ],
-      },
-    ],
-  },
-  {
-    heading: 'Today & tomorrow',
-    rows: [
-      {
-        id: 's3',
-        title: 'OS assignment 3',
-        meta: '· Operating Systems · 18:00 · 2/3 subtasks',
-        chips: [
-          { tone: 'hp', label: 'High priority' },
-          { tone: 'am', label: 'In progress' },
-        ],
-      },
-      {
-        id: 's4',
-        title: 'CN lab report',
-        meta: '· Networks · tomorrow',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'lo', label: 'Not started' },
-        ],
-      },
-    ],
-  },
-  {
-    heading: 'This week',
-    rows: [
-      {
-        id: 's5',
-        title: 'DS mini project',
-        meta: '· Data Structures · 11 Dec',
-        chips: [
-          { tone: 'lo', label: 'Low Priority' },
-          { tone: 'am', label: 'In progress' },
-        ],
-      },
-      {
-        id: 's6',
-        title: 'DBMS record',
-        meta: '· DBMS · 10 Dec',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'lo', label: 'Not started' },
-        ],
-      },
-    ],
-  },
-];
-
 const PRIORITY_TONE: Record<Priority, Tone> = { low: 'lo', medium: 'im', high: 'hp' };
 
 /** Minimal, honest quick-add: title + optional weekday/time + !priority. */
@@ -150,8 +78,7 @@ export function DeadlinesPage() {
   const [filter, setFilter] = useState<'All' | 'Overdue' | 'Today' | 'Upcoming'>('All');
   const [groupBy, setGroupBy] = useState('Due date');
   const [selected, setSelected] = useState<Deadline | null>(null);
-  const [editTitle, setEditTitle] = useState('OS assignment 3');
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [editTitle, setEditTitle] = useState('');
 
   const active = useMemo(
     () => sortDeadlines(selectActiveDeadlines(deadlines.items)),
@@ -178,30 +105,32 @@ export function DeadlinesPage() {
     setEditTitle(row.deadline.title);
   };
 
-  const groups: { heading: string; rows: Row[] }[] = active.length
-    ? [
-        {
-          heading: 'Active deadlines',
-          rows: active.map((deadline) => ({
-            id: deadline.id,
-            title: deadline.title,
-            meta: `· ${deadline.subject}${deadline.dueTime ? ` · ${deadline.dueTime}` : ''} · ${format(parseISO(deadline.dueDate), 'd MMM')}`,
-            chips: [
-              { tone: PRIORITY_TONE[deadline.priority], label: `${deadline.priority} priority` },
-              {
-                tone: deadlineStatus(deadline) === 'overdue' ? 'hp' : 'am',
-                label: deadlineStatus(deadline),
-              },
-            ],
-            deadline,
-          })),
-        },
-      ]
-    : filter === 'Overdue' || filter === 'Today'
-      ? SAMPLE_ROWS.filter((group) =>
-          filter === 'Overdue' ? group.heading === 'Overdue' : group.heading === 'Today & tomorrow',
-        )
-      : SAMPLE_ROWS;
+  const groups: { heading: string; rows: Row[] }[] = [
+    {
+      heading: 'Active deadlines',
+      rows: active
+        .filter((deadline) => {
+          if (filter === 'All') return true;
+          const status = deadlineStatus(deadline);
+          if (filter === 'Overdue') return status === 'overdue';
+          if (filter === 'Today') return status === 'today';
+          return status !== 'overdue' && status !== 'today';
+        })
+        .map((deadline) => ({
+          id: deadline.id,
+          title: deadline.title,
+          meta: `· ${deadline.subject}${deadline.dueTime ? ` · ${deadline.dueTime}` : ''} · ${format(parseISO(deadline.dueDate), 'd MMM')}`,
+          chips: [
+            { tone: PRIORITY_TONE[deadline.priority], label: `${deadline.priority} priority` },
+            {
+              tone: deadlineStatus(deadline) === 'overdue' ? 'hp' : 'am',
+              label: deadlineStatus(deadline),
+            },
+          ],
+          deadline,
+        })),
+    },
+  ];
 
   const addQuick = () => {
     const parsed = parseQuickAdd(quick);
@@ -241,7 +170,9 @@ export function DeadlinesPage() {
       <SectionNav items={PLAN_NAV} active="/deadlines" />
       <div className="wh">
         <div>
-          <div className="eb">2 overdue · 3 due this week</div>
+          <div className="eb">
+            {active.length} active deadline{active.length === 1 ? '' : 's'}
+          </div>
           <h2 className="t">Deadlines</h2>
         </div>
         <span className="sp" />
@@ -297,17 +228,12 @@ export function DeadlinesPage() {
                 {group.heading}
               </h3>
               {group.rows.map((row) => (
-                <div
-                  className="rw c"
-                  key={row.id}
-                  style={row.id === 's3' ? { outline: '1px solid #ffb02e' } : undefined}
-                >
+                <div className="rw c" key={row.id}>
                   <input
                     type="checkbox"
-                    checked={row.deadline ? row.deadline.completed : (checked[row.id] ?? false)}
+                    checked={row.deadline?.completed ?? false}
                     aria-label={`Mark “${row.title}” as done`}
                     onChange={(event) => {
-                      setChecked((state) => ({ ...state, [row.id]: event.target.checked }));
                       if (row.deadline && event.target.checked)
                         deadlines.update(row.deadline.id, { completed: true });
                     }}
@@ -320,7 +246,6 @@ export function DeadlinesPage() {
                   >
                     {row.title} <span className="eb">{row.meta}</span>
                   </button>
-                  {row.id === 's3' && <Icon name="bell" />}
                   {row.chips.map((chip, index) => (
                     <Chip key={`${chip.label}-${index}`} tone={chip.tone}>
                       {chip.label}
@@ -342,63 +267,25 @@ export function DeadlinesPage() {
             }
             style={{ marginBottom: 0 }}
           />
-          <label className="f">
-            Title
-            <input
-              value={selected ? editTitle : 'OS assignment 3'}
-              onChange={(event) => setEditTitle(event.target.value)}
-            />
-          </label>
-          <label className="f">
-            Subject
-            <select defaultValue="Operating Systems">
-              <option>Operating Systems</option>
-              <option>DBMS</option>
-            </select>
-          </label>
-          <label className="f">
-            Linked exam
-            <select defaultValue="OS exam · 15 Dec">
-              <option>OS exam · 15 Dec</option>
-              <option>None</option>
-            </select>
-          </label>
-          <label className="f">
-            Due
-            <input defaultValue="7 Dec 2026, 18:00" />
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <label className="f">
-              Priority
-              <select>
-                <option>High priority</option>
-                <option>Important</option>
-              </select>
-            </label>
-            <label className="f">
-              Reminder
-              <select>
-                <option>1 day before</option>
-                <option>2 hours before</option>
-              </select>
-            </label>
-          </div>
-          <h3 style={{ marginTop: 18 }}>Subtasks</h3>
-          <label className="rw c">
-            <input type="checkbox" defaultChecked />
-            <span className="g1">Q1–Q5</span>
-          </label>
-          <label className="rw c">
-            <input type="checkbox" defaultChecked />
-            <span className="g1">Q6–Q8</span>
-          </label>
-          <label className="rw c">
-            <input type="checkbox" />
-            <span className="g1">Proofread &amp; submit</span>
-          </label>
+          {!selected ? (
+            <p className="text-subtle py-1 text-sm">Select a deadline to edit.</p>
+          ) : (
+            <>
+              <label className="f">
+                Title
+                <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
+              </label>
+              <p className="eb" style={{ marginTop: 12 }}>
+                {selected.subject} · {format(parseISO(selected.dueDate), 'd MMM')}
+                {selected.dueTime ? ` · ${selected.dueTime}` : ''} · {selected.priority} priority
+              </p>
+            </>
+          )}
           <p style={{ marginTop: 18 }}>
-            <Pill onClick={save}>Save</Pill>{' '}
-            <Pill dark onClick={remove}>
+            <Pill onClick={save} disabled={!selected}>
+              Save
+            </Pill>{' '}
+            <Pill dark onClick={remove} disabled={!selected}>
               Delete
             </Pill>
           </p>

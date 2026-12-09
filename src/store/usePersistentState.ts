@@ -15,7 +15,11 @@ import {
   getProfileStorageKey,
   storageForProfile,
 } from '../lib/safeStorage';
-import { announceLocalStorageChange, LOCAL_STORAGE_CHANGE } from '../lib/localChanges';
+import {
+  announceLocalStorageChange,
+  LOCAL_STORAGE_CHANGE,
+  type LocalStorageChange,
+} from '../lib/localChanges';
 
 export const SCHEMA_VERSION = 2;
 
@@ -116,6 +120,8 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   migrationsRef.current = migrations;
   const validateRef = useRef(validateItem);
   validateRef.current = validateItem;
+  const fallbackRef = useRef(fallback);
+  fallbackRef.current = fallback;
 
   const [state, setStateInternal] = useState<T>(() => {
     const { value, dropped } = readStorage(
@@ -168,7 +174,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
           owner: registryOwner.current,
         });
       }
-      announceLocalStorageChange({ key, value, profileId });
+      announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     }, debounceMs);
     return () => window.clearTimeout(id);
   }, [key, profileId, profileStorage, profileStorageKey, state, debounceMs]);
@@ -176,7 +182,17 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   // Cross-tab sync.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key !== profileStorageKey || e.newValue == null) return;
+      if (e.key !== profileStorageKey) return;
+      const current = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
+      if (e.newValue === null) {
+        const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
+        if (current !== empty) {
+          stateRef.current = fallbackRef.current;
+          setStateInternal(fallbackRef.current);
+        }
+        return;
+      }
+      if (e.newValue === current) return;
       try {
         const next = migrate(JSON.parse(e.newValue), migrationsRef.current) as T;
         stateRef.current = next;
@@ -193,15 +209,20 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   // fires only in *other* tabs. Cloud sync writes use this path too.
   useEffect(() => {
     const onLocalChange = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{
-          key: string;
-          value: string | null;
-          profileId?: ReturnType<typeof getActiveStorageProfile>;
-        }>
-      ).detail;
-      if (!detail || detail.key !== key || detail.profileId !== profileId || detail.value == null)
+      const detail = (event as CustomEvent<LocalStorageChange>).detail;
+      if (!detail || detail.key !== key || detail.profileId !== profileId) return;
+      // A hook must not hydrate from its own write; that creates a write loop.
+      if (detail.sourceId === registryOwner.current) return;
+      const current = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
+      if (detail.value === current) return;
+      if (detail.value === null) {
+        const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
+        if (current !== empty) {
+          stateRef.current = fallbackRef.current;
+          setStateInternal(fallbackRef.current);
+        }
         return;
+      }
       try {
         const next = migrate(JSON.parse(detail.value), migrationsRef.current) as T;
         stateRef.current = next;

@@ -2,9 +2,7 @@ import { useState, type CSSProperties } from 'react';
 import { usePomodoro, type TimerMode } from '../features/timer/usePomodoro';
 import { useStore } from '../store/AppStore';
 import {
-  Chip,
   Hero,
-  Icon,
   Panel,
   Pill,
   Progress,
@@ -12,7 +10,6 @@ import {
   SectionHead,
   SectionNav,
   Segmented,
-  type Tone,
 } from '../reference/Reference';
 
 const MODES: readonly TimerMode[] = ['focus', 'shortBreak', 'longBreak'];
@@ -22,18 +19,6 @@ const MODE_LABEL: Record<TimerMode, 'Focus' | 'Short break' | 'Long break'> = {
   longBreak: 'Long break',
 };
 const PRESETS = ['25/5', '50/10', '15/3', 'Custom'] as const;
-
-const SUBJECT_TIME = [
-  { subject: 'OS', percent: 70, label: '35m' },
-  { subject: 'DS', percent: 50, label: '25m' },
-  { subject: 'Networks', percent: 50, label: '25m' },
-];
-
-const HISTORY: { title: string; tone: Tone }[] = [
-  { title: 'OS · Deadlocks', tone: 'im' },
-  { title: 'DS · Trees', tone: 'im' },
-  { title: 'Networks · Subnetting', tone: 'im' },
-];
 
 export function TimerPage() {
   const { tasks, toast } = useStore();
@@ -112,7 +97,7 @@ export function TimerPage() {
             </div>
           </div>
           <p style={{ color: '#c9c8cc', margin: '14px 0' }}>
-            Session {timer.sessionsToday + 1} of 4 · keeps running on other pages
+            Session {timer.sessionsToday + 1} of 4
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
             <Pill onClick={timer.start}>Start</Pill>
@@ -137,25 +122,27 @@ export function TimerPage() {
           </Panel>
 
           <Panel>
-            <h3>Time by subject · today</h3>
-            {SUBJECT_TIME.map((item) => (
-              <div className="hb" key={item.subject}>
-                <span>{item.subject}</span>
-                <Progress percent={item.percent} />
-                <span>{item.label}</span>
+            <h3>Focus today</h3>
+            {timer.focusSecondsToday > 0 ? (
+              <div className="hb">
+                <span>Total</span>
+                <Progress percent={goalPercent} />
+                <span>
+                  {goalHours}h {goalMins}m
+                </span>
               </div>
-            ))}
+            ) : (
+              <p className="text-subtle py-1 text-sm">No focus time recorded today.</p>
+            )}
           </Panel>
 
           <Panel>
             <h3>Session history</h3>
-            {HISTORY.map((item) => (
-              <div className="rw c" key={item.title}>
-                <Icon name="clock" />
-                <span className="g1">{item.title}</span>
-                <Chip tone={item.tone}>25 min</Chip>
-              </div>
-            ))}
+            <p className="text-subtle py-1 text-sm">
+              {timer.sessionsToday > 0
+                ? `${timer.sessionsToday} session${timer.sessionsToday === 1 ? '' : 's'} completed today.`
+                : 'No sessions recorded today.'}
+            </p>
           </Panel>
         </div>
       </div>

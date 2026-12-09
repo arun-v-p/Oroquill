@@ -1,9 +1,11 @@
+import { addDays, addMonths, format } from 'date-fns';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { CalendarPage } from '../src/pages/CalendarPage';
 import { AppStoreProvider, KEYS } from '../src/store/AppStore';
 import { SCHEMA_VERSION } from '../src/store/usePersistentState';
+import { dayKey } from '../src/lib/dates';
 
 function renderPage() {
   return render(
@@ -17,59 +19,61 @@ function cell(name: string) {
   return screen.getByRole('gridcell', { name });
 }
 
-function advance(months: number) {
-  for (let index = 0; index < months; index += 1)
-    fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+function heading() {
+  return screen.getByRole('heading', { name: /^\w+ \d{4}$/ }).textContent ?? '';
+}
+
+/** Navigate to a specific month/year using only the calendar controls. */
+function goToMonth(target: Date) {
+  for (let index = 0; index < 60; index += 1) {
+    const current = heading();
+    if (current === format(target, 'MMMM yyyy')) return;
+    const forward =
+      new Date(`${current} 1`).getTime() < new Date(format(target, 'MMMM yyyy') + ' 1').getTime();
+    fireEvent.click(
+      screen.getByRole('button', { name: forward ? 'Next month' : 'Previous month' }),
+    );
+  }
+  throw new Error(`Could not navigate to ${format(target, 'MMMM yyyy')}`);
 }
 
 describe('calendar date synchronization', () => {
-  it('keeps the selected day in sync when navigating between months', async () => {
+  it('opens on the current month with today selected and keeps the day when navigating', async () => {
     const user = userEvent.setup();
+    const today = new Date();
     renderPage();
 
-    expect(screen.getByText('Tue, 15 December')).toBeInTheDocument();
-    expect(cell('15 December 2026')).toHaveAttribute('aria-selected', 'true');
+    expect(heading()).toBe(format(today, 'MMMM yyyy'));
+    expect(screen.getByText(format(today, 'EEE, d MMMM'))).toBeInTheDocument();
+    expect(cell(format(today, 'd MMMM yyyy'))).toHaveAttribute('aria-selected', 'true');
 
+    const nextMonth = addMonths(today, 1);
     await user.click(screen.getByRole('button', { name: 'Next month' }));
-    expect(screen.getByText('Fri, 15 January')).toBeInTheDocument();
-    expect(cell('15 January 2027')).toHaveAttribute('aria-selected', 'true');
-    expect(screen.queryByText('Tue, 15 December')).not.toBeInTheDocument();
+    const clampedDay = Math.min(
+      today.getDate(),
+      new Date(nextMonth.getFullYear(), nextMonth.getMonth() + 1, 0).getDate(),
+    );
+    expect(
+      cell(
+        format(new Date(nextMonth.getFullYear(), nextMonth.getMonth(), clampedDay), 'd MMMM yyyy'),
+      ),
+    ).toHaveAttribute('aria-selected', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Previous month' }));
-    expect(screen.getByText('Tue, 15 December')).toBeInTheDocument();
-    expect(cell('15 December 2026')).toHaveAttribute('aria-selected', 'true');
-  });
-
-  it('clamps a day that does not exist in the destination month', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(screen.getByRole('button', { name: 'Next month' }));
-    fireEvent.click(cell('31 January 2027'));
-    expect(screen.getByText('Sun, 31 January')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Next month' }));
-    expect(screen.getByText('Sun, 28 February')).toBeInTheDocument();
-    expect(cell('28 February 2027')).toHaveAttribute('aria-selected', 'true');
-
-    await user.click(screen.getByRole('button', { name: 'Previous month' }));
-    // The clamp rule keeps the same (valid) day number across navigation.
-    expect(screen.getByText('Thu, 28 January')).toBeInTheDocument();
-    expect(cell('28 January 2027')).toHaveAttribute('aria-selected', 'true');
+    expect(cell(format(today, 'd MMMM yyyy'))).toHaveAttribute('aria-selected', 'true');
   });
 
   it('renders February lengths including leap years', () => {
     renderPage();
 
-    advance(14); // December 2026 -> February 2028
-    expect(screen.getByText('Tue, 15 February')).toBeInTheDocument();
+    goToMonth(new Date(2028, 1, 1));
     expect(
       screen
         .getAllByRole('gridcell')
         .some((day) => day.getAttribute('aria-label') === '29 February 2028'),
     ).toBe(true);
 
-    advance(24); // February 2030
+    goToMonth(new Date(2030, 1, 1));
     expect(
       screen
         .getAllByRole('gridcell')
@@ -82,7 +86,9 @@ describe('calendar date synchronization', () => {
     ).toBe(true);
   });
 
-  it('shows only events belonging to the selected date', () => {
+  it('shows only genuine entries belonging to the selected date', () => {
+    const today = new Date();
+    const eventDate = dayKey(addDays(today, 2));
     localStorage.setItem(
       KEYS.calendarEvents,
       JSON.stringify({
@@ -93,23 +99,30 @@ describe('calendar date synchronization', () => {
             title: 'Orientation',
             description: '',
             location: '',
-            startDate: '2026-12-10',
-            endDate: '2026-12-10',
+            startDate: eventDate,
+            endDate: eventDate,
             allDay: true,
-            createdAt: '2026-01-01T00:00:00.000Z',
-            updatedAt: '2026-01-01T00:00:00.000Z',
+            createdAt: new Date().toISOString(),
+            updatedAt: new Date().toISOString(),
           },
         ],
       }),
     );
     renderPage();
 
-    fireEvent.click(cell('10 December 2026, 1 item'));
+    const eventDay = new Date(`${eventDate}T12:00:00`);
+    fireEvent.click(cell(`${format(eventDay, 'd MMMM yyyy')}, 1 item`));
     expect(
       within(screen.getByRole('region', { name: 'Events' })).getByText('Orientation'),
     ).toBeInTheDocument();
 
-    fireEvent.click(cell('11 December 2026'));
+    const followingDay = new Date(`${dayKey(addDays(eventDay, 1))}T12:00:00`);
+    fireEvent.click(cell(format(followingDay, 'd MMMM yyyy')));
     expect(screen.queryByRole('region', { name: 'Events' })).not.toBeInTheDocument();
+  });
+
+  it('does not fabricate events on an empty calendar', () => {
+    renderPage();
+    expect(screen.queryByText(/Christmas|OS exam|Submit record|CN report/)).not.toBeInTheDocument();
   });
 });

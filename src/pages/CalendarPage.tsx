@@ -28,28 +28,12 @@ import {
   type Tone,
 } from '../reference/Reference';
 
-type SampleEvent = { label: string; tone: Tone };
 type DayEvent = {
   id: string;
   title: string;
   detail: string;
   tone: Tone;
   section: 'Deadlines' | 'Completed deadlines' | 'Exams' | 'Events' | 'Plans';
-};
-
-const SAMPLE_EVENTS: Record<string, SampleEvent[]> = {
-  '2026-12-08': [{ label: 'CN report', tone: 'am' }],
-  '2026-12-09': [{ label: 'Revision', tone: 'lo' }],
-  '2026-12-11': [{ label: 'DS project', tone: 'am' }],
-  '2026-12-15': [
-    { label: 'OS exam', tone: 'hp' },
-    { label: 'Submit record', tone: 'am' },
-    { label: '+1 more', tone: 'lo' },
-  ],
-  '2026-12-17': [{ label: 'DBMS record', tone: 'am' }],
-  '2026-12-18': [{ label: 'DBMS exam', tone: 'hp' }],
-  '2026-12-23': [{ label: 'CN exam', tone: 'hp' }],
-  '2026-12-25': [{ label: 'Christmas', tone: 'im' }],
 };
 
 const EVENT_COLOR: Record<Tone, string> = {
@@ -76,19 +60,18 @@ function selectionForMonth(selected: string, month: Date): string {
 }
 
 function visible(eventTone: Tone, layers: typeof LAYERS): boolean {
-  if (eventTone === 'im') return layers.Holidays;
+  if (eventTone === 'im') return layers.Events;
   if (eventTone === 'hp') return layers.Exams;
   return layers.Classes || layers.Tasks;
 }
 
-const LAYERS = { Classes: true, Tasks: true, Exams: true, Holidays: true };
+const LAYERS = { Classes: true, Tasks: true, Exams: true, Events: true };
 
 export function CalendarPage() {
   const { deadlines, calendarEvents, planner } = useStore();
   const exams = useExamTimetable();
-  // The reference shows the December 2026 academic calendar.
-  const [month, setMonth] = useState(() => new Date(2026, 11, 1));
-  const [selected, setSelected] = useState('2026-12-15');
+  const [month, setMonth] = useState(() => new Date());
+  const [selected, setSelected] = useState(() => dayKey(new Date()));
   const [view, setView] = useState<'Month' | 'Week' | 'Agenda'>('Month');
   const [importOpen, setImportOpen] = useState(false);
   const [layers, setLayers] = useState(LAYERS);
@@ -166,8 +149,19 @@ export function CalendarPage() {
   const selectedEvents = (eventsByDay.get(selected) ?? []).filter((event) =>
     visible(event.tone, layers),
   );
-  const sampleEvents = SAMPLE_EVENTS[selected] ?? [];
-  const showSample = selectedEvents.length === 0 && sampleEvents.length > 0;
+  const nextSevenDays = Array.from({ length: 7 }, (_, index) =>
+    dayKey(addDays(new Date(`${selected}T12:00:00`), index)),
+  );
+  const weekSummary = nextSevenDays.reduce(
+    (counts, key) => {
+      for (const event of eventsByDay.get(key) ?? []) {
+        if (event.section === 'Exams') counts.exams += 1;
+        else if (event.section === 'Deadlines' || event.section === 'Plans') counts.tasks += 1;
+      }
+      return counts;
+    },
+    { exams: 0, tasks: 0 },
+  );
 
   const toggleLayer = (name: keyof typeof layers) =>
     setLayers((current) => ({ ...current, [name]: !current[name] }));
@@ -208,7 +202,7 @@ export function CalendarPage() {
 
       <div className="dr">
         <span className="eb">Layers</span>
-        {(['Classes', 'Tasks', 'Exams', 'Holidays'] as const).map((name) => (
+        {(['Classes', 'Tasks', 'Exams', 'Events'] as const).map((name) => (
           <label
             className={`cp ${name === 'Classes' ? 'lo' : name === 'Tasks' ? 'am' : name === 'Exams' ? 'hp' : 'im'}`}
             key={name}
@@ -300,10 +294,9 @@ export function CalendarPage() {
               const day = date.getDate();
               const outside = date.getMonth() !== month.getMonth();
               const real = eventsByDay.get(key) ?? [];
-              const markers = real.length
-                ? real.map((event) => ({ label: event.title, tone: event.tone }))
-                : (SAMPLE_EVENTS[key] ?? []);
-              const shown = markers.filter((event) => visible(event.tone, layers));
+              const shown = real
+                .map((event) => ({ label: event.title, tone: event.tone }))
+                .filter((event) => visible(event.tone, layers));
               const activeCount = real.filter(
                 (event) => event.section !== 'Completed deadlines' && visible(event.tone, layers),
               ).length;
@@ -315,7 +308,6 @@ export function CalendarPage() {
                 outside ? 'o' : '',
                 key === dayKey(new Date()) ? 't' : '',
                 key === selected ? 's' : '',
-                key === dayKey(new Date(2026, 11, 25)) ? 'h' : '',
                 real.some((event) => event.section === 'Completed deadlines') ? 'h' : '',
               ]
                 .filter(Boolean)
@@ -340,7 +332,7 @@ export function CalendarPage() {
                   {day}
                   {shown.map((event, index) => (
                     <span
-                      className={`ev${event.label === '+1 more' ? 'more' : ''}`}
+                      className="ev"
                       key={`${event.label}-${index}`}
                       style={{ '--c': EVENT_COLOR[event.tone] } as CSSProperties}
                     >
@@ -356,7 +348,7 @@ export function CalendarPage() {
         <Panel style={{ margin: 0 }}>
           <SectionHead
             title={`${format(new Date(`${selected}T12:00:00`), 'EEE, d MMMM')}`}
-            meta={`${selectedEvents.length || (showSample ? sampleEvents.length : 0)} items`}
+            meta={`${selectedEvents.length} item${selectedEvents.length === 1 ? '' : 's'}`}
           />
           {selectedEvents.length > 0 &&
             (['Deadlines', 'Completed deadlines', 'Exams', 'Events', 'Plans'] as const).map(
@@ -383,33 +375,14 @@ export function CalendarPage() {
                 );
               },
             )}
-          {showSample && (
-            <>
-              <div className="rw">
-                <Icon name="clock" />
-                <span className="g1">
-                  OS exam<small>10:00 · Hall 2</small>
-                </span>
-                <Chip tone="hp">Exam</Chip>
-              </div>
-              <div className="rw">
-                <Icon name="file" />
-                <span className="g1">
-                  Submit DBMS record<small>By 18:00</small>
-                </span>
-                <Chip tone="am">Task</Chip>
-              </div>
-              <div className="rw">
-                <Icon name="book" />
-                <span className="g1">
-                  Revise deadlocks<small>19:00</small>
-                </span>
-                <Chip tone="lo">Plan</Chip>
-              </div>
-            </>
+          {selectedEvents.length === 0 && (
+            <p className="text-subtle py-1 text-sm">Nothing scheduled for this day.</p>
           )}
           <h3 style={{ marginTop: 22 }}>Next 7 days</h3>
-          <span className="eb">1 exam · 3 tasks · 0 holidays</span>
+          <span className="eb">
+            {weekSummary.exams} exam{weekSummary.exams === 1 ? '' : 's'} · {weekSummary.tasks} task
+            {weekSummary.tasks === 1 ? '' : 's'}
+          </span>
         </Panel>
       </div>
     </>

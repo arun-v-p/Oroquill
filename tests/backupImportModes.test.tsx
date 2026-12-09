@@ -6,6 +6,7 @@ import { SettingsPage } from '../src/pages/SettingsPage';
 import { AccountProfileProvider } from '../src/features/sync/AccountProfile';
 import { AppStoreProvider, KEYS } from '../src/store/AppStore';
 import { importBackup, type Backup } from '../src/store/backup';
+import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 import { createArchive, type BlobEntry } from '../src/store/archive';
 import { MATERIALS_KEY, materialBlobs } from '../src/store/materials';
 import { setActiveStorageProfile, storageForProfile } from '../src/lib/safeStorage';
@@ -387,7 +388,9 @@ describe('backup import modes', () => {
   it('passes the selected Replace mode from Settings into the real import', async () => {
     setActiveStorageProfile(null);
     const storage = storageForProfile(null);
-    storage.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [{ id: 'local', title: 'Local' }] }));
+    // Seed a raw array: the store's mount write converts it to a versioned
+    // envelope, giving an observable signal that hydration is complete.
+    storage.setItem(KEYS.notes, JSON.stringify([{ id: 'local', title: 'Local' }]));
     mockBlobsForEveryProfile(blobStore());
     const getInput = stubFilePickerAndReload();
 
@@ -401,8 +404,12 @@ describe('backup import modes', () => {
         </AccountProfileProvider>
       </MemoryRouter>,
     );
-    // Let the store's 150 ms mount write settle before importing.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await waitFor(() => {
+      expect(JSON.parse(storage.getItem(KEYS.notes)!)).toEqual({
+        v: SCHEMA_VERSION,
+        data: [{ id: 'local', title: 'Local' }],
+      });
+    });
     await user.click(await screen.findByRole('button', { name: 'Replace' }));
     await user.click(screen.getByRole('button', { name: /Import backup/i }));
     expect(screen.getByText('Replace all StudyDesk data?')).toBeTruthy();
