@@ -4,6 +4,12 @@ import { storage } from '../lib/safeStorage';
 
 export type ResolvedTheme = 'dark' | 'light';
 
+/** Browser/PWA chrome colours matching the reference Dark Glass page background. */
+export const THEME_CHROME_COLORS: Record<ResolvedTheme, string> = {
+  dark: '#060607',
+  light: '#FAFAF8',
+};
+
 const STORAGE_KEY = 'studydesk.settings';
 
 function systemPrefersLight(): boolean {
@@ -62,8 +68,8 @@ export function useTheme(preference: Settings['theme'], onChange: (t: Settings['
     const root = document.documentElement;
     root.dataset.theme = resolved;
 
-    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]:not([media])');
-    const color = resolved === 'dark' ? '#151714' : '#FAFAF8';
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    const color = THEME_CHROME_COLORS[resolved];
     if (meta) meta.content = color;
     else {
       const m = document.createElement('meta');

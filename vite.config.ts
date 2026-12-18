@@ -6,8 +6,10 @@ import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import pkg from './package.json';
+import { resolveBase, resolveSiteUrl, renderNotFoundHtml } from './scripts/site-base.mjs';
 import { validatePublishableKey, validateSupabaseUrl } from './scripts/validate-supabase-env.mjs';
 import { buildCspPolicy, computeInlineScriptHashes } from './scripts/csp-policy.mjs';
+import { APP_SHELL_PUBLIC_FILES, serviceWorkerSource } from './scripts/app-shell-sw.mjs';
 
 /**
  * Fail-closed guard: a build must never bake a secret-shaped Supabase value
@@ -37,36 +39,6 @@ function validateSupabaseEnv(): Plugin {
       }
     },
   };
-}
-
-/**
- * `base` is derived, not hardcoded. A fixed "/StudyDesk/" breaks the moment the
- * repo is renamed, moved to a user page, or put behind a custom domain.
- */
-function resolveBase(): string {
-  if (process.env.VITE_BASE) return process.env.VITE_BASE;
-  const repo = process.env.GITHUB_REPOSITORY; // "owner/name"
-  if (!repo) return '/';
-  const [owner, name] = repo.split('/');
-  if (!owner || !name) return '/';
-  // "<owner>.github.io" repos are served from the root.
-  if (name.toLowerCase() === `${owner.toLowerCase()}.github.io`) return '/';
-  return `/${name}/`;
-}
-
-/**
- * Public site URL used by the %VITE_SITE_URL% tokens in index.html (canonical,
- * og:url, og:image, twitter:image). Set it in .env.local to point the app at a
- * client's own domain; otherwise it is derived from the repository so the build
- * never emits an unsubstituted token.
- */
-function resolveSiteUrl(): string {
-  if (process.env.VITE_SITE_URL) return process.env.VITE_SITE_URL;
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (!repo) return 'http://localhost:3000/';
-  const [owner, name] = repo.split('/');
-  if (!owner || !name) return 'http://localhost:3000/';
-  return `https://${owner}.github.io/${name}/`;
 }
 
 /**
@@ -199,12 +171,7 @@ function appShellServiceWorker(): Plugin {
         hash.update('\0');
       }
       hash.update(transformedIndex);
-      const publicFiles = [
-        'manifest.webmanifest',
-        'favicon.svg',
-        'icon-512.png',
-        'apple-touch-icon.png',
-      ];
+      const publicFiles = [...APP_SHELL_PUBLIC_FILES];
       for (const file of publicFiles) {
         hash.update(file);
         hash.update(readFileSync(resolve(publicDir, file)));
@@ -221,59 +188,23 @@ function appShellServiceWorker(): Plugin {
   };
 }
 
-function serviceWorkerSource(buildId: string, files: string[]): string {
-  return `const CACHE_PREFIX = 'studydesk-shell-';
-const CACHE_NAME = CACHE_PREFIX + '${buildId}';
-const SCOPE_URL = self.registration.scope;
-  const APP_SHELL_URL = new URL('./', SCOPE_URL).href;
-  const PRECACHE_URLS = [APP_SHELL_URL, ...${JSON.stringify(files)}.map((file) => new URL(file, SCOPE_URL).href)];
-  const STATIC_PATHS = new Set(PRECACHE_URLS.map((url) => new URL(url).pathname));
-  const SHELL_URL = APP_SHELL_URL;
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)));
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys
-      .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-      .map((key) => caches.delete(key)));
-    await self.clients.claim();
-  })());
-});
-
-self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
-});
-
-self.addEventListener('fetch', (event) => {
-  const request = event.request;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
-  if (request.mode === 'navigate') {
-    event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const shell = await cache.match(SHELL_URL);
-      if (shell) return shell;
-      try {
-        return await fetch(request);
-      } catch {
-        return new Response(
-          '<!doctype html><meta charset="utf-8"><title>StudyDesk offline</title><main><h1>StudyDesk is offline</h1><p>The app shell is not available on this device yet. Reconnect and reload once to make it available offline.</p></main>',
-          { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
-        );
-      }
-    })());
-    return;
-  }
-  if (!STATIC_PATHS.has(new URL(request.url).pathname)) return;
-  event.respondWith(caches.open(CACHE_NAME).then(async (cache) => {
-    const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });
-    return cached || fetch(request);
-  }));
-});
-`;
+/**
+ * GitHub Pages serves 404.html for unknown paths. Emit it from the derived
+ * base path so renamed repositories, custom domains, and user pages all route
+ * back into their own app shell instead of a hardcoded "/StudyDesk/".
+ */
+function notFoundRouteEntry(): Plugin {
+  return {
+    name: 'studydesk-not-found-route-entry',
+    apply: 'build',
+    generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: '404.html',
+        source: renderNotFoundHtml(resolveBase()),
+      });
+    },
+  };
 }
 
 // Must be assigned before Vite reads index.html, so the tokens resolve.
@@ -291,6 +222,7 @@ export default defineConfig({
     tailwindcss(),
     validateSupabaseEnv(),
     appShellServiceWorker(),
+    notFoundRouteEntry(),
     contentSecurityPolicy(),
     policyRouteEntries(),
   ],

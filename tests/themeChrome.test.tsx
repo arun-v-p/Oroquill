@@ -1,0 +1,44 @@
+import { render } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { THEME_CHROME_COLORS, useTheme, type ResolvedTheme } from '../src/hooks/useTheme';
+import type { Settings } from '../src/types';
+
+function ThemeColorProbe({ preference }: { preference: Settings['theme'] }) {
+  useTheme(preference, () => {});
+  return null;
+}
+
+afterEach(() => {
+  document.head.querySelector('meta[name="theme-color"]')?.remove();
+  delete document.documentElement.dataset.theme;
+});
+
+describe('theme-color meta synchronization', () => {
+  it('matches the Dark Glass default and light page background tokens', () => {
+    expect(THEME_CHROME_COLORS).toEqual({ dark: '#060607', light: '#FAFAF8' });
+  });
+
+  it('updates the single meta tag when the resolved theme changes', () => {
+    const meta = document.createElement('meta');
+    meta.name = 'theme-color';
+    meta.content = THEME_CHROME_COLORS.dark;
+    document.head.appendChild(meta);
+
+    const { rerender } = render(<ThemeColorProbe preference="dark" />);
+    expect(meta.content).toBe('#060607');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+
+    rerender(<ThemeColorProbe preference="light" />);
+    expect(meta.content).toBe('#FAFAF8');
+    expect(document.documentElement.dataset.theme).toBe('light');
+
+    rerender(<ThemeColorProbe preference="dark" />);
+    expect(meta.content).toBe('#060607');
+    expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+
+  it('keeps the resolved theme names aligned with the chrome colour map', () => {
+    const themes: ResolvedTheme[] = ['dark', 'light'];
+    expect(themes.every((theme) => /^#[0-9A-F]{6}$/i.test(THEME_CHROME_COLORS[theme]))).toBe(true);
+  });
+});

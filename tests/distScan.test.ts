@@ -1,5 +1,8 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { scanForSecrets } from '../scripts/scan-dist-secrets.mjs';
+import { collectFiles, scanForSecrets } from '../scripts/scan-dist-secrets.mjs';
 
 /** Synthetic fixtures only — no real credential material is used in tests. */
 const FAKE_SECRET = `sb_secret_${'0123456789abcdefghij'}`;
@@ -62,5 +65,26 @@ describe('scanForSecrets', () => {
     const text = `prefix "${FAKE_SECRET}" suffix`;
     const finding = scanForSecrets(text)[0];
     expect(finding?.index).toBe(8);
+  });
+
+  it('covers emitted source maps (.map) in directory collection and scanning', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'studydesk-scan-'));
+    try {
+      mkdirSync(join(dir, 'assets'));
+      const mapFile = join(dir, 'assets', 'index-abc.js.map');
+      writeFileSync(
+        mapFile,
+        JSON.stringify({ version: 3, sources: ['../../src/x.ts'], sourcesContent: [FAKE_SECRET] }),
+      );
+      writeFileSync(join(dir, 'icon.png'), 'not scannable');
+
+      const files = collectFiles(dir);
+      expect(files).toEqual([mapFile]);
+      const findings = files.flatMap((file) => scanForSecrets(readFileSync(file, 'utf8')));
+      expect(findings).toHaveLength(1);
+      expect(findings[0]?.pattern).toMatch(/secret key/i);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

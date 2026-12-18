@@ -1,12 +1,15 @@
 // Post-build verification that the shipped HTML carries a complete,
 // resolved Content-Security-Policy. Complements tests/csp.test.ts (which
 // covers the builder) by catching build-time drift: HTML minification
-// changes, placeholder leaks, or missing policy pages.
+// changes, placeholder leaks, missing policy pages, or a Supabase origin that
+// does not match the build's environment.
 //
 // Usage: node scripts/verify-csp.mjs dist [more dirs...]
+//        [--require-supabase]  (or REQUIRE_SUPABASE_CSP=true)
 import { readdirSync, readFileSync, statSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { validateSupabaseUrl } from './validate-supabase-env.mjs';
 
 const REQUIRED_DIRECTIVES = [
   "default-src 'self'",
@@ -34,7 +37,11 @@ function collectHtml(dir) {
   return out;
 }
 
-function extractPolicy(html) {
+/**
+ * @param {string} html
+ * @returns {string | null}
+ */
+export function extractPolicy(html) {
   // The policy value itself contains single quotes ('self'), so the closing
   // delimiter must match the opening one, not "any quote".
   const match = html.match(
@@ -44,11 +51,21 @@ function extractPolicy(html) {
 }
 
 /**
- * @param {string} file
- * @returns {string[]} Problems found in this file (empty = clean).
+ * @param {string} policy
+ * @param {string} name
+ * @returns {string | null}
  */
-function verifyFile(file) {
-  const html = readFileSync(file, 'utf8');
+function directiveValue(policy, name) {
+  const match = policy.match(new RegExp(`(?:^|;\\s*)${name}\\s+([^;]+)`));
+  return match?.[1]?.trim() ?? null;
+}
+
+/**
+ * @param {string} html
+ * @param {{ supabaseUrl?: string, requireSupabase?: boolean }} [options]
+ * @returns {string[]} Problems found in this document (empty = clean).
+ */
+export function verifyCspHtml(html, { supabaseUrl, requireSupabase = false } = {}) {
   const problems = [];
   if (html.includes('__STUDYDESK_CSP__')) {
     problems.push('CSP placeholder was not resolved');
@@ -69,40 +86,78 @@ function verifyFile(file) {
   if (policy.includes('accounts.google.com')) {
     problems.push('policy must not widen to accounts.google.com (OAuth is a top-level redirect)');
   }
-  const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  if (supabaseUrl) {
-    try {
-      const { origin, host } = new URL(supabaseUrl.trim());
-      if (!policy.includes(`connect-src 'self' ${origin}`) || !policy.includes(`wss://${host}`)) {
+
+  const declaredUrl = typeof supabaseUrl === 'string' ? supabaseUrl.trim() : '';
+  if (requireSupabase && declaredUrl === '') {
+    problems.push('VITE_SUPABASE_URL is required for this verification but was not provided');
+  }
+  const connectSrc = directiveValue(policy, 'connect-src');
+  if (declaredUrl !== '') {
+    const verdict = validateSupabaseUrl(declaredUrl);
+    if (!verdict.ok) {
+      problems.push(`VITE_SUPABASE_URL ${verdict.reason}`);
+    } else {
+      const { origin, host } = new URL(declaredUrl);
+      const expected = `'self' ${origin} wss://${host}`;
+      if (connectSrc !== expected) {
         problems.push(`connect-src is missing the Supabase origin for ${origin}`);
       }
-    } catch {
-      problems.push('VITE_SUPABASE_URL is not a parseable URL');
+    }
+  } else {
+    // Fail closed: an unconfigured build must have no Supabase origin, and a
+    // configured build must never skip verification because the env was absent.
+    if (connectSrc !== "'self'") {
+      problems.push(
+        "connect-src must be exactly 'self' when VITE_SUPABASE_URL is not provided to verification",
+      );
+    }
+    if (/supabase\.co/i.test(policy)) {
+      problems.push(
+        'CSP contains Supabase origins but VITE_SUPABASE_URL was not provided to verification',
+      );
     }
   }
   return problems;
 }
 
 /**
+ * @param {string} file
+ * @param {{ supabaseUrl?: string, requireSupabase?: boolean }} [options]
+ * @returns {string[]} Problems found in this file (empty = clean).
+ */
+function verifyFile(file, options) {
+  return verifyCspHtml(readFileSync(file, 'utf8'), options);
+}
+
+/**
  * @returns {number} Process exit code.
  */
 function runCli() {
-  const dirs = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const requireSupabase =
+    args.includes('--require-supabase') ||
+    process.env.REQUIRE_SUPABASE_CSP === 'true' ||
+    process.env.REQUIRE_SUPABASE_CSP === '1';
+  const dirs = args.filter((arg) => !arg.startsWith('--'));
   if (dirs.length === 0) dirs.push('dist');
   const files = dirs
     .flatMap((dir) => (existsSync(dir) ? collectHtml(dir) : []))
     .filter((file) => !/node_modules/.test(file))
-    // public/ files are copied verbatim by Vite (never HTML-transformed);
-    // 404.html is a SPA-routing passthrough, not an app-shell page.
+    // public/ files are copied verbatim by Vite; 404.html is the generated
+    // SPA-routing passthrough, not an app-shell page.
     .filter((file) => !/(^|[\\/])404\.html$/i.test(file));
   if (files.length === 0) {
     console.error('::error::No HTML documents found to verify.');
     return 1;
   }
 
+  const options = {
+    supabaseUrl: process.env.VITE_SUPABASE_URL,
+    requireSupabase,
+  };
   let failures = 0;
   for (const file of files) {
-    const problems = verifyFile(file);
+    const problems = verifyFile(file, options);
     if (problems.length > 0) {
       failures += 1;
       for (const problem of problems) console.error(`::error::${file}: ${problem}.`);

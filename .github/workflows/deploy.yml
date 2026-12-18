@@ -53,6 +53,9 @@ jobs:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - name: Verify built Content Security Policy
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          REQUIRE_SUPABASE_CSP: ${{ github.event_name != 'pull_request' }}
         run: node scripts/verify-csp.mjs dist
       - name: Scan build output for secret-shaped material
         run: npm run scan:dist
