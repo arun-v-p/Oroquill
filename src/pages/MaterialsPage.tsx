@@ -1,4 +1,10 @@
-import { useRef, useState } from 'react';
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from 'react';
 import { useStore } from '../store/AppStore';
 import { materialBlobs, useMaterials } from '../store/materials';
 import { createId } from '../lib/id';
@@ -7,6 +13,123 @@ import { ResourceSharing } from '../features/sharing/ResourceSharing';
 
 const ALL_FILES_FILTER = 'all';
 const UNFILED_FILTER = 'unfiled';
+const FOLDER_MENU_ITEMS = '[role="menuitem"]:not([disabled])';
+
+function FolderOptionsMenu({
+  folder,
+  onRename,
+  onDelete,
+}: {
+  folder: { id: string; name: string };
+  onRename: (folder: { id: string; name: string }) => void;
+  onDelete: (folder: { id: string; name: string }) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const menuId = useId();
+  const containerRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>(FOLDER_MENU_ITEMS)?.focus();
+
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideClick);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [open]);
+
+  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    const { key } = event;
+    if (key === 'Tab') {
+      setOpen(false);
+      return;
+    }
+    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
+    const items = Array.from(
+      menuRef.current?.querySelectorAll<HTMLElement>(FOLDER_MENU_ITEMS) ?? [],
+    );
+    if (items.length === 0) return;
+    event.preventDefault();
+    const current = items.indexOf(document.activeElement as HTMLElement);
+    let next = 0;
+    if (key === 'End') next = items.length - 1;
+    else if (key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
+    else if (key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
+    items[next]?.focus();
+  };
+
+  const choose = (action: (folder: { id: string; name: string }) => void) => {
+    setOpen(false);
+    action(folder);
+  };
+
+  return (
+    <div className="folder-options" ref={containerRef}>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="ib folder-options-trigger"
+        aria-label={`Folder options for ${folder.name}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={() => setOpen((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span aria-hidden="true">⋯</span>
+      </button>
+      {open && (
+        <div
+          id={menuId}
+          ref={menuRef}
+          className="folder-menu"
+          role="menu"
+          aria-label={`Options for ${folder.name}`}
+          tabIndex={-1}
+          onKeyDown={handleMenuKeyDown}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            className="folder-menu-item"
+            onClick={() => choose(onRename)}
+          >
+            Rename
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="folder-menu-item danger"
+            onClick={() => choose(onDelete)}
+          >
+            Delete
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function MaterialsPage() {
   const { studyResources, toast } = useStore();
@@ -21,6 +144,9 @@ export function MaterialsPage() {
   const [addingFolder, setAddingFolder] = useState(false);
   const [folderName, setFolderName] = useState('');
   const [folderError, setFolderError] = useState<string | null>(null);
+  const [folderRenaming, setFolderRenaming] = useState<{ id: string; name: string } | null>(null);
+  const [folderRenameError, setFolderRenameError] = useState<string | null>(null);
+  const [folderDeleting, setFolderDeleting] = useState<{ id: string; name: string } | null>(null);
   const [folderFilter, setFolderFilter] = useState(ALL_FILES_FILTER);
 
   const files = materials.metadata.files;
@@ -103,6 +229,46 @@ export function MaterialsPage() {
       toast({ message: `Folder “${trimmed}” created`, tone: 'success' });
     } catch (error) {
       setFolderError(error instanceof Error ? error.message : 'Could not create this folder.');
+    }
+  };
+
+  const openFolderRename = (folder: { id: string; name: string }) => {
+    setAddingFolder(false);
+    setFolderDeleting(null);
+    setFolderRenameError(null);
+    setFolderRenaming({ id: folder.id, name: folder.name });
+  };
+
+  const renameFolder = () => {
+    if (!folderRenaming) return;
+    const trimmed = folderRenaming.name.trim();
+    if (!trimmed) {
+      setFolderRenameError('A folder name is required.');
+      return;
+    }
+    try {
+      materials.renameFolder(folderRenaming.id, trimmed);
+      setFolderRenaming(null);
+      setFolderRenameError(null);
+      toast({ message: `Folder renamed to “${trimmed}”`, tone: 'success' });
+    } catch (error) {
+      setFolderRenameError(
+        error instanceof Error ? error.message : 'Could not rename this folder.',
+      );
+    }
+  };
+
+  const deleteFolder = () => {
+    if (!folderDeleting) return;
+    const target = folderDeleting;
+    try {
+      materials.deleteFolder(target.id);
+      setFolderDeleting(null);
+      if (folderFilter === target.id) setFolderFilter(UNFILED_FILTER);
+      toast({ message: `Deleted folder “${target.name}”`, tone: 'success' });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : 'Could not delete this folder.');
+      setFolderDeleting(null);
     }
   };
 
@@ -308,17 +474,26 @@ export function MaterialsPage() {
             <p className="text-subtle py-1 text-sm">No folders yet.</p>
           ) : (
             folders.map((folder) => (
-              <button
-                type="button"
-                className={`rw c folder-filter ${folderFilter === folder.id ? 'on' : ''}`.trim()}
-                aria-pressed={folderFilter === folder.id}
-                key={folder.id}
-                onClick={() => setFolderFilter(folder.id)}
-              >
-                <Icon name="folder" />
-                <span className="g1">{folder.name}</span>
-                <span className="eb"> · {folderCounts.get(folder.id) ?? 0}</span>
-              </button>
+              <div className="folder-row" key={folder.id}>
+                <button
+                  type="button"
+                  className={`rw c folder-filter ${folderFilter === folder.id ? 'on' : ''}`.trim()}
+                  aria-pressed={folderFilter === folder.id}
+                  onClick={() => setFolderFilter(folder.id)}
+                >
+                  <Icon name="folder" />
+                  <span className="g1">{folder.name}</span>
+                  <span className="eb"> · {folderCounts.get(folder.id) ?? 0}</span>
+                </button>
+                <FolderOptionsMenu
+                  folder={folder}
+                  onRename={openFolderRename}
+                  onDelete={(target) => {
+                    setFolderRenaming(null);
+                    setFolderDeleting({ id: target.id, name: target.name });
+                  }}
+                />
+              </div>
             ))
           )}
         </Panel>
@@ -414,6 +589,58 @@ export function MaterialsPage() {
           <Pill dark onClick={() => setRenaming(null)}>
             Cancel
           </Pill>
+        </aside>
+      )}
+      {folderRenaming && (
+        <aside className="dw" role="dialog" aria-label="Rename folder" style={{ marginTop: 16 }}>
+          <label className="f">
+            Folder name
+            <input
+              aria-label="Folder name"
+              value={folderRenaming.name}
+              onChange={(event) => {
+                setFolderRenaming({ ...folderRenaming, name: event.target.value });
+                if (folderRenameError) setFolderRenameError(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  renameFolder();
+                }
+              }}
+            />
+          </label>
+          {folderRenameError && (
+            <p role="alert" style={{ color: 'var(--sd-danger)', fontSize: 12 }}>
+              {folderRenameError}
+            </p>
+          )}
+          <Pill onClick={renameFolder}>Save name</Pill>{' '}
+          <Pill
+            dark
+            onClick={() => {
+              setFolderRenaming(null);
+              setFolderRenameError(null);
+            }}
+          >
+            Cancel
+          </Pill>
+        </aside>
+      )}
+      {folderDeleting && (
+        <aside
+          className="dw"
+          role="dialog"
+          aria-label={`Delete folder ${folderDeleting.name}?`}
+          style={{ marginTop: 16 }}
+        >
+          <p>Delete folder “{folderDeleting.name}”? Files inside will move to Unfiled.</p>
+          <p style={{ marginTop: 12 }}>
+            <Pill onClick={deleteFolder}>Delete</Pill>{' '}
+            <Pill dark onClick={() => setFolderDeleting(null)}>
+              Cancel
+            </Pill>
+          </p>
         </aside>
       )}
     </>

@@ -62,7 +62,7 @@ describe('Materials folder creation', () => {
     await user.click(screen.getByRole('button', { name: 'Create folder' }));
 
     expect(screen.queryByRole('textbox', { name: 'Folder name' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Semester notes/ })).toHaveTextContent(
+    expect(screen.getByRole('button', { name: /^Semester notes/ })).toHaveTextContent(
       'Semester notes · 0',
     );
     let stored = readStoredMaterials();
@@ -77,10 +77,10 @@ describe('Materials folder creation', () => {
     await user.click(screen.getByRole('button', { name: '+ Folder' }));
     await user.type(screen.getByRole('textbox', { name: 'Folder name' }), 'Python');
     await user.click(screen.getByRole('button', { name: 'Create folder' }));
-    expect(screen.getByRole('button', { name: /Python/ })).toHaveTextContent('Python · 0');
+    expect(screen.getByRole('button', { name: /^Python/ })).toHaveTextContent('Python · 0');
 
-    await user.click(screen.getByRole('button', { name: /Python/ }));
-    expect(screen.getByRole('button', { name: /Python/ })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('button', { name: /^Python/ }));
+    expect(screen.getByRole('button', { name: /^Python/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('No files in "Python" yet.')).toBeInTheDocument();
 
     const file = new File(['notes'], 'lecture.pdf', { type: 'application/pdf' });
@@ -96,10 +96,10 @@ describe('Materials folder creation', () => {
     expect(stored.files[0]?.subjectId).toBe(stored.subjects[0]?.id);
     expect(stored.files[0]?.folderId).toBe(pythonFolder?.id);
     await waitFor(() =>
-      expect(screen.getByRole('button', { name: /Python/ })).toHaveTextContent('Python · 1'),
+      expect(screen.getByRole('button', { name: /^Python/ })).toHaveTextContent('Python · 1'),
     );
 
-    await user.click(screen.getByRole('button', { name: /Semester notes/ }));
+    await user.click(screen.getByRole('button', { name: /^Semester notes/ }));
     expect(screen.queryByText('lecture.pdf')).not.toBeInTheDocument();
     expect(screen.getByText('No files in "Semester notes" yet.')).toBeInTheDocument();
 
@@ -118,10 +118,10 @@ describe('Materials folder creation', () => {
     await user.selectOptions(folderSelect, 'Semester notes');
     expect(readStoredMaterials().files[0]?.folderId).toBe(semesterFolder?.id);
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: /Semester notes/ })).toHaveTextContent(
+      expect(screen.getByRole('button', { name: /^Semester notes/ })).toHaveTextContent(
         'Semester notes · 1',
       );
-      expect(screen.getByRole('button', { name: /Python/ })).toHaveTextContent('Python · 0');
+      expect(screen.getByRole('button', { name: /^Python/ })).toHaveTextContent('Python · 0');
     });
   });
 });

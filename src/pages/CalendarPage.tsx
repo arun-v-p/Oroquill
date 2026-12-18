@@ -50,6 +50,10 @@ type DayEvent = {
   tone: Tone;
   layer: LayerName;
   section: 'Classes' | 'Deadlines' | 'Completed deadlines' | 'Exams' | 'Events' | 'Plans';
+  /** Local HH:mm for chronological ordering/display when known. */
+  startTime?: string;
+  endTime?: string;
+  location?: string;
   plannerEntry?: PlannerEntry;
   holidayKind?: CalendarHolidayKind;
 };
@@ -158,6 +162,20 @@ const LAYERS: Record<LayerName, boolean> = {
 const HOLIDAY_IMPORT_PRESETS = [
   { label: 'Add Holidays', template: createHolidayPresetTemplate() },
 ] as const;
+
+function eventTimeLabel(event: DayEvent): string {
+  if (!event.startTime) return 'All day';
+  if (event.startTime === '00:00' && event.endTime === '23:59') return 'All day';
+  return event.endTime ? `${event.startTime}-${event.endTime}` : event.startTime;
+}
+
+function sortDayEvents(events: DayEvent[]): DayEvent[] {
+  return [...events].sort((a, b) => {
+    const timeA = a.startTime ?? '99:99';
+    const timeB = b.startTime ?? '99:99';
+    return timeA.localeCompare(timeB) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
+  });
+}
 
 export function CalendarPage() {
   const {
@@ -331,16 +349,20 @@ export function CalendarPage() {
         tone: toneFor(deadlineStatus(deadline)),
         layer: 'Tasks',
         section: deadline.completed ? 'Completed deadlines' : 'Deadlines',
+        startTime: deadline.dueTime || undefined,
       });
     }
     for (const exam of exams.items) {
       push(exam.date, {
         id: exam.id,
         title: exam.subject,
-        detail: `${exam.startTime}–${exam.endTime}`,
+        detail: `${exam.startTime}–${exam.endTime}${exam.room ? ` · ${exam.room}` : ''}`,
         tone: 'hp',
         layer: 'Exams',
         section: 'Exams',
+        startTime: exam.startTime,
+        endTime: exam.endTime,
+        location: exam.room || undefined,
       });
     }
     for (const event of calendarEvents.items) {
@@ -348,17 +370,22 @@ export function CalendarPage() {
       const start = parseISO(event.startDate);
       const end = parseISO(event.endDate);
       const span = Math.max(0, differenceInCalendarDays(end, start));
+      const location = event.location?.trim() || undefined;
+      const time = event.startTime
+        ? `${event.startTime}${event.endTime ? `–${event.endTime}` : ''}`
+        : '';
       // Mark every covered day, so any selected date sees the event.
       for (let offset = 0; offset <= span; offset += 1) {
         push(dayKey(addDays(start, offset)), {
           id: event.id,
           title: event.title,
-          detail: event.startTime
-            ? `${event.startTime}${event.endTime ? `–${event.endTime}` : ''}`
-            : '',
+          detail: [time, location].filter(Boolean).join(' · '),
           tone: 'im',
           layer: 'Events',
           section: 'Events',
+          startTime: event.startTime || undefined,
+          endTime: event.endTime || undefined,
+          location,
           holidayKind: calendarHolidayKind(event) ?? undefined,
         });
       }
@@ -378,13 +405,21 @@ export function CalendarPage() {
       });
     }
 
-    // Weekly timetable classes repeat on their weekday in every visible month cell.
+    // Weekly timetable classes repeat on their weekday in every visible month
+    // cell and across the upcoming agenda window.
     const classesByWeekday = new Map<number, TimetableEntry[]>();
     for (const entry of timetable.items) {
       if (!Number.isInteger(entry.day) || entry.day < 0 || entry.day > 6) continue;
       classesByWeekday.set(entry.day, [...(classesByWeekday.get(entry.day) ?? []), entry]);
     }
-    for (const date of days) {
+    const classDates = new Map<string, Date>();
+    for (const date of days) classDates.set(dayKey(date), date);
+    const agendaStart = parseISO(selected);
+    for (let offset = 0; offset < 31; offset += 1) {
+      const date = addDays(agendaStart, offset);
+      classDates.set(dayKey(date), date);
+    }
+    for (const date of classDates.values()) {
       const classes = [...(classesByWeekday.get(date.getDay()) ?? [])].sort((a, b) =>
         a.startTime.localeCompare(b.startTime),
       );
@@ -396,12 +431,23 @@ export function CalendarPage() {
           tone: 'lo',
           layer: 'Classes',
           section: 'Classes',
+          startTime: entry.startTime,
+          endTime: entry.endTime,
+          location: entry.room || undefined,
         });
       }
     }
 
     return map;
-  }, [deadlines.items, exams.items, calendarEvents.items, planner.items, timetable.items, days]);
+  }, [
+    deadlines.items,
+    exams.items,
+    calendarEvents.items,
+    planner.items,
+    timetable.items,
+    days,
+    selected,
+  ]);
 
   const selectedEvents = (eventsByDay.get(selected) ?? []).filter((event) =>
     visible(event.layer, layers),
@@ -459,6 +505,21 @@ export function CalendarPage() {
   const hero = calendarDateHero(selected, todayKey);
   const selectedDate = parseISO(selected);
   const selectedHolidayEvents = selectedEvents.filter((event) => event.holidayKind);
+  const weekDates = Array.from({ length: 7 }, (_, index) =>
+    addDays(startOfWeek(parseISO(selected), { weekStartsOn }), index),
+  );
+  const agendaGroups = useMemo(() => {
+    const start = parseISO(selected);
+    const groups: Array<{ key: string; rows: DayEvent[] }> = [];
+    for (let offset = 0; offset < 30; offset += 1) {
+      const key = dayKey(addDays(start, offset));
+      const rows = sortDayEvents(
+        (eventsByDay.get(key) ?? []).filter((event) => visible(event.layer, layers)),
+      );
+      if (rows.length > 0) groups.push({ key, rows });
+    }
+    return groups;
+  }, [eventsByDay, selected, layers]);
 
   const toggleLayer = (name: keyof typeof layers) =>
     setLayers((current) => ({ ...current, [name]: !current[name] }));
@@ -742,20 +803,28 @@ export function CalendarPage() {
       </section>
 
       {view === 'Week' && (
-        <Panel style={{ marginTop: 0, marginBottom: 16 }}>
-          <div className="cal">
-            {Array.from({ length: 7 }, (_, index) => {
-              const date = addDays(startOfWeek(parseISO(selected), { weekStartsOn }), index);
+        <Panel className="cal-week-panel" style={{ marginTop: 0, marginBottom: 16 }}>
+          <div className="cal cal-week" role="list" aria-label="Week view">
+            {weekDates.map((date) => {
               const key = dayKey(date);
-              const rows = (eventsByDay.get(key) ?? []).filter((event) =>
-                visible(event.layer, layers),
+              const isToday = key === todayKey;
+              const rows = sortDayEvents(
+                (eventsByDay.get(key) ?? []).filter((event) => visible(event.layer, layers)),
               );
+              const dateLabel = format(date, 'EEEE d MMMM');
               return (
                 <div
-                  className={`d${key === selected ? 's' : ''}${key === dayKey(new Date()) ? 't' : ''}`}
+                  className={['d', 'cal-week-col', key === selected ? 's' : '', isToday ? 't' : '']
+                    .filter(Boolean)
+                    .join(' ')}
                   key={key}
                   role="button"
                   tabIndex={0}
+                  aria-label={`${dateLabel}${isToday ? ', Today' : ''}, ${rows.length} item${
+                    rows.length === 1 ? '' : 's'
+                  }`}
+                  aria-current={isToday ? 'date' : undefined}
+                  aria-pressed={key === selected}
                   onClick={() => setSelected(key)}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
@@ -764,16 +833,25 @@ export function CalendarPage() {
                     }
                   }}
                 >
-                  {format(date, 'EEE d')}
-                  {rows.map((event) => (
-                    <span
-                      className="ev"
-                      key={event.id}
-                      style={{ '--c': EVENT_COLOR[event.tone] } as CSSProperties}
-                    >
-                      {event.title}
-                    </span>
-                  ))}
+                  <span className="cal-week-head">
+                    <span className="cal-week-weekday">{format(date, 'EEE')}</span>
+                    <span className="cal-week-date">{format(date, 'd MMM')}</span>
+                    {isToday && <span className="cal-week-today">Today</span>}
+                  </span>
+                  {rows.length === 0 ? (
+                    <span className="cal-week-empty">No events</span>
+                  ) : (
+                    rows.map((event) => (
+                      <span
+                        className="ev cal-week-ev"
+                        key={`${event.section}-${event.id}`}
+                        style={{ '--c': EVENT_COLOR[event.tone] } as CSSProperties}
+                      >
+                        <span className="cal-week-time">{eventTimeLabel(event)}</span>
+                        <span className="cal-week-title">{event.title}</span>
+                      </span>
+                    ))
+                  )}
                 </div>
               );
             })}
@@ -782,210 +860,228 @@ export function CalendarPage() {
       )}
 
       {view === 'Agenda' && (
-        <Panel style={{ marginTop: 0, marginBottom: 16 }}>
-          {Array.from(eventsByDay.keys())
-            .filter((key) => key >= selected)
-            .sort()
-            .slice(0, 14)
-            .map((key) =>
-              (eventsByDay.get(key) ?? [])
-                .filter((event) => visible(event.layer, layers))
-                .map((event) => (
-                  <div className="rw" key={`${key}-${event.id}`}>
-                    <Icon name="clock" />
-                    <span className="g1">
-                      {event.title}
-                      <small>{format(parseISO(key), 'EEE d MMM')}</small>
-                    </span>
-                    <Chip tone={event.tone}>{event.section}</Chip>
-                  </div>
-                )),
-            )}
-        </Panel>
-      )}
-
-      <div className="cols a21 calendar-layout" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0 }}>
-          <div className="cal" role="grid" aria-label={format(month, 'MMMM yyyy')}>
-            {weekdayLabels.map((day) => (
-              <div className={day === 'Sun' ? 'wd sun' : 'wd'} key={day}>
-                {day}
-              </div>
-            ))}
-            {days.map((date) => {
-              const key = dayKey(date);
-              const day = date.getDate();
-              const outside = date.getMonth() !== month.getMonth();
-              const real = eventsByDay.get(key) ?? [];
-              const shown = real.filter(
-                (event) => event.section !== 'Completed deadlines' && visible(event.layer, layers),
-              );
-              const activeLayers = (['Classes', 'Tasks', 'Exams', 'Events'] as const)
-                .map((layer) => {
-                  const items = shown.filter((event) => event.layer === layer);
-                  return {
-                    layer,
-                    items,
-                    publicHoliday: items.some((event) => event.holidayKind === 'public_holiday'),
-                    transferWorkday: items.some(
-                      (event) => event.holidayKind === 'transfer_workday',
-                    ),
-                  };
-                })
-                .filter((entry) => entry.items.length > 0);
-              const isPublicHoliday = activeLayers.some((entry) => entry.publicHoliday);
-              const isTransferWorkday = activeLayers.some((entry) => entry.transferWorkday);
-              const activeCount = shown.length;
-              const itemLabel = activeCount
-                ? `, ${activeCount} item${activeCount === 1 ? '' : 's'}`
-                : '';
-              const className = [
-                'd',
-                outside ? 'o' : '',
-                key === todayKey ? 't' : '',
-                key === selected ? 's' : '',
-                date.getDay() === 0 ? 'sun' : '',
-                isPublicHoliday ? 'holiday' : '',
-                isTransferWorkday ? 'transfer-workday' : '',
-                real.some((event) => event.section === 'Completed deadlines') ? 'h' : '',
-              ]
-                .filter(Boolean)
-                .join(' ');
+        <Panel className="cal-agenda-panel" style={{ marginTop: 0, marginBottom: 16 }}>
+          {agendaGroups.length === 0 ? (
+            <p className="text-subtle py-1 text-sm">No upcoming events for these layers.</p>
+          ) : (
+            agendaGroups.map(({ key, rows }) => {
+              const date = parseISO(key);
+              const isToday = key === todayKey;
+              const dateLabel = `${format(date, 'EEE, d MMM')}${isToday ? ' · Today' : ''}`;
               return (
-                <div
-                  className={className}
-                  key={key}
-                  role="gridcell"
-                  tabIndex={0}
-                  aria-label={`${format(date, 'd MMMM yyyy')}${itemLabel}`}
-                  aria-selected={key === selected}
-                  aria-current={key === todayKey ? 'date' : undefined}
-                  onClick={() => setSelected(key)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                      event.preventDefault();
-                      setSelected(key);
-                    }
-                  }}
-                >
-                  <span className="cal-daynum">{day}</span>
-                  {isPublicHoliday && (
-                    <span className="cal-holiday" aria-hidden="true">
-                      Holiday
-                    </span>
-                  )}
-                  {isTransferWorkday && (
-                    <span className="cal-workday" aria-hidden="true">
-                      Workday
-                    </span>
-                  )}
-                  {activeLayers.length > 0 && (
-                    <span className="cal-dots" aria-hidden="true">
-                      {activeLayers.map(({ layer, items, publicHoliday, transferWorkday }) => {
-                        const isPublic = layer === 'Events' && publicHoliday;
-                        const isTransfer = layer === 'Events' && transferWorkday;
-                        const dotColor = isPublic
-                          ? 'var(--cal-holiday)'
-                          : isTransfer
-                            ? 'var(--cal-workday)'
-                            : LAYER_COLOR[layer];
-                        return (
-                          <span
-                            className={[
-                              'ev',
-                              'cal-dot',
-                              `ev--${layer.toLowerCase()}`,
-                              isPublic ? 'cal-dot--holiday' : '',
-                              !isPublic && isTransfer ? 'cal-dot--workday' : '',
-                            ]
-                              .filter(Boolean)
-                              .join(' ')}
-                            data-layer={layer}
-                            data-holiday={isPublic ? 'true' : undefined}
-                            data-transfer-workday={isTransfer ? 'true' : undefined}
-                            key={layer}
-                            style={{ '--c': dotColor } as CSSProperties}
-                            title={`${isPublic ? 'Public holiday · ' : ''}${
-                              isTransfer ? 'Transfer workday · ' : ''
-                            }${layer} · ${items.length} item${
-                              items.length === 1 ? '' : 's'
-                            }: ${items.map((event) => event.title).join(', ')}`}
-                          />
-                        );
-                      })}
-                    </span>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </Panel>
-
-        <Panel style={{ margin: 0 }}>
-          <SectionHead
-            title={`${format(new Date(`${selected}T12:00:00`), 'EEE, d MMMM')}`}
-            meta={`${selectedEvents.length} item${selectedEvents.length === 1 ? '' : 's'}`}
-          />
-          {selectedEvents.length > 0 &&
-            (
-              ['Classes', 'Deadlines', 'Completed deadlines', 'Exams', 'Events', 'Plans'] as const
-            ).map((section) => {
-              const rows = selectedEvents.filter((event) => event.section === section);
-              if (rows.length === 0) return null;
-              return (
-                <section key={section} aria-label={section}>
-                  {rows.map((row) => (
-                    <div className="rw" key={`${section}-${row.id}`}>
+                <section className="cal-agenda-day" key={key} aria-label={dateLabel}>
+                  <h3 className="cal-agenda-date">{dateLabel}</h3>
+                  {rows.map((event) => (
+                    <div className="rw cal-agenda-row" key={`${event.section}-${event.id}`}>
                       <Icon
                         name={
-                          section === 'Exams'
+                          event.section === 'Exams'
                             ? 'clock'
-                            : section === 'Classes' || section === 'Plans'
+                            : event.section === 'Classes' || event.section === 'Plans'
                               ? 'book'
                               : 'file'
                         }
                       />
                       <span className="g1">
-                        {row.title}
-                        <small>{row.detail}</small>
+                        <b>{event.title}</b>
+                        {event.detail && <small>{event.detail}</small>}
                       </span>
-                      <Chip tone={row.tone}>{section}</Chip>
-                      {row.plannerEntry && (
-                        <>
-                          <button
-                            type="button"
-                            className="pill d s"
-                            aria-label={`Edit “${row.title}”`}
-                            onClick={() => openForm(row.plannerEntry)}
-                          >
-                            Edit
-                          </button>
-                          <IB
-                            label={`Delete “${row.title}”`}
-                            onClick={() => {
-                              setFormOpen(false);
-                              setPendingDelete(row.plannerEntry!);
-                            }}
-                          >
-                            <Icon name="close" />
-                          </IB>
-                        </>
-                      )}
+                      <Chip tone={event.tone}>{event.section}</Chip>
                     </div>
                   ))}
                 </section>
               );
-            })}
-          {selectedEvents.length === 0 && (
-            <p className="text-subtle py-1 text-sm">Nothing scheduled for this day.</p>
+            })
           )}
-          <h3 style={{ marginTop: 22 }}>Next 7 days</h3>
-          <span className="eb">
-            {weekSummary.exams} exam{weekSummary.exams === 1 ? '' : 's'} · {weekSummary.tasks} task
-            {weekSummary.tasks === 1 ? '' : 's'}
-          </span>
         </Panel>
-      </div>
+      )}
+
+      {view === 'Month' && (
+        <div className="cols a21 calendar-layout" style={{ marginTop: 0 }}>
+          <Panel style={{ margin: 0 }}>
+            <div className="cal" role="grid" aria-label={format(month, 'MMMM yyyy')}>
+              {weekdayLabels.map((day) => (
+                <div className={day === 'Sun' ? 'wd sun' : 'wd'} key={day}>
+                  {day}
+                </div>
+              ))}
+              {days.map((date) => {
+                const key = dayKey(date);
+                const day = date.getDate();
+                const outside = date.getMonth() !== month.getMonth();
+                const real = eventsByDay.get(key) ?? [];
+                const shown = real.filter(
+                  (event) =>
+                    event.section !== 'Completed deadlines' && visible(event.layer, layers),
+                );
+                const activeLayers = (['Classes', 'Tasks', 'Exams', 'Events'] as const)
+                  .map((layer) => {
+                    const items = shown.filter((event) => event.layer === layer);
+                    return {
+                      layer,
+                      items,
+                      publicHoliday: items.some((event) => event.holidayKind === 'public_holiday'),
+                      transferWorkday: items.some(
+                        (event) => event.holidayKind === 'transfer_workday',
+                      ),
+                    };
+                  })
+                  .filter((entry) => entry.items.length > 0);
+                const isPublicHoliday = activeLayers.some((entry) => entry.publicHoliday);
+                const isTransferWorkday = activeLayers.some((entry) => entry.transferWorkday);
+                const activeCount = shown.length;
+                const itemLabel = activeCount
+                  ? `, ${activeCount} item${activeCount === 1 ? '' : 's'}`
+                  : '';
+                const className = [
+                  'd',
+                  outside ? 'o' : '',
+                  key === todayKey ? 't' : '',
+                  key === selected ? 's' : '',
+                  date.getDay() === 0 ? 'sun' : '',
+                  isPublicHoliday ? 'holiday' : '',
+                  isTransferWorkday ? 'transfer-workday' : '',
+                  real.some((event) => event.section === 'Completed deadlines') ? 'h' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                return (
+                  <div
+                    className={className}
+                    key={key}
+                    role="gridcell"
+                    tabIndex={0}
+                    aria-label={`${format(date, 'd MMMM yyyy')}${itemLabel}`}
+                    aria-selected={key === selected}
+                    aria-current={key === todayKey ? 'date' : undefined}
+                    onClick={() => setSelected(key)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault();
+                        setSelected(key);
+                      }
+                    }}
+                  >
+                    <span className="cal-daynum">{day}</span>
+                    {isPublicHoliday && (
+                      <span className="cal-holiday" aria-hidden="true">
+                        Holiday
+                      </span>
+                    )}
+                    {isTransferWorkday && (
+                      <span className="cal-workday" aria-hidden="true">
+                        Workday
+                      </span>
+                    )}
+                    {activeLayers.length > 0 && (
+                      <span className="cal-dots" aria-hidden="true">
+                        {activeLayers.map(({ layer, items, publicHoliday, transferWorkday }) => {
+                          const isPublic = layer === 'Events' && publicHoliday;
+                          const isTransfer = layer === 'Events' && transferWorkday;
+                          const dotColor = isPublic
+                            ? 'var(--cal-holiday)'
+                            : isTransfer
+                              ? 'var(--cal-workday)'
+                              : LAYER_COLOR[layer];
+                          return (
+                            <span
+                              className={[
+                                'ev',
+                                'cal-dot',
+                                `ev--${layer.toLowerCase()}`,
+                                isPublic ? 'cal-dot--holiday' : '',
+                                !isPublic && isTransfer ? 'cal-dot--workday' : '',
+                              ]
+                                .filter(Boolean)
+                                .join(' ')}
+                              data-layer={layer}
+                              data-holiday={isPublic ? 'true' : undefined}
+                              data-transfer-workday={isTransfer ? 'true' : undefined}
+                              key={layer}
+                              style={{ '--c': dotColor } as CSSProperties}
+                              title={`${isPublic ? 'Public holiday · ' : ''}${
+                                isTransfer ? 'Transfer workday · ' : ''
+                              }${layer} · ${items.length} item${
+                                items.length === 1 ? '' : 's'
+                              }: ${items.map((event) => event.title).join(', ')}`}
+                            />
+                          );
+                        })}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </Panel>
+
+          <Panel style={{ margin: 0 }}>
+            <SectionHead
+              title={`${format(new Date(`${selected}T12:00:00`), 'EEE, d MMMM')}`}
+              meta={`${selectedEvents.length} item${selectedEvents.length === 1 ? '' : 's'}`}
+            />
+            {selectedEvents.length > 0 &&
+              (
+                ['Classes', 'Deadlines', 'Completed deadlines', 'Exams', 'Events', 'Plans'] as const
+              ).map((section) => {
+                const rows = selectedEvents.filter((event) => event.section === section);
+                if (rows.length === 0) return null;
+                return (
+                  <section key={section} aria-label={section}>
+                    {rows.map((row) => (
+                      <div className="rw" key={`${section}-${row.id}`}>
+                        <Icon
+                          name={
+                            section === 'Exams'
+                              ? 'clock'
+                              : section === 'Classes' || section === 'Plans'
+                                ? 'book'
+                                : 'file'
+                          }
+                        />
+                        <span className="g1">
+                          {row.title}
+                          <small>{row.detail}</small>
+                        </span>
+                        <Chip tone={row.tone}>{section}</Chip>
+                        {row.plannerEntry && (
+                          <>
+                            <button
+                              type="button"
+                              className="pill d s"
+                              aria-label={`Edit “${row.title}”`}
+                              onClick={() => openForm(row.plannerEntry)}
+                            >
+                              Edit
+                            </button>
+                            <IB
+                              label={`Delete “${row.title}”`}
+                              onClick={() => {
+                                setFormOpen(false);
+                                setPendingDelete(row.plannerEntry!);
+                              }}
+                            >
+                              <Icon name="close" />
+                            </IB>
+                          </>
+                        )}
+                      </div>
+                    ))}
+                  </section>
+                );
+              })}
+            {selectedEvents.length === 0 && (
+              <p className="text-subtle py-1 text-sm">Nothing scheduled for this day.</p>
+            )}
+            <h3 style={{ marginTop: 22 }}>Next 7 days</h3>
+            <span className="eb">
+              {weekSummary.exams} exam{weekSummary.exams === 1 ? '' : 's'} · {weekSummary.tasks}{' '}
+              task
+              {weekSummary.tasks === 1 ? '' : 's'}
+            </span>
+          </Panel>
+        </div>
+      )}
 
       <TemplateImportModal
         open={templateImportOpen}

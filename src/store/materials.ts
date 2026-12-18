@@ -474,7 +474,8 @@ export function useMaterials() {
   );
 
   const deleteFolder = useCallback(
-    async (folderId: string) => {
+    (folderId: string) => {
+      if (!metadata.folders.some((folder) => folder.id === folderId)) return;
       const ids = new Set<string>();
       const collect = (parentId: string) => {
         ids.add(parentId);
@@ -482,19 +483,22 @@ export function useMaterials() {
           .filter((folder) => folder.parentFolderId === parentId)
           .forEach((folder) => collect(folder.id));
       };
-      if (!metadata.folders.some((folder) => folder.id === folderId)) return;
       collect(folderId);
-      const files = metadata.files.filter((file) => file.folderId && ids.has(file.folderId));
+      // Deleting a folder only reorganises metadata: contained files move to
+      // Unfiled and their IndexedDB blobs are never deleted.
       const next = {
         ...metadata,
         folders: metadata.folders.filter((folder) => !ids.has(folder.id)),
-        files: metadata.files.filter((file) => !file.folderId || !ids.has(file.folderId)),
+        files: metadata.files.map((file) =>
+          file.folderId && ids.has(file.folderId)
+            ? { ...file, folderId: null, updatedAt: new Date().toISOString() }
+            : file,
+        ),
       };
       if (!writeMetadata(next, profileId)) throw new Error('Folder could not be deleted.');
       setMetadata(next);
-      await Promise.all(files.map((file) => profileBlobs.delete(file.blobId)));
     },
-    [metadata, profileBlobs, profileId],
+    [metadata, profileId],
   );
 
   const deleteSubject = useCallback(

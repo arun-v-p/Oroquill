@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { format, parseISO } from 'date-fns';
+import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { FileUp } from 'lucide-react';
 import { useExamTimetable } from '../store/examTimetable';
 import { createId } from '../lib/id';
@@ -18,6 +18,11 @@ type Draft = {
 
 const EMPTY_DRAFT: Draft = { subject: '', courseCode: '', semester: '', date: '' };
 
+/** Whole local calendar days from `todayKey` to an exam's local day key. */
+export function examCountdownDays(date: string, todayKey: string = dayKey(new Date())): number {
+  return differenceInCalendarDays(parseISO(date), parseISO(todayKey));
+}
+
 export function ExamTimetablePage() {
   const exams = useExamTimetable();
   const { toast } = useStore();
@@ -35,12 +40,12 @@ export function ExamTimetablePage() {
     if (descending) sorted.reverse();
     return sorted;
   }, [exams.items, descending]);
+  const todayKey = dayKey(new Date());
   const nextExam = useMemo(() => {
-    const today = dayKey(new Date());
     return [...exams.items]
-      .filter((exam) => !exam.completed && exam.date >= today)
+      .filter((exam) => !exam.completed && exam.date >= todayKey)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
-  }, [exams.items]);
+  }, [exams.items, todayKey]);
 
   const addExam = () => {
     if (!draft.subject.trim()) {
@@ -205,14 +210,14 @@ export function ExamTimetablePage() {
             <Icon name="clock" />
           </span>
           <div className="val">
-            {nextExam
-              ? `${Math.max(0, Math.ceil((parseISO(nextExam.date).getTime() - new Date(dayKey(new Date())).getTime()) / 86_400_000))} days`
-              : '—'}
+            {nextExam ? `${Math.max(0, examCountdownDays(nextExam.date, todayKey))} days` : '—'}
           </div>
         </section>
         <section className="gl m2">
           <div className="ct">Scheduled exams</div>
-          <div className="val">{realExams.filter((exam) => !exam.completed).length}</div>
+          <div className="val">
+            {realExams.filter((exam) => !exam.completed && exam.date >= todayKey).length}
+          </div>
         </section>
         <section className="gl m4">
           <div className="ct">Completed exams</div>
@@ -247,8 +252,8 @@ export function ExamTimetablePage() {
                   </small>
                 </span>
                 {exam.semester && <Chip tone="lo">{exam.semester}</Chip>}
-                <Chip tone={exam.completed ? 'im' : 'am'}>
-                  {exam.completed ? 'Completed' : 'Scheduled'}
+                <Chip tone={exam.completed ? 'im' : exam.date < todayKey ? 'lo' : 'am'}>
+                  {exam.completed ? 'Completed' : exam.date < todayKey ? 'Past' : 'Scheduled'}
                 </Chip>
                 <button
                   type="button"

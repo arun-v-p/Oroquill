@@ -116,7 +116,7 @@ describe('App shell', () => {
     ).toBeInTheDocument();
     expect(screen.getByText(/an account is required to access its workspace/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/does not provide Google OAuth, passwordless email links/i),
+      screen.getByText(/does not provide passwordless email links or a password-reset flow/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/does not provide anonymous or guest access/i)).toBeInTheDocument();
     expect(screen.getByText(/no user-facing account deletion/i)).toBeInTheDocument();

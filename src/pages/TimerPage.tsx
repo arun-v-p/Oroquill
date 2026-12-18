@@ -63,6 +63,9 @@ export function TimerPage() {
 
   const minutes = String(timer.minutes).padStart(2, '0');
   const seconds = String(timer.seconds).padStart(2, '0');
+  // Completed tasks are not selectable, but keep an actively linked task
+  // visible if it is completed while the timer session is in progress.
+  const linkedTasks = tasks.items.filter((task) => !task.completed || task.id === linkedId);
   const goalMinutes = 180;
   const goalPercent = Math.min(100, Math.round((timer.focusSecondsToday / 60 / goalMinutes) * 100));
   const goalHours = Math.floor(timer.focusSecondsToday / 3600);
@@ -107,7 +110,7 @@ export function TimerPage() {
               Linked to
               <select value={linkedId} onChange={(event) => setLinkedId(event.target.value)}>
                 <option value="">None</option>
-                {tasks.items.map((task) => (
+                {linkedTasks.map((task) => (
                   <option key={task.id} value={task.id}>
                     {task.title}
                   </option>

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useStore } from '../store/AppStore';
 import { deadlineStatus, relativeDue, sortDeadlines } from '../lib/status';
-import { isResolvableDayKey } from '../lib/dates';
+import { fromMinutes, isResolvableDayKey, toMinutes } from '../lib/dates';
 import {
   Add,
   Chip,
@@ -28,47 +28,78 @@ type Row = {
 
 const PRIORITY_TONE: Record<Priority, Tone> = { low: 'lo', medium: 'im', high: 'hp' };
 
+const PRIORITY_TOKENS: Record<string, Priority> = {
+  high: 'high',
+  p1: 'high',
+  important: 'medium',
+  med: 'medium',
+  medium: 'medium',
+  p2: 'medium',
+  low: 'low',
+  p3: 'low',
+};
+
+const WEEKDAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+function extractQuickAddTime(title: string): { title: string; dueTime: string } {
+  const twelveHour = title.match(/\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(am|pm)\b/i);
+  if (twelveHour) {
+    const hour = (Number(twelveHour[1]) % 12) + (twelveHour[3]?.toLowerCase() === 'pm' ? 12 : 0);
+    return {
+      title: title.replace(twelveHour[0], ' '),
+      dueTime: `${String(hour).padStart(2, '0')}:${twelveHour[2] ?? '00'}`,
+    };
+  }
+  const twentyFourHour = title.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (twentyFourHour) {
+    return {
+      title: title.replace(twentyFourHour[0], ' '),
+      dueTime: `${String(Number(twentyFourHour[1])).padStart(2, '0')}:${twentyFourHour[2]}`,
+    };
+  }
+  return { title, dueTime: '' };
+}
+
 /** Minimal, honest quick-add: title + optional weekday/time + !priority. */
-function parseQuickAdd(
+export function parseQuickAdd(
   text: string,
 ): { title: string; dueDate: string; dueTime: string; priority: Priority } | null {
   let title = text.trim();
   if (!title) return null;
   let priority: Priority = 'medium';
-  if (/\s!high\b/i.test(title)) {
-    priority = 'high';
-    title = title.replace(/\s!high\b/i, '');
-  } else if (/\s!(important|medium)\b/i.test(title)) {
-    priority = 'medium';
-    title = title.replace(/\s!(important|medium)\b/i, '');
-  } else if (/\s!low\b/i.test(title)) {
-    priority = 'low';
-    title = title.replace(/\s!low\b/i, '');
-  }
+  let priorityFound = false;
+  title = title.replace(/(^|\s)!([a-z0-9]+)\b/gi, (match, lead: string, token: string) => {
+    const mapped = PRIORITY_TOKENS[token.toLowerCase()];
+    if (!mapped) return match;
+    if (!priorityFound) {
+      priority = mapped;
+      priorityFound = true;
+    }
+    return lead;
+  });
 
   const date = new Date();
-  const weekday = title.match(/\b(mon|tue|wed|thu|fri|sat|sun)(day)?\b/i);
+  const weekday = title.match(
+    /\b(mon(?:day)?|tue(?:sday|s)?|wed(?:nesday)?|thu(?:rsday|rs)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i,
+  );
   if (weekday) {
-    const names = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-    const target = names.indexOf(weekday[1]?.toLowerCase().slice(0, 3) ?? '');
+    const target = WEEKDAY_NAMES.indexOf(
+      weekday[1]!.toLowerCase().slice(0, 3) as (typeof WEEKDAY_NAMES)[number],
+    );
     if (target >= 0) {
       let delta = (target - date.getDay() + 7) % 7;
       if (delta === 0) delta = 7;
       date.setDate(date.getDate() + delta);
     }
-    title = title.replace(weekday[0], '');
+    title = title.replace(weekday[0], ' ');
   }
-  let dueTime = '';
-  const time = title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-  if (time) {
-    const hour = (Number(time[1]) % 12) + ((time[3] ?? '').toLowerCase() === 'pm' ? 12 : 0);
-    dueTime = `${String(hour).padStart(2, '0')}:${time[2] ?? '00'}`;
-    title = title.replace(time[0] ?? '', '');
-  }
+
+  const time = extractQuickAddTime(title);
+  title = time.title;
   return {
     title: title.replace(/\s+/g, ' ').trim(),
     dueDate: format(date, 'yyyy-MM-dd'),
-    dueTime,
+    dueTime: time.dueTime,
     priority,
   };
 }
@@ -80,6 +111,9 @@ export function DeadlinesPage() {
   const [groupBy, setGroupBy] = useState('Due date');
   const [selected, setSelected] = useState<Deadline | null>(null);
   const [editTitle, setEditTitle] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editDueTime, setEditDueTime] = useState('');
+  const [editPriority, setEditPriority] = useState<Priority>('medium');
   const [quickError, setQuickError] = useState<string | null>(null);
   const [editError, setEditError] = useState<string | null>(null);
 
@@ -87,6 +121,15 @@ export function DeadlinesPage() {
     () => sortDeadlines(deadlines.items.filter((deadline) => !deadline.completed)),
     [deadlines.items],
   );
+
+  const bindEditor = (deadline: Deadline) => {
+    setSelected(deadline);
+    setEditTitle(deadline.title);
+    setEditDueDate(deadline.dueDate);
+    setEditDueTime(deadline.dueTime);
+    setEditPriority(deadline.priority);
+    setEditError(null);
+  };
 
   // Keep the editor bound to a real row whenever one exists. A stale selection
   // was the reason the editor could show a deadline while Save said none was
@@ -97,15 +140,18 @@ export function DeadlinesPage() {
       return;
     }
     if (!selected || !active.some((item) => item.id === selected.id)) {
-      setSelected(active[0]!);
-      setEditTitle(active[0]!.title);
+      const first = active[0]!;
+      setSelected(first);
+      setEditTitle(first.title);
+      setEditDueDate(first.dueDate);
+      setEditDueTime(first.dueTime);
+      setEditPriority(first.priority);
     }
   }, [active, selected]);
 
   const selectRow = (row: Row) => {
     if (!row.deadline) return;
-    setSelected(row.deadline);
-    setEditTitle(row.deadline.title);
+    bindEditor(row.deadline);
   };
 
   const groups: { heading: string; rows: Row[] }[] = useMemo(() => {
@@ -172,8 +218,7 @@ export function DeadlinesPage() {
     }
     const item = newDeadline({ ...parsed, subject: '', description: '' });
     deadlines.add(item);
-    setSelected(item);
-    setEditTitle(item.title);
+    bindEditor(item);
     setQuick('');
     setQuickError(null);
     toast({ message: 'Deadline added', tone: 'success' });
@@ -183,15 +228,27 @@ export function DeadlinesPage() {
     // With no stored deadline the editor is an intentional UI placeholder;
     // saving it must not claim a selection failure.
     if (!selected) return;
-    if (!editTitle.trim()) {
+    const title = editTitle.trim();
+    if (!title) {
       setEditError('Deadline title is required.');
       return;
     }
-    if (!isResolvableDayKey(selected.dueDate)) {
+    if (!isResolvableDayKey(editDueDate)) {
       setEditError('Pick a valid due date.');
       return;
     }
-    deadlines.update(selected.id, { title: editTitle.trim() });
+    const dueTimeInput = editDueTime.trim();
+    const dueTimeMinutes = dueTimeInput ? toMinutes(dueTimeInput) : 0;
+    if (dueTimeMinutes === null) {
+      setEditError('Enter a valid due time (HH:mm).');
+      return;
+    }
+    deadlines.update(selected.id, {
+      title,
+      dueDate: editDueDate,
+      dueTime: dueTimeInput ? fromMinutes(dueTimeMinutes) : '',
+      priority: editPriority,
+    });
     setSelected(null);
     setEditError(null);
     toast({ message: 'Deadline saved', tone: 'success' });
@@ -346,7 +403,47 @@ export function DeadlinesPage() {
             <>
               <label className="f">
                 Title
-                <input value={editTitle} onChange={(event) => setEditTitle(event.target.value)} />
+                <input
+                  value={editTitle}
+                  onChange={(event) => {
+                    setEditTitle(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Due date
+                <input
+                  type="date"
+                  value={editDueDate}
+                  onChange={(event) => {
+                    setEditDueDate(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Due time
+                <input
+                  type="text"
+                  placeholder="HH:mm (optional)"
+                  value={editDueTime}
+                  onChange={(event) => {
+                    setEditDueTime(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Priority
+                <select
+                  value={editPriority}
+                  onChange={(event) => setEditPriority(event.target.value as Priority)}
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
               </label>
               <p className="eb" style={{ marginTop: 12 }}>
                 {selected.subject} · {format(parseISO(selected.dueDate), 'd MMM')}

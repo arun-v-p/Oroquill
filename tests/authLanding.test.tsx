@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   authCallback: null as ((event: string, session: Session | null) => void) | null,
   session: null as Session | null,
   signInWithPassword: vi.fn(),
+  signInWithOAuth: vi.fn(),
   signUp: vi.fn(),
 }));
 
@@ -27,6 +28,7 @@ vi.mock('../src/lib/supabase', () => {
         },
       ),
       signInWithPassword: mocks.signInWithPassword,
+      signInWithOAuth: mocks.signInWithOAuth,
       signUp: mocks.signUp,
     },
   };
@@ -84,6 +86,10 @@ beforeEach(() => {
   mocks.session = null;
   mocks.signInWithPassword.mockReset().mockResolvedValue({
     data: { user: authenticatedSession.user, session: authenticatedSession },
+    error: null,
+  });
+  mocks.signInWithOAuth.mockReset().mockResolvedValue({
+    data: { provider: 'google', url: 'https://accounts.google.com/o/oauth2/v2/auth' },
     error: null,
   });
   mocks.signUp.mockReset().mockResolvedValue({
@@ -255,6 +261,79 @@ describe('authentication landing and route protection', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/did not create a session/i);
     expect(screen.queryByText(/signed in\. opening your workspace/i)).not.toBeInTheDocument();
     expect(window.location.pathname).toBe('/');
+  });
+
+  it('starts Google OAuth with the preserved destination and keeps the form locked while redirecting', async () => {
+    window.history.replaceState({}, '', '/calendar?view=week');
+    let resolveOAuth!: (value: unknown) => void;
+    mocks.signInWithOAuth.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOAuth = resolve;
+      }),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await findAuthHeading();
+
+    expect(screen.getByText('or')).toBeVisible();
+    const google = screen.getByRole('button', { name: 'Continue with Google' });
+    expect(google).toBeEnabled();
+    await user.click(google);
+
+    await waitFor(() => expect(mocks.signInWithOAuth).toHaveBeenCalledOnce());
+    const request = mocks.signInWithOAuth.mock.calls[0]?.[0] as {
+      provider: string;
+      options: { redirectTo: string };
+    };
+    expect(request.provider).toBe('google');
+    const redirect = new URL(request.options.redirectTo);
+    expect(redirect.origin).toBe(window.location.origin);
+    expect(redirect.pathname).toBe(import.meta.env.BASE_URL);
+    expect(redirect.searchParams.get('next')).toBe('/calendar?view=week');
+
+    expect(google).toBeDisabled();
+    expect(google).toHaveTextContent(/connecting to google/i);
+    expect(screen.getByRole('textbox', { name: /email address/i })).toBeDisabled();
+    expect(screen.getByLabelText(/^password$/i)).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Sign In' })).toBeDisabled();
+    expect(screen.getByRole('status')).toHaveTextContent(/connecting to google/i);
+
+    await act(async () => {
+      resolveOAuth({
+        data: { provider: 'google', url: 'https://accounts.google.com/o/oauth2/v2/auth' },
+        error: null,
+      });
+      await Promise.resolve();
+    });
+  });
+
+  it('reports a Google OAuth startup error and unlocks the form', async () => {
+    mocks.signInWithOAuth.mockResolvedValueOnce({
+      data: { provider: 'google', url: null },
+      error: new Error('Google sign-in is not enabled'),
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await findAuthHeading();
+
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Google sign-in is not enabled');
+    expect(screen.getByRole('button', { name: 'Continue with Google' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: /email address/i })).toBeEnabled();
+  });
+
+  it('shows a truthful inline warning when Google sign-in is unconfigured', async () => {
+    mocks.configured = false;
+    const user = userEvent.setup();
+    render(<App />);
+    await findAuthHeading();
+
+    await user.click(screen.getByRole('button', { name: 'Continue with Google' }));
+
+    expect(screen.getByRole('status')).toHaveTextContent(/supabase is not configured/i);
+    expect(mocks.signInWithOAuth).not.toHaveBeenCalled();
   });
 
   it('shows an honest inline error when sign-in fails and keeps private routes closed', async () => {
