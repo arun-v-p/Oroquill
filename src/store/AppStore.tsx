@@ -41,7 +41,7 @@ import {
   type TimetableEntry,
 } from '../types';
 import { ToastHost, useToastController, type ToastInput } from '../components/ui/Toast';
-import { migrateTaskData } from '../features/tasks/workload';
+import { TASK_MIGRATIONS } from '../features/tasks/workload';
 
 export const KEYS = {
   tasks: 'studydesk.tasks',
@@ -95,25 +95,28 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const toastCtl = useToastController();
 
   const [storageError, setStorageError] = useState<string | null>(null);
-  const warnedRef = useRef(false);
+  const lastErrorRef = useRef<string | null>(null);
   const onStorageError = useCallback((err: unknown) => {
-    if (warnedRef.current) return;
-    warnedRef.current = true;
+    const name = err instanceof Error ? err.name : '';
+    const message = err instanceof Error ? err.message : '';
     const quota =
       err instanceof DOMException &&
       (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
-    setStorageError(
-      quota
+    const text =
+      quota || name === 'QuotaExceededError'
         ? 'Browser storage is full. Recent changes may not survive a reload — export a backup from Settings.'
-        : 'A change could not be saved to this browser. Export a backup from Settings to be safe.',
-    );
+        : `A change could not be saved to this browser. ${message || 'Export a backup from Settings to be safe.'}`;
+    // Report distinct failures instead of suppressing every error after the first.
+    if (lastErrorRef.current === text) return;
+    lastErrorRef.current = text;
+    setStorageError(text);
   }, []);
 
   const tasks = useCollection<Task>({
     key: KEYS.tasks,
     fallback: [],
     validateItem: isValidTask,
-    migrations: [(data) => data, migrateTaskData],
+    migrations: TASK_MIGRATIONS,
     onError: onStorageError,
   });
   const deadlines = useCollection<Deadline>({

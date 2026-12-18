@@ -18,6 +18,7 @@ import { MATERIALS_KEY, materialBlobs } from '../src/store/materials';
 import { TIMER_STORAGE_KEY } from '../src/features/timer/usePomodoro';
 import { setActiveStorageProfile, storageForProfile } from '../src/lib/safeStorage';
 import { createArchive } from '../src/store/archive';
+import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 
 afterEach(() => {
   setActiveStorageProfile(null);
@@ -25,17 +26,80 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function backupFile(data: Record<string, unknown>): File {
+function backupFile(data: Record<string, unknown>, schemaVersion = 1): File {
   const file = new File(['backup'], 'backup.json', { type: 'application/json' });
   const backup: Backup = {
     app: 'studydesk',
-    schemaVersion: 1,
+    schemaVersion,
     exportedAt: '2026-09-26T00:00:00.000Z',
     data,
   };
   Object.defineProperty(file, 'text', { value: async () => JSON.stringify(backup) });
   return file;
 }
+
+const validNote = (id: string, title: string) => ({
+  id,
+  title,
+  content: '',
+  tags: [],
+  pinned: false,
+  createdAt: 'now',
+  updatedAt: 'now',
+});
+const validTask = (id: string, title: string) => ({
+  id,
+  title,
+  completed: false,
+  estimatedMinutes: 0,
+  subtasks: [],
+  createdAt: 'now',
+});
+const validDeadline = (id: string, title: string) => ({
+  id,
+  title,
+  subject: 'Physics',
+  description: '',
+  dueDate: '2026-10-01',
+  dueTime: '',
+  priority: 'medium',
+  completed: false,
+  createdAt: 'now',
+});
+const validTimetable = (id: string, subject: string) => ({
+  id,
+  day: 1,
+  startTime: '09:00',
+  endTime: '10:00',
+  subject,
+  room: 'B-101',
+  note: '',
+});
+const validPlanner = (id: string, title: string) => ({
+  id,
+  title,
+  date: '2026-10-01',
+  description: '',
+  category: 'academic',
+});
+const validExam = (id: string, subject: string) => ({
+  id,
+  subject,
+  date: '2026-10-20',
+  startTime: '10:00',
+  endTime: '11:00',
+  room: 'Hall 1',
+  note: '',
+  validFrom: '2020-01-01',
+  validUntil: '2099-12-31',
+  completed: false,
+});
+const validMaterialSubject = (id: string, name: string) => ({
+  id,
+  name,
+  createdAt: 'now',
+  updatedAt: 'now',
+});
 
 describe('backup data integrity', () => {
   // The archive manifest must record the real app version (vite.config.ts
@@ -51,7 +115,7 @@ describe('backup data integrity', () => {
   });
 
   // Prevent a signed-in account's export and clear-data actions from reading or deleting another profile.
-  it('exports and clears only the active account profile', () => {
+  it('exports and clears only the active account profile', async () => {
     storageForProfile('account-a').setItem(
       KEYS.tasks,
       JSON.stringify({ v: 2, data: [{ id: 'a' }] }),
@@ -63,7 +127,7 @@ describe('backup data integrity', () => {
     setActiveStorageProfile('account-b');
 
     expect(exportBackup().data[KEYS.tasks]).toEqual({ v: 2, data: [{ id: 'b' }] });
-    clearAllData();
+    await clearAllData();
 
     expect(storageForProfile('account-b').getItem(KEYS.tasks)).toBeNull();
     expect(storageForProfile('account-a').getItem(KEYS.tasks)).toContain('"id":"a"');
@@ -136,11 +200,11 @@ describe('backup data integrity', () => {
   it('round-trips all backup keys and clears all namespaced data', async () => {
     // Exams, material metadata and timer stats were omitted; clear-all also left feature flags behind.
     const expected: Record<string, unknown> = {
-      [KEYS.tasks]: [{ id: 'task-1', title: 'Review' }],
-      [KEYS.deadlines]: [{ id: 'deadline-1', title: 'Essay' }],
-      [KEYS.timetable]: [{ id: 'class-1', subject: 'Physics' }],
+      [KEYS.tasks]: [validTask('task-1', 'Review')],
+      [KEYS.deadlines]: [validDeadline('deadline-1', 'Essay')],
+      [KEYS.timetable]: [validTimetable('class-1', 'Physics')],
       [KEYS.notes]: [{ id: 'note-1', title: 'Notes' }],
-      [KEYS.planner]: [{ id: 'planner-1', title: 'Study' }],
+      [KEYS.planner]: [validPlanner('planner-1', 'Study')],
       [KEYS.revisionPlans]: [
         {
           id: 'revision-1',
@@ -203,7 +267,7 @@ describe('backup data integrity', () => {
         },
       ],
       [KEYS.settings]: { theme: 'dark' },
-      [EXAM_TIMETABLE_KEY]: [{ id: 'exam-1', subject: 'Calculus' }],
+      [EXAM_TIMETABLE_KEY]: [validExam('exam-1', 'Calculus')],
       [MATERIALS_KEY]: { v: 1, data: { subjects: [], folders: [], files: [] } },
       [TIMER_STORAGE_KEY]: { day: '2026-09-26', completed: 2, focusSeconds: 3000 },
     };
@@ -215,7 +279,7 @@ describe('backup data integrity', () => {
 
     const backup = exportBackup();
     expect(backup.data).toEqual(expected);
-    clearAllData();
+    await clearAllData();
     expect(Object.keys(localStorage).filter((key) => key.startsWith('studydesk.'))).toEqual([]);
     expect(localStorage.getItem('studydesk_tasks')).toBe('legacy rollback copy');
 
@@ -226,30 +290,164 @@ describe('backup data integrity', () => {
     }
   });
 
-  it('still imports a legacy six-key backup', async () => {
+  it('still imports a non-empty legacy six-key backup', async () => {
     // Adding feature-specific backup keys must not invalidate backups made before those features existed.
-    const legacyKeys = [
-      KEYS.tasks,
-      KEYS.deadlines,
-      KEYS.timetable,
-      KEYS.notes,
-      KEYS.planner,
-      KEYS.settings,
-    ];
-    const legacyData = Object.fromEntries(
-      legacyKeys.map((key) => [key, key === KEYS.settings ? { theme: 'light' } : []]),
-    );
-    const result = await importBackup(backupFile(legacyData));
-    expect(result).toMatchObject({ ok: true, keys: 6 });
-    for (const [key, value] of Object.entries(legacyData))
-      expect(JSON.parse(localStorage.getItem(key)!)).toEqual(value);
+    const legacyTask = {
+      id: 'legacy-task',
+      title: 'Legacy task',
+      completed: false,
+      createdAt: '2026-09-01T00:00:00.000Z',
+    };
+    const legacyData = {
+      [KEYS.tasks]: [legacyTask],
+      [KEYS.deadlines]: [validDeadline('legacy-deadline', 'Legacy deadline')],
+      [KEYS.timetable]: [validTimetable('legacy-class', 'Physics')],
+      [KEYS.notes]: [validNote('legacy-note', 'Legacy note')],
+      [KEYS.planner]: [validPlanner('legacy-planner', 'Legacy plan')],
+      [KEYS.settings]: { theme: 'light' },
+    };
+    const result = await importBackup(backupFile(legacyData, 1));
+    expect(result).toMatchObject({ ok: true, keys: 6, legacy: true });
+
+    // Raw legacy task rows are migrated, not dropped.
+    expect(JSON.parse(localStorage.getItem(KEYS.tasks)!)).toEqual([
+      { ...legacyTask, estimatedMinutes: 0, subtasks: [] },
+    ]);
+    expect(JSON.parse(localStorage.getItem(KEYS.notes)!)).toEqual([
+      validNote('legacy-note', 'Legacy note'),
+    ]);
+    expect(JSON.parse(localStorage.getItem(KEYS.settings)!)).toEqual({ theme: 'light' });
   });
 
-  it('clears StudyDesk feature flags outside the backup whitelist', () => {
+  it('migrates a genuine v1 task envelope missing v2 fields', async () => {
+    const legacyTask = {
+      id: 'v1-task',
+      title: 'Old task',
+      completed: false,
+      createdAt: '2026-09-01T00:00:00.000Z',
+    };
+    const result = await importBackup(
+      backupFile({ [KEYS.tasks]: { v: 1, data: [legacyTask] } }, 1),
+    );
+    expect(result.ok).toBe(true);
+
+    expect(JSON.parse(localStorage.getItem(KEYS.tasks)!)).toEqual({
+      v: 1,
+      data: [{ ...legacyTask, estimatedMinutes: 0, subtasks: [] }],
+    });
+  });
+
+  it('accepts an older top-level schema version and validates the migrated payload', async () => {
+    const older = SCHEMA_VERSION - 1;
+    expect(older).toBeGreaterThanOrEqual(1);
+    const result = await importBackup(
+      backupFile({ [KEYS.notes]: { v: 1, data: [validNote('older-note', 'Older note')] } }, older),
+    );
+    expect(result).toMatchObject({ ok: true, keys: 1, legacy: true });
+  });
+
+  it('rejects a backup from a newer schema without touching local data', async () => {
+    setActiveStorageProfile('future-backup');
+    const storage = storageForProfile('future-backup');
+    const original = JSON.stringify({ v: SCHEMA_VERSION, data: [validNote('keep', 'Keep')] });
+    storage.setItem(KEYS.notes, original);
+
+    const result = await importBackup(
+      backupFile(
+        { [KEYS.notes]: { v: SCHEMA_VERSION, data: [validNote('new', 'New')] } },
+        SCHEMA_VERSION + 1,
+      ),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/newer StudyDesk format/i);
+    expect(storage.getItem(KEYS.notes)).toBe(original);
+  });
+
+  it('rejects a future record envelope even when the file version is current', async () => {
+    setActiveStorageProfile('future-envelope');
+    const storage = storageForProfile('future-envelope');
+    const original = JSON.stringify({ v: SCHEMA_VERSION, data: [validNote('keep', 'Keep')] });
+    storage.setItem(KEYS.notes, original);
+
+    const result = await importBackup(
+      backupFile(
+        { [KEYS.notes]: { v: SCHEMA_VERSION + 1, data: [validNote('new', 'New')] } },
+        SCHEMA_VERSION,
+      ),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/newer StudyDesk format/i);
+    expect(storage.getItem(KEYS.notes)).toBe(original);
+  });
+
+  it('repairs repairable v1 task fields before validating them', async () => {
+    const legacyTask = {
+      id: 'repair-me',
+      title: 'Repair me',
+      completed: false,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      estimatedMinutes: null,
+      subtasks: null,
+    };
+    const result = await importBackup(
+      backupFile({ [KEYS.tasks]: { v: 1, data: [legacyTask] } }, 1),
+    );
+    expect(result.ok).toBe(true);
+
+    const stored = JSON.parse(localStorage.getItem(KEYS.tasks)!);
+    expect(stored.data[0]).toEqual({
+      id: 'repair-me',
+      title: 'Repair me',
+      completed: false,
+      createdAt: '2026-09-01T00:00:00.000Z',
+      estimatedMinutes: 0,
+      subtasks: [],
+    });
+    expect(stored.data[0]).not.toHaveProperty('actualFocusMinutes');
+  });
+
+  it('still rejects malformed current-format records without migration', async () => {
+    setActiveStorageProfile('malformed-current');
+    const storage = storageForProfile('malformed-current');
+    const original = JSON.stringify({ v: SCHEMA_VERSION, data: [validNote('keep', 'Keep')] });
+    storage.setItem(KEYS.notes, original);
+
+    const result = await importBackup(
+      backupFile(
+        {
+          [KEYS.tasks]: {
+            v: SCHEMA_VERSION,
+            data: [
+              {
+                id: 'bad-current',
+                title: 'Bad current',
+                completed: false,
+                createdAt: '2026-09-01T00:00:00.000Z',
+                estimatedMinutes: null,
+                subtasks: [],
+              },
+            ],
+          },
+        },
+        SCHEMA_VERSION,
+      ),
+    );
+
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/invalid record/i);
+    expect(storage.getItem(KEYS.notes)).toBe(original);
+  });
+
+  it('clears StudyDesk feature flags outside the backup whitelist', async () => {
     // Flag keys are intentionally excluded from export but still belong to Clear all data.
     localStorage.setItem('studydesk.migratedFromFlatKeys', 'true');
     localStorage.setItem('studydesk.sampleTermLoaded', 'true');
-    clearAllData();
+    await clearAllData();
     expect(localStorage.getItem('studydesk.migratedFromFlatKeys')).toBeNull();
     expect(localStorage.getItem('studydesk.sampleTermLoaded')).toBeNull();
   });
@@ -258,9 +456,12 @@ describe('backup data integrity', () => {
     // Import previously overwrote user data without a rollback path.
     const oldMetadata = JSON.stringify({
       v: 1,
-      data: { subjects: [{ id: 'old' }], folders: [], files: [] },
+      data: { subjects: [validMaterialSubject('old', 'Old subject')], folders: [], files: [] },
     });
-    const newMetadata = { v: 1, data: { subjects: [{ id: 'new' }], folders: [], files: [] } };
+    const newMetadata = {
+      v: 1,
+      data: { subjects: [validMaterialSubject('new', 'New subject')], folders: [], files: [] },
+    };
     localStorage.setItem(MATERIALS_KEY, oldMetadata);
     const reload = vi.fn();
     const scheduleReload = vi.spyOn(window, 'setTimeout');
@@ -324,7 +525,9 @@ describe('backup data integrity', () => {
 
   it('restores missing keys as missing when restoring an import snapshot', async () => {
     // Undo must remove newly introduced values instead of leaving imported data behind.
-    const result = await importBackup(backupFile({ [KEYS.notes]: [{ id: 'imported' }] }));
+    const result = await importBackup(
+      backupFile({ [KEYS.notes]: [validNote('imported', 'Imported note')] }),
+    );
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     restoreSnapshot(result.snapshot);

@@ -6,7 +6,12 @@
  * custom domain loses everything permanently and silently.
  */
 import { KEYS } from './AppStore';
-import { SCHEMA_VERSION } from './usePersistentState';
+import {
+  migrateStoredValue,
+  SCHEMA_VERSION,
+  UnsupportedEnvelopeVersionError,
+  type Migration,
+} from './usePersistentState';
 import {
   getActiveStorageProfile,
   storageForProfile,
@@ -15,9 +20,25 @@ import {
 import { EXAM_TIMETABLE_KEY } from './examTimetable';
 import { deleteMaterialDatabase, MATERIALS_KEY, materialBlobs } from './materials';
 import { TIMER_STORAGE_KEY } from '../features/timer/usePomodoro';
+import { TASK_MIGRATIONS } from '../features/tasks/workload';
 import { createArchive, parseArchive, type ArchiveProgress, type BlobEntry } from './archive';
 import { createId } from '../lib/id';
 import { announceLocalStorageChange } from '../lib/localChanges';
+import {
+  isValidCalendarEvent,
+  isValidDeadline,
+  isValidExamTimetableEntry,
+  isValidMaterialFile,
+  isValidMaterialFolder,
+  isValidMaterialSubject,
+  isValidNote,
+  isValidPlannerEntry,
+  isValidRevisionPlan,
+  isValidSemesterTemplate,
+  isValidStudyResource,
+  isValidTask,
+  isValidTimetableEntry,
+} from './validators';
 
 export interface Backup {
   app: 'studydesk';
@@ -42,6 +63,15 @@ export type ImportResult =
       snapshot: RestoreSnapshot;
     }
   | { ok: false; error: string };
+
+export type ClearAllResult = {
+  /** True only when both record storage and attachment storage were cleared. */
+  ok: boolean;
+  /** False when at least one local record key could not be removed. */
+  storageOk: boolean;
+  /** False when the attachment database could not be deleted. */
+  attachmentsOk: boolean;
+};
 
 // These are all localStorage records. Material bytes are added separately to complete ZIP archives.
 const BACKUP_KEYS = [...Object.values(KEYS), EXAM_TIMETABLE_KEY, MATERIALS_KEY, TIMER_STORAGE_KEY];
@@ -90,17 +120,139 @@ export async function downloadBackup(
  * Validates the whole file BEFORE writing anything, so a bad import cannot
  * brick the app the way an unvalidated read does.
  */
-function validateData(data: unknown): Record<string, unknown> {
-  if (!data || typeof data !== 'object' || Array.isArray(data))
-    throw new Error('Archive metadata is not an object.');
-  const entries = Object.entries(data as Record<string, unknown>).filter(([k]) =>
-    BACKUP_KEYS.includes(k),
-  );
+const RECORD_VALIDATORS: Record<string, (value: unknown) => boolean> = {
+  [KEYS.tasks]: isValidTask,
+  [KEYS.deadlines]: isValidDeadline,
+  [KEYS.timetable]: isValidTimetableEntry,
+  [KEYS.notes]: isValidNote,
+  [KEYS.planner]: isValidPlannerEntry,
+  [KEYS.revisionPlans]: isValidRevisionPlan,
+  [KEYS.calendarEvents]: isValidCalendarEvent,
+  [KEYS.semesterTemplates]: isValidSemesterTemplate,
+  [KEYS.studyResources]: isValidStudyResource,
+  [EXAM_TIMETABLE_KEY]: isValidExamTimetableEntry,
+};
+
+const isRecordValue = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v);
+
+type BackupEnvelope = { v: number; data: unknown } & Record<string, unknown>;
+
+const asEnvelope = (v: unknown): v is BackupEnvelope => isRecordValue(v) && 'v' in v && 'data' in v;
+
+/**
+ * Migrations shared with the store. Only collections with a real schema bump
+ * need an entry; every other collection keeps its records unchanged.
+ */
+const COLLECTION_MIGRATIONS: Record<string, Migration[]> = {
+  [KEYS.tasks]: TASK_MIGRATIONS,
+};
+
+function assertSupportedBackupVersion(version: unknown): number {
+  if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
+    throw new Error('That backup does not declare a valid StudyDesk schema version.');
+  if (version > SCHEMA_VERSION)
+    throw new Error(
+      `This backup uses a newer StudyDesk format (v${version}); update the app before importing it.`,
+    );
+  return version;
+}
+
+function migrateBackupValue(key: string, value: unknown): unknown {
+  try {
+    return migrateStoredValue(value, COLLECTION_MIGRATIONS[key] ?? []);
+  } catch (error) {
+    if (error instanceof UnsupportedEnvelopeVersionError)
+      throw new Error(
+        `Backup record "${key}" uses a newer StudyDesk format (v${error.version}); update the app before importing it.`,
+      );
+    throw error;
+  }
+}
+
+function validateData(data: unknown, backupSchemaVersion: number): Record<string, unknown> {
+  if (backupSchemaVersion > SCHEMA_VERSION)
+    throw new Error(
+      `This backup uses a newer StudyDesk format (v${backupSchemaVersion}); update the app before importing it.`,
+    );
+  if (!isRecordValue(data)) throw new Error('Archive metadata is not an object.');
+  const entries = Object.entries(data).filter(([k]) => BACKUP_KEYS.includes(k));
   if (!entries.length) throw new Error('That backup contains no StudyDesk data.');
-  for (const [, value] of entries)
-    if (value !== null && typeof value !== 'object')
-      throw new Error('Backup contains an unexpected value type.');
-  return Object.fromEntries(entries);
+
+  const validated: Array<[string, unknown]> = [];
+  for (const [key, value] of entries) {
+    if (!isRecordValue(value) && !Array.isArray(value))
+      throw new Error(`Backup contains an unexpected value type for "${key}".`);
+
+    // Exported backups contain the same {v, data} envelopes as localStorage.
+    // The envelope version selects the migration path for that collection.
+    let envelope: BackupEnvelope | null = null;
+    let payload: unknown = value;
+    if (asEnvelope(value)) {
+      envelope = value;
+      if (!Number.isInteger(value.v) || value.v < 1)
+        throw new Error(`Backup record "${key}" has an invalid schema version.`);
+      if (value.v > SCHEMA_VERSION)
+        throw new Error(
+          `Backup record "${key}" uses a newer StudyDesk format (v${value.v}); update the app before importing it.`,
+        );
+      payload = value.data;
+    }
+
+    if (key === MATERIALS_KEY) {
+      if (!isRecordValue(value) || value.v !== 1 || !isRecordValue(value.data))
+        throw new Error('Backup contains invalid Study Materials metadata.');
+      const meta = value.data;
+      for (const [field, validator] of [
+        ['subjects', isValidMaterialSubject],
+        ['folders', isValidMaterialFolder],
+        ['files', isValidMaterialFile],
+      ] as const) {
+        if (!Array.isArray(meta[field]) || !meta[field]!.every(validator))
+          throw new Error(`Backup contains invalid Study Materials ${field}.`);
+      }
+      validated.push([key, value]);
+      continue;
+    }
+
+    if (key === TIMER_STORAGE_KEY) {
+      if (!isRecordValue(payload)) throw new Error('Backup contains invalid timer statistics.');
+      if (payload.day !== undefined && typeof payload.day !== 'string')
+        throw new Error('Backup contains invalid timer statistics.');
+      for (const field of ['completed', 'focusSeconds']) {
+        const n = payload[field];
+        if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0))
+          throw new Error('Backup contains invalid timer statistics.');
+      }
+      validated.push([key, value]);
+      continue;
+    }
+
+    if (key === KEYS.settings) {
+      if (!isRecordValue(payload)) throw new Error('Backup contains invalid settings.');
+      validated.push([key, value]);
+      continue;
+    }
+
+    if (Array.isArray(payload)) {
+      const validator = RECORD_VALIDATORS[key];
+      if (!validator) throw new Error(`Backup contains an unsupported collection "${key}".`);
+      // Run the same version migrations/defaults as boot before validating, so
+      // a legacy row that startup repairs is not rejected here.
+      const migrated = migrateBackupValue(key, value);
+      if (!Array.isArray(migrated))
+        throw new Error(`Backup contains an unexpected value type for "${key}".`);
+      const invalid = migrated.filter((record) => !validator(record));
+      if (invalid.length)
+        throw new Error(
+          `Backup contains ${invalid.length} invalid record${invalid.length === 1 ? '' : 's'} in "${key}".`,
+        );
+      validated.push([key, envelope ? { ...envelope, data: migrated } : migrated]);
+      continue;
+    }
+    throw new Error(`Backup contains an unexpected value type for "${key}".`);
+  }
+  return Object.fromEntries(validated);
 }
 
 export const downloadCompleteBackup = downloadBackup;
@@ -276,7 +428,9 @@ async function commitRestore(
       message: mode === 'merge' ? 'Merging local data…' : 'Replacing local data…',
     });
     if (mode === 'replace') {
-      for (const key of Object.keys(snapshot.storage)) profileStorage.removeItem(key);
+      for (const key of Object.keys(snapshot.storage))
+        if (!profileStorage.removeItem(key))
+          throw new Error(profileStorage.reason ?? `Could not clear "${key}".`);
     }
     const announcements: Array<{ key: string; value: string | null }> = [];
     const writtenKeys = new Set<string>();
@@ -325,12 +479,22 @@ async function commitRestore(
         }
       }
     }
-    await restoreSnapshotForProfile(snapshot, profileId).catch(() => undefined);
+    let rollbackError: unknown = null;
+    try {
+      await restoreSnapshotForProfile(snapshot, profileId);
+    } catch (cause) {
+      rollbackError = cause;
+    }
+    const detail = error instanceof Error ? error.message : '';
     return {
       ok: false,
-      error: `${mode === 'merge' ? 'Merge' : 'Restore'} failed; your existing data was kept. ${
-        error instanceof Error ? error.message : ''
-      }`.trim(),
+      error: `${mode === 'merge' ? 'Merge' : 'Restore'} failed; ${
+        rollbackError
+          ? `rollback also failed: ${
+              rollbackError instanceof Error ? rollbackError.message : 'unknown error'
+            }`
+          : 'your existing data was kept'
+      }. ${detail}`.trim(),
     };
   }
 }
@@ -343,7 +507,14 @@ export async function importBackup(
   const profileId = getActiveStorageProfile();
   if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip') {
     try {
-      const parsed = await parseArchive(file, validateData, onProgress);
+      // ZIP data.json has no top-level schemaVersion; archive format v1 only
+      // exists in the current schema era, and each envelope still carries its
+      // own version for the migration path below.
+      const parsed = await parseArchive(
+        file,
+        (data) => validateData(data, SCHEMA_VERSION),
+        onProgress,
+      );
       return commitRestore(parsed.data, parsed.blobs, false, profileId, mode, onProgress);
     } catch (error) {
       return {
@@ -363,7 +534,8 @@ export async function importBackup(
     const backup = parsed as Partial<Backup>;
     if (backup.app !== 'studydesk' || !backup.data || typeof backup.data !== 'object')
       return { ok: false, error: 'That file is not a StudyDesk backup.' };
-    return commitRestore(validateData(backup.data), [], true, profileId, mode, onProgress);
+    const version = assertSupportedBackupVersion(backup.schemaVersion);
+    return commitRestore(validateData(backup.data, version), [], true, profileId, mode, onProgress);
   } catch (error) {
     return {
       ok: false,
@@ -565,42 +737,51 @@ export async function importGuestProfileIntoActive(
     }
     for (const [key, value] of changes) announceLocalStorageChange({ key, value, profileId });
   } catch (error) {
+    const rollbackProblems: string[] = [];
     for (const [key, value] of previous) {
-      if (value === null) profileStorage.removeItem(key);
-      else if (!profileStorage.setItem(key, value))
-        console.error(`[studydesk] could not roll back "${key}" during guest import`);
+      if (value === null) {
+        if (!profileStorage.removeItem(key)) rollbackProblems.push(`could not remove "${key}"`);
+      } else if (!profileStorage.setItem(key, value))
+        rollbackProblems.push(`could not restore "${key}"`);
     }
-    await Promise.allSettled(copiedBlobIds.map((id) => profileBlobs.delete(id)));
+    const deleted = await Promise.allSettled(copiedBlobIds.map((id) => profileBlobs.delete(id)));
+    if (deleted.some((result) => result.status === 'rejected'))
+      rollbackProblems.push('could not remove all staged attachments');
+    const detail = error instanceof Error ? error.message : '';
     throw new Error(
-      `Guest data import failed; the guest profile is unchanged and this account was restored. ${
-        error instanceof Error ? error.message : ''
-      }`.trim(),
+      `Guest data import failed; the guest profile is unchanged. ${
+        rollbackProblems.length
+          ? `Rollback was incomplete: ${rollbackProblems.join('; ')}.`
+          : 'This account was restored.'
+      } ${detail}`.trim(),
     );
   }
   onProgress?.({ phase: 'complete', message: 'Guest data merged.' });
   return { records: importedRecords, attachments: copiedBlobIds.length };
 }
 
-export function clearAllData(): void {
+export async function clearAllData(): Promise<ClearAllResult> {
   const profileId = getActiveStorageProfile();
   const profileStorage = storageForProfile(profileId);
-  for (const key of BACKUP_KEYS) {
+  let storageOk = true;
+
+  const clearKey = (target: typeof profileStorage, key: string, scope: string) => {
     try {
-      profileStorage.removeItem(key);
+      if (!target.removeItem(key)) {
+        storageOk = false;
+        console.error(`[studydesk] could not clear ${scope} "${key}" from persistent storage`);
+      }
     } catch (err) {
-      console.error(`[studydesk] could not clear "${key}"`, err);
+      storageOk = false;
+      console.error(`[studydesk] could not clear ${scope} "${key}"`, err);
     }
-  }
+  };
+
+  for (const key of BACKUP_KEYS) clearKey(profileStorage, key, 'active-profile');
   const remainingKeys = Array.from({ length: profileStorage.length }, (_, index) =>
     profileStorage.key(index),
   ).filter((key): key is string => key != null && key.startsWith('studydesk.'));
-  for (const key of remainingKeys) {
-    try {
-      profileStorage.removeItem(key);
-    } catch (err) {
-      console.error(`[studydesk] could not clear "${key}"`, err);
-    }
-  }
+  for (const key of remainingKeys) clearKey(profileStorage, key, 'active-profile');
   if (profileId !== null) {
     const guestStorage = storageForProfile(null);
     for (const key of [
@@ -609,10 +790,11 @@ export function clearAllData(): void {
       `studydesk.sync.outbox.${profileId}.recovery`,
       `studydesk.sync.initialization.${profileId}`,
     ]) {
-      guestStorage.removeItem(key);
+      clearKey(guestStorage, key, 'guest-sync');
     }
   }
-  deleteMaterialDatabase(profileId);
+  const attachmentsOk = await deleteMaterialDatabase(profileId);
+  return { ok: storageOk && attachmentsOk, storageOk, attachmentsOk };
 }
 
 function isRestoreSnapshot(
@@ -638,8 +820,10 @@ async function restoreSnapshotForProfile(
   const profileStorage = storageForProfile(profileId);
   const storageSnapshot = isRestoreSnapshot(snapshot) ? snapshot.storage : snapshot;
   for (const [key, value] of Object.entries(storageSnapshot)) {
-    if (value == null) profileStorage.removeItem(key);
-    else if (!profileStorage.setItem(key, value))
+    if (value == null) {
+      if (!profileStorage.removeItem(key))
+        throw new Error(profileStorage.reason ?? `Could not restore "${key}".`);
+    } else if (!profileStorage.setItem(key, value))
       throw new Error(profileStorage.reason ?? `Could not restore "${key}".`);
   }
   if (isRestoreSnapshot(snapshot) && snapshot.blobs)

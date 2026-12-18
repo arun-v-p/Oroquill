@@ -9,19 +9,13 @@ import {
   importGuestProfileIntoActive,
   pickBackupFile,
   restoreSnapshot,
+  type ClearAllResult,
 } from '../store/backup';
 import { loadSampleTerm } from '../store/seed';
 import { selectDataCounts } from '../store/selectors';
 import { useExamTimetable } from '../store/examTimetable';
 import { useMaterials } from '../store/materials';
-import {
-  Chip,
-  Panel,
-  Pill,
-  SafeLink as Link,
-  SectionHead,
-  Segmented,
-} from '../reference/Reference';
+import { Chip, Panel, Pill, SectionHead, Segmented } from '../reference/Reference';
 import type { Settings } from '../types';
 
 const IMPORT_TOAST_DURATION = 8000;
@@ -32,6 +26,34 @@ const SECTIONS = [
   'Account & sync',
   'Preferences',
 ];
+
+/** User-facing result of Clear all data, separating records from attachments. */
+export function clearAllFeedback(result: ClearAllResult): {
+  message: string;
+  tone: 'info' | 'danger';
+} {
+  if (result.ok) {
+    return { message: 'All local data cleared — reloading', tone: 'info' };
+  }
+  if (!result.storageOk && !result.attachmentsOk) {
+    return {
+      message: 'Some local records and attachment storage could not be removed. Reloading anyway.',
+      tone: 'danger',
+    };
+  }
+  if (!result.storageOk) {
+    return {
+      message: 'Some local records could not be removed from browser storage. Reloading anyway.',
+      tone: 'danger',
+    };
+  }
+  return {
+    message:
+      'Local records were cleared, but attachment storage could not be removed. Reloading anyway.',
+    tone: 'danger',
+  };
+}
+
 export function SettingsPage() {
   const { settings, updateSettings, toast, tasks, deadlines, timetable, notes, planner } =
     useStore();
@@ -133,9 +155,11 @@ export function SettingsPage() {
 
   const clearData = () => {
     setConfirmClear(false);
-    clearAllData();
-    toast({ message: 'All local data cleared — reloading', tone: 'info' });
-    window.setTimeout(() => window.location.reload(), 700);
+    void clearAllData().then((result) => {
+      const feedback = clearAllFeedback(result);
+      toast(feedback);
+      window.setTimeout(() => window.location.reload(), 700);
+    });
   };
 
   return (
@@ -156,7 +180,7 @@ export function SettingsPage() {
               key={section}
               style={
                 (index === 0 && !preferencesOpen) || (section === 'Preferences' && preferencesOpen)
-                  ? { outline: '1px solid #ffb02e' }
+                  ? { outline: '1px solid var(--sd-accent)' }
                   : undefined
               }
               role={section === 'Preferences' ? 'button' : undefined}
@@ -193,7 +217,7 @@ export function SettingsPage() {
             </p>
             {confirmRestore && (
               <aside className="dw" style={{ marginTop: 12 }}>
-                <p style={{ color: '#f2f1ee' }}>
+                <p style={{ color: 'var(--sd-fg)' }}>
                   {importMode === 'Merge'
                     ? 'Merge backup into this profile?'
                     : 'Replace all StudyDesk data?'}
@@ -250,7 +274,7 @@ export function SettingsPage() {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3,1fr)',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                   gap: 12,
                   marginTop: 12,
                 }}
@@ -261,6 +285,7 @@ export function SettingsPage() {
                   style={{
                     background:
                       'radial-gradient(circle at 80% 40%,rgba(255,170,50,.7),transparent 50%),#0d1118',
+                    color: '#f2f1ee',
                   }}
                   onClick={() => setTheme('dark')}
                 >
@@ -269,7 +294,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   className={`tile${settings.theme === 'light' ? 'on' : ''}`}
-                  style={{ background: '#e9e8e4', color: '#111' }}
+                  style={{ background: '#e9e8e4', color: '#171918' }}
                   onClick={() => setTheme('light')}
                 >
                   Light
@@ -280,7 +305,25 @@ export function SettingsPage() {
                   style={{ background: 'linear-gradient(110deg,#0d1118 50%,#e9e8e4 50%)' }}
                   onClick={() => setTheme('system')}
                 >
-                  System
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      maxWidth: '100%',
+                      boxSizing: 'border-box',
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      border: '1px solid var(--sd-border)',
+                      background: 'var(--sd-surface)',
+                      color: 'var(--sd-fg)',
+                      fontSize: 12,
+                      lineHeight: 1.35,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    System
+                  </span>
                 </button>
               </div>
             </Panel>
@@ -313,7 +356,7 @@ export function SettingsPage() {
                   </p>
                   {confirmGuestImport && (
                     <aside className="dw" style={{ marginTop: 8 }}>
-                      <p style={{ color: '#f2f1ee' }}>Merge guest data into this account?</p>
+                      <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
                       <p style={{ marginTop: 8 }}>
                         Existing account records win when IDs match. Guest attachments are copied
                         into this account's attachment store; the original guest data stays
@@ -349,14 +392,6 @@ export function SettingsPage() {
                   )}
                 </div>
               )}
-              <p style={{ marginTop: 12 }}>
-                <Link className="pill d s" to="/login">
-                  Continue with Google
-                </Link>{' '}
-                <Link className="pill d s" to="/login">
-                  Email link
-                </Link>
-              </p>
               <label className="rw c">
                 <span className="g1">Week starts Monday</span>
                 <input
@@ -377,7 +412,7 @@ export function SettingsPage() {
               <dl
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3,1fr)',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                   gap: 8,
                   marginTop: 12,
                 }}

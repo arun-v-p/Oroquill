@@ -1,8 +1,11 @@
 import { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
+import { FileUp } from 'lucide-react';
 import { useExamTimetable } from '../store/examTimetable';
 import { createId } from '../lib/id';
+import { dayKey, isResolvableDayKey } from '../lib/dates';
 import { useStore } from '../store/AppStore';
+import { TemplateImportModal } from '../features/semester/SemesterTemplatesPanel';
 import { Add, Chip, Hero, Icon, Panel, Pill, PLAN_NAV, SectionNav } from '../reference/Reference';
 import type { ExamTimetableEntry } from '../types';
 
@@ -25,6 +28,7 @@ export function ExamTimetablePage() {
   const [editing, setEditing] = useState<ExamTimetableEntry | null>(null);
   const [editDraft, setEditDraft] = useState<Draft>(EMPTY_DRAFT);
   const [deleting, setDeleting] = useState<ExamTimetableEntry | null>(null);
+  const [templateImportOpen, setTemplateImportOpen] = useState(false);
 
   const realExams = useMemo(() => {
     const sorted = [...exams.items].sort((a, b) => a.date.localeCompare(b.date));
@@ -32,14 +36,18 @@ export function ExamTimetablePage() {
     return sorted;
   }, [exams.items, descending]);
   const nextExam = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = dayKey(new Date());
     return [...exams.items]
       .filter((exam) => !exam.completed && exam.date >= today)
       .sort((a, b) => a.date.localeCompare(b.date))[0];
   }, [exams.items]);
 
   const addExam = () => {
-    if (!draft.date) {
+    if (!draft.subject.trim()) {
+      setError('Exam subject is required.');
+      return;
+    }
+    if (!isResolvableDayKey(draft.date)) {
       setError('Pick a valid exam date.');
       return;
     }
@@ -64,12 +72,21 @@ export function ExamTimetablePage() {
 
   const saveEdit = () => {
     if (!editing) return;
+    if (!editDraft.subject.trim()) {
+      setError('Exam subject is required.');
+      return;
+    }
+    if (!isResolvableDayKey(editDraft.date)) {
+      setError('Pick a valid exam date.');
+      return;
+    }
     exams.update(editing.id, {
-      subject: editDraft.subject,
-      courseCode: editDraft.courseCode,
-      semester: editDraft.semester,
-      date: editDraft.date || editing.date,
+      subject: editDraft.subject.trim(),
+      courseCode: editDraft.courseCode.trim(),
+      semester: editDraft.semester.trim(),
+      date: editDraft.date,
     });
+    setError(null);
     setEditing(null);
   };
 
@@ -120,7 +137,16 @@ export function ExamTimetablePage() {
           )
         }
         actions={
-          <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
+          <>
+            <button
+              type="button"
+              className="btn btn--ghost !min-h-9 !py-1.5"
+              onClick={() => setTemplateImportOpen(true)}
+            >
+              <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template (JSON / CSV)
+            </button>
+            <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
+          </>
         }
       />
 
@@ -162,7 +188,7 @@ export function ExamTimetablePage() {
             </label>
           </div>
           {error && (
-            <p role="alert" style={{ marginTop: 8, color: '#e8588f' }}>
+            <p role="alert" style={{ marginTop: 8, color: 'var(--sd-danger)' }}>
               {error}
             </p>
           )}
@@ -180,7 +206,7 @@ export function ExamTimetablePage() {
           </span>
           <div className="val">
             {nextExam
-              ? `${Math.max(0, Math.ceil((parseISO(nextExam.date).getTime() - Date.now()) / 86_400_000))} days`
+              ? `${Math.max(0, Math.ceil((parseISO(nextExam.date).getTime() - new Date(dayKey(new Date())).getTime()) / 86_400_000))} days`
               : '—'}
           </div>
         </section>
@@ -226,15 +252,15 @@ export function ExamTimetablePage() {
                 </Chip>
                 <button
                   type="button"
-                  className="ib sr-only"
+                  className="ib"
                   aria-label={`Mark ${exam.subject} completed`}
-                  onClick={() => exams.update(exam.id, { completed: true })}
+                  onClick={() => exams.update(exam.id, { completed: !exam.completed })}
                 >
                   <Icon name="check" />
                 </button>
                 <button
                   type="button"
-                  className="pill d s sr-only"
+                  className="pill d s"
                   aria-label={`Edit ${exam.subject}`}
                   onClick={() => {
                     setEditing(exam);
@@ -250,7 +276,7 @@ export function ExamTimetablePage() {
                 </button>
                 <button
                   type="button"
-                  className="ib sr-only"
+                  className="ib"
                   aria-label={`Delete ${exam.subject}`}
                   onClick={() => setDeleting(exam)}
                 >
@@ -307,6 +333,11 @@ export function ExamTimetablePage() {
             </label>
           </div>
           <p style={{ marginTop: 12 }}>
+            {error && (
+              <span role="alert" style={{ color: 'var(--sd-danger)', marginRight: 10 }}>
+                {error}
+              </span>
+            )}
             <Pill onClick={saveEdit}>Save changes</Pill>{' '}
             <Pill dark onClick={() => setEditing(null)}>
               Cancel
@@ -331,6 +362,12 @@ export function ExamTimetablePage() {
           </p>
         </aside>
       )}
+
+      <TemplateImportModal
+        open={templateImportOpen}
+        onClose={() => setTemplateImportOpen(false)}
+        defaultKind="exam"
+      />
     </>
   );
 }

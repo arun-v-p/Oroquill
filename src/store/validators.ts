@@ -18,6 +18,7 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 export function isValidTask(v: unknown): boolean {
   if (!isRecord(v) || !isStr(v.id) || !isStr(v.title) || typeof v.completed !== 'boolean')
     return false;
+  if (v.createdAt !== undefined && !isStr(v.createdAt)) return false;
   if (v.estimatedMinutes !== undefined && !isValidMinutes(v.estimatedMinutes)) return false;
   if (v.actualFocusMinutes !== undefined && !isValidMinutes(v.actualFocusMinutes)) return false;
   if (v.subtasks !== undefined && (!Array.isArray(v.subtasks) || !v.subtasks.every(isValidSubtask)))

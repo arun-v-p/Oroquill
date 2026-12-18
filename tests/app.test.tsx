@@ -102,7 +102,7 @@ describe('App shell', () => {
 
     await user.click(screen.getByRole('button', { name: /^account:/i }));
     const menu = screen.getByRole('region', { name: 'Account menu' });
-    await user.click(within(menu).getByRole('link', { name: 'Privacy Policy' }));
+    await user.click(within(menu).getByRole('menuitem', { name: 'Privacy Policy' }));
     expect(
       await screen.findByRole(
         'heading',
@@ -112,12 +112,12 @@ describe('App shell', () => {
     ).toBeVisible();
     expect(window.location.pathname).toBe('/privacy');
     expect(
-      screen.getByText(
-        /offers passwordless email sign-in links and Google OAuth through Supabase/i,
-      ),
+      screen.getByText(/offers email-and-password sign-in and account creation through Supabase/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/an account is required to access its workspace/i)).toBeInTheDocument();
-    expect(screen.getByText(/does not implement email\/password sign-in/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/does not provide Google OAuth, passwordless email links/i),
+    ).toBeInTheDocument();
     expect(screen.getByText(/does not provide anonymous or guest access/i)).toBeInTheDocument();
     expect(screen.getByText(/no user-facing account deletion/i)).toBeInTheDocument();
     expect(screen.getByText(/does not sign you out or clear Supabase/i)).toBeInTheDocument();
@@ -138,7 +138,7 @@ describe('App shell', () => {
 
     await user.click(screen.getByRole('button', { name: /^account:/i }));
     await user.click(
-      within(screen.getByRole('region', { name: 'Account menu' })).getByRole('link', {
+      within(screen.getByRole('region', { name: 'Account menu' })).getByRole('menuitem', {
         name: 'Terms of Service',
       }),
     );

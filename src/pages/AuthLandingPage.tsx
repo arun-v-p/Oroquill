@@ -1,10 +1,18 @@
-import { useState, type FormEvent } from 'react';
-import { ArrowRight, BookOpen, CheckCircle2, LoaderCircle, Mail } from 'lucide-react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAccountProfile } from '../features/sync/AccountProfile';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
-type Feedback = { kind: 'loading' | 'success' | 'error'; message: string } | null;
+type AuthMode = 'signin' | 'signup';
+type FeedbackKind = 'error' | 'warning' | 'success' | 'loading';
+type Feedback = { kind: FeedbackKind; message: string } | null;
+type FieldErrors = { email?: string; password?: string };
+
+const UNCONFIGURED_MESSAGE =
+  'Sign-in and account creation are unavailable because Supabase is not configured for this deployment.';
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function containsControlCharacters(value: string): boolean {
   return Array.from(value).some((character) => {
@@ -31,12 +39,33 @@ function destinationFromState(state: unknown): string | null {
   return safeDestination(state.from);
 }
 
+function validateEmail(value: string): string | undefined {
+  const trimmed = value.trim();
+  if (!trimmed) return 'Enter your email address.';
+  if (!EMAIL_PATTERN.test(trimmed)) return 'Enter a valid email address.';
+  return undefined;
+}
+
+function validatePassword(value: string, mode: AuthMode): string | undefined {
+  if (!value) return 'Enter your password.';
+  if (mode === 'signup' && value.length < 6) return 'Password must be at least 6 characters.';
+  return undefined;
+}
+
 export function AuthLandingPage() {
   const { session } = useAccountProfile();
   const location = useLocation();
+  const [mode, setMode] = useState<AuthMode>('signin');
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const signInTabRef = useRef<HTMLButtonElement>(null);
+  const signUpTabRef = useRef<HTMLButtonElement>(null);
 
   const queryDestination = safeDestination(new URLSearchParams(location.search).get('next'));
   const destination = destinationFromState(location.state) ?? queryDestination ?? '/today';
@@ -49,203 +78,290 @@ export function AuthLandingPage() {
     return url.toString();
   };
 
-  const signInWithEmail = async (event: FormEvent<HTMLFormElement>) => {
+  const switchMode = (next: AuthMode) => {
+    if (busy || next === mode) return;
+    setMode(next);
+    setPassword('');
+    setShowPassword(false);
+    setFieldErrors({});
+    setFeedback(null);
+  };
+
+  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    if (busy) return;
+    let next: AuthMode | null = null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      next = mode === 'signin' ? 'signup' : 'signin';
+    } else if (event.key === 'Home') {
+      next = 'signin';
+    } else if (event.key === 'End') {
+      next = 'signup';
+    }
+    if (!next) return;
     event.preventDefault();
-    if (!supabase) {
-      setFeedback({
-        kind: 'error',
-        message: 'Sign-in is unavailable because this StudyDesk deployment is not configured.',
-      });
+    if (next !== mode) switchMode(next);
+    (next === 'signin' ? signInTabRef : signUpTabRef).current?.focus();
+  };
+
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (busy) return;
+
+    const errors: FieldErrors = {};
+    const emailError = validateEmail(email);
+    const passwordError = validatePassword(password, mode);
+    if (emailError) errors.email = emailError;
+    if (passwordError) errors.password = passwordError;
+
+    if (errors.email || errors.password) {
+      setFieldErrors(errors);
+      setFeedback({ kind: 'error', message: 'Check the highlighted fields and try again.' });
+      (errors.email ? emailRef : passwordRef).current?.focus();
       return;
     }
 
+    setFieldErrors({});
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
+      setFeedback({ kind: 'warning', message: UNCONFIGURED_MESSAGE });
+      return;
+    }
+
+    const trimmedEmail = email.trim();
     setBusy(true);
-    setFeedback({ kind: 'loading', message: 'Sending your secure sign-in link…' });
+    setFeedback({
+      kind: 'loading',
+      message: mode === 'signin' ? 'Signing in…' : 'Creating your account…',
+    });
+
     try {
-      const { error } = await supabase.auth.signInWithOtp({
-        email: email.trim(),
-        options: { emailRedirectTo: callbackUrl() },
-      });
-      if (error) throw error;
-      setFeedback({
-        kind: 'success',
-        message: 'Check your inbox for a sign-in link, then open it in this browser to continue.',
-      });
+      if (mode === 'signin') {
+        const { data, error } = await client.auth.signInWithPassword({
+          email: trimmedEmail,
+          password,
+        });
+        if (error) throw error;
+        setFeedback(
+          data.session
+            ? { kind: 'success', message: 'Signed in. Opening your workspace…' }
+            : {
+                kind: 'warning',
+                message:
+                  'Sign-in did not create a session. Confirm your email address or try again.',
+              },
+        );
+      } else {
+        const { data, error } = await client.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: { emailRedirectTo: callbackUrl() },
+        });
+        if (error) throw error;
+        setFeedback({
+          kind: 'success',
+          message: data.session
+            ? 'Account created. Opening your workspace…'
+            : 'Account created. Check your inbox to confirm your email, then sign in.',
+        });
+      }
     } catch (error) {
       setFeedback({
         kind: 'error',
-        message: error instanceof Error ? error.message : 'Could not send your sign-in link.',
+        message:
+          error instanceof Error && error.message
+            ? error.message
+            : mode === 'signin'
+              ? 'Could not sign in. Please try again.'
+              : 'Could not create your account. Please try again.',
       });
     } finally {
       setBusy(false);
     }
   };
 
-  const signInWithGoogle = async () => {
-    if (!supabase) {
-      setFeedback({
-        kind: 'error',
-        message: 'Sign-in is unavailable because this StudyDesk deployment is not configured.',
-      });
-      return;
-    }
-    setBusy(true);
-    setFeedback({ kind: 'loading', message: 'Connecting to Google…' });
-    try {
-      const { error } = await supabase.auth.signInWithOAuth({
-        provider: 'google',
-        options: { redirectTo: callbackUrl() },
-      });
-      if (error) throw error;
-    } catch (error) {
-      setFeedback({
-        kind: 'error',
-        message: error instanceof Error ? error.message : 'Could not start Google sign-in.',
-      });
-      setBusy(false);
-    }
-  };
+  const banner: Feedback =
+    feedback ?? (!isSupabaseConfigured ? { kind: 'warning', message: UNCONFIGURED_MESSAGE } : null);
+  const bannerRole = banner?.kind === 'error' ? 'alert' : 'status';
+  const submitLabel = busy
+    ? mode === 'signin'
+      ? 'Signing in…'
+      : 'Creating account…'
+    : mode === 'signin'
+      ? 'Sign In'
+      : 'Create Account';
 
   return (
     <main className="auth-page">
-      <div className="auth-orb auth-orb--one" aria-hidden="true" />
-      <div className="auth-orb auth-orb--two" aria-hidden="true" />
-      <div className="auth-grid" aria-hidden="true" />
+      <div className="auth-ambient" aria-hidden="true" />
+      <section className="auth-card" aria-labelledby="auth-title">
+        <header className="auth-header">
+          <span className="logo auth-logo" aria-hidden="true" />
+          <h1 id="auth-title" className="auth-title">
+            StudyDesk
+          </h1>
+          <p className="auth-subtitle">Sign in to your local-first academic workspace</p>
+        </header>
 
-      <div className="auth-layout">
-        <section className="auth-welcome" aria-labelledby="auth-welcome-title">
-          <a className="auth-brand" href={import.meta.env.BASE_URL} aria-label="StudyDesk home">
-            <span className="auth-brand__icon" aria-hidden="true">
-              <BookOpen />
-            </span>
-            <span>StudyDesk</span>
-          </a>
+        <div className="sg auth-tabs" role="tablist" aria-label="Authentication mode">
+          <button
+            ref={signInTabRef}
+            type="button"
+            role="tab"
+            id="auth-tab-signin"
+            aria-selected={mode === 'signin'}
+            aria-controls="auth-panel"
+            tabIndex={mode === 'signin' ? 0 : -1}
+            className={mode === 'signin' ? 'on' : undefined}
+            disabled={busy}
+            onClick={() => switchMode('signin')}
+            onKeyDown={handleTabKeyDown}
+          >
+            Sign In
+          </button>
+          <button
+            ref={signUpTabRef}
+            type="button"
+            role="tab"
+            id="auth-tab-signup"
+            aria-selected={mode === 'signup'}
+            aria-controls="auth-panel"
+            tabIndex={mode === 'signup' ? 0 : -1}
+            className={mode === 'signup' ? 'on' : undefined}
+            disabled={busy}
+            onClick={() => switchMode('signup')}
+            onKeyDown={handleTabKeyDown}
+          >
+            Create Account
+          </button>
+        </div>
 
-          <div className="auth-welcome__copy">
-            <span className="auth-eyebrow">
-              <span className="auth-eyebrow__dot" aria-hidden="true" />
-              YOUR SPACE TO DO GREAT THINGS
-            </span>
-            <h1 id="auth-welcome-title">
-              Welcome to
-              <br />
-              StudyDesk<span>.</span>
-            </h1>
-            <p className="auth-welcome__lead">
-              Your personal space to plan, learn, focus and achieve more.
-            </p>
-            <p className="auth-welcome__detail">
-              Bring your deadlines, timetable, notes and focus sessions together—so you can spend
-              less time organizing and more time learning.
-            </p>
-          </div>
-
-          <div className="auth-feature" aria-hidden="true">
-            <span className="auth-feature__icon">
-              <CheckCircle2 />
-            </span>
-            <span>One calm place for everything on your study list.</span>
-          </div>
-          <p className="auth-welcome__footer">Make room for your next big idea.</p>
-        </section>
-
-        <section className="auth-panel" aria-labelledby="auth-form-title">
-          <div className="auth-card">
-            <div className="auth-card__brand">
-              <span className="auth-brand__icon" aria-hidden="true">
-                <BookOpen />
-              </span>
-            </div>
-            <p className="auth-card__eyebrow">YOUR STUDY SPACE AWAITS</p>
-            <h2 id="auth-form-title">Welcome back</h2>
-            <p className="auth-card__subtitle">Sign in to continue your learning journey.</p>
-
-            <button
-              type="button"
-              className="auth-google"
-              disabled={busy || !isSupabaseConfigured}
-              onClick={() => void signInWithGoogle()}
-            >
-              <span className="auth-google__mark" aria-hidden="true">
-                G
-              </span>
-              Continue with Google
-            </button>
-
-            <div className="auth-divider" aria-hidden="true">
-              <span />
-              <span>or continue with email</span>
-              <span />
-            </div>
-
-            <form className="auth-form" onSubmit={(event) => void signInWithEmail(event)}>
+        <div
+          role="tabpanel"
+          id="auth-panel"
+          aria-labelledby={mode === 'signin' ? 'auth-tab-signin' : 'auth-tab-signup'}
+        >
+          <form
+            className="auth-form"
+            noValidate
+            aria-busy={busy}
+            onSubmit={(event) => void submit(event)}
+          >
+            <div className="auth-field">
               <label className="auth-label" htmlFor="auth-email">
                 Email address
               </label>
-              <div className="auth-input-wrap">
-                <Mail className="auth-input-icon" aria-hidden="true" />
+              <input
+                ref={emailRef}
+                id="auth-email"
+                name="email"
+                className="auth-input"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                placeholder="you@example.com"
+                value={email}
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (fieldErrors.email) {
+                    setFieldErrors((current) => ({ ...current, email: undefined }));
+                  }
+                  if (feedback?.kind === 'error' || feedback?.kind === 'success') {
+                    setFeedback(null);
+                  }
+                }}
+                required
+                disabled={busy}
+                aria-invalid={fieldErrors.email ? true : undefined}
+                aria-describedby={fieldErrors.email ? 'auth-email-error' : undefined}
+              />
+              {fieldErrors.email && (
+                <p id="auth-email-error" className="auth-field-error">
+                  {fieldErrors.email}
+                </p>
+              )}
+            </div>
+
+            <div className="auth-field">
+              <label className="auth-label" htmlFor="auth-password">
+                Password
+              </label>
+              <div className="auth-password-wrap">
                 <input
-                  id="auth-email"
-                  className="auth-input"
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  inputMode="email"
+                  ref={passwordRef}
+                  id="auth-password"
+                  name="password"
+                  className="auth-input auth-input--password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                  placeholder={mode === 'signin' ? 'Enter your password' : 'At least 6 characters'}
+                  value={password}
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                    if (fieldErrors.password) {
+                      setFieldErrors((current) => ({ ...current, password: undefined }));
+                    }
+                    if (feedback?.kind === 'error' || feedback?.kind === 'success') {
+                      setFeedback(null);
+                    }
+                  }}
                   required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
-                  placeholder="you@example.com"
-                  disabled={busy || !isSupabaseConfigured}
-                  aria-describedby="auth-email-help"
+                  disabled={busy}
+                  aria-invalid={fieldErrors.password ? true : undefined}
+                  aria-describedby={fieldErrors.password ? 'auth-password-error' : undefined}
                 />
+                <button
+                  type="button"
+                  className="auth-password-toggle"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  aria-pressed={showPassword}
+                  aria-controls="auth-password"
+                  disabled={busy}
+                  onClick={() => setShowPassword((visible) => !visible)}
+                >
+                  {showPassword ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+                </button>
               </div>
-              <p id="auth-email-help" className="auth-help">
-                We’ll email you a secure, password-free sign-in link.
-              </p>
+              {fieldErrors.password && (
+                <p id="auth-password-error" className="auth-field-error">
+                  {fieldErrors.password}
+                </p>
+              )}
+              {mode === 'signup' && !fieldErrors.password && (
+                <p className="auth-help">Use at least 6 characters.</p>
+              )}
+            </div>
 
-              <button
-                type="submit"
-                className="auth-submit"
-                disabled={busy || !isSupabaseConfigured}
-              >
-                {busy ? (
-                  <>
-                    <LoaderCircle className="auth-spinner" aria-hidden="true" />
-                    Sending link…
-                  </>
-                ) : (
-                  <>
-                    Send sign-in link <ArrowRight aria-hidden="true" />
-                  </>
-                )}
-              </button>
-            </form>
+            <button
+              type="submit"
+              className="btn btn--primary auth-submit"
+              disabled={busy}
+              aria-busy={busy}
+            >
+              {busy && <LoaderCircle className="auth-spinner" aria-hidden="true" />}
+              {submitLabel}
+            </button>
+          </form>
+        </div>
 
-            {!isSupabaseConfigured && (
-              <p className="auth-feedback auth-feedback--error" role="status">
-                Sign-in is unavailable until this deployment is configured for Supabase.
-              </p>
-            )}
-            {feedback && (
-              <p
-                className={`auth-feedback auth-feedback--${feedback.kind}`}
-                role={feedback.kind === 'error' ? 'alert' : 'status'}
-                aria-live="polite"
-              >
-                {feedback.message}
-              </p>
-            )}
-
-            <p className="auth-signup">
-              New to StudyDesk? <span>Use your email above to get started.</span>
+        <div className="auth-banner-region" aria-live="polite" aria-atomic="true">
+          {banner && (
+            <p
+              className={`auth-banner auth-banner--${banner.kind}`}
+              role={bannerRole}
+              aria-live="polite"
+            >
+              {banner.message}
             </p>
-          </div>
-          <p className="auth-privacy">
-            By continuing, you agree to our <a href={`${import.meta.env.BASE_URL}terms`}>Terms</a>{' '}
-            and <a href={`${import.meta.env.BASE_URL}privacy`}>Privacy Policy</a>.
-          </p>
-        </section>
-      </div>
+          )}
+        </div>
+
+        <p className="auth-privacy">
+          By continuing, you agree to our <Link to="/terms">Terms of Service</Link> and{' '}
+          <Link to="/privacy">Privacy Policy</Link>.
+        </p>
+      </section>
     </main>
   );
 }

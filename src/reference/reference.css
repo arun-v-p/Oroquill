@@ -2,9 +2,10 @@
    ds.css is the verbatim token/specification stylesheet; this file only maps it
    onto the React application shell without changing reference values. */
 
-:root,
-:root[data-theme='dark'],
-:root[data-theme='light'] {
+/* Dark Glass stays the default until light is explicitly resolved. Using
+   :not([data-theme='light']) means this block never matches the light theme,
+   so reference.css cannot override theme.css light tokens by source order. */
+:root:not([data-theme='light']) {
   color-scheme: dark;
   --sd-bg: #060607;
   --sd-surface: #101012;
@@ -32,6 +33,16 @@
   --sd-info-soft: #1d2b3d;
   --radius-card: 28px;
   --font-sans: Inter, 'Segoe UI', system-ui, sans-serif;
+  --timer-stage-bg:
+    radial-gradient(circle at 50% 52%, rgba(255, 170, 50, 0.4), transparent 52%),
+    linear-gradient(150deg, #33404f, #0d1118 70%);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+  --timer-stage-bg:
+    radial-gradient(circle at 50% 52%, rgba(49, 87, 213, 0.12), transparent 55%),
+    linear-gradient(150deg, #eef2fb, #f8f9fc 70%);
 }
 
 .app {
@@ -84,6 +95,12 @@
    viewport and lands outside the screen. */
 .me {
   position: relative;
+  min-width: 0;
+  max-width: min(240px, 42vw);
+}
+
+.me i {
+  flex: none;
 }
 
 .me button {
@@ -95,11 +112,22 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  text-align: left;
+}
+
+.me-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .me button svg {
   width: 16px;
   height: 16px;
+  flex: none;
 }
 
 /* Unavailable shell controls stay visible but read as unavailable. */
@@ -149,7 +177,8 @@
 }
 
 .pn,
-.th {
+.th,
+.tile {
   min-width: 0;
 }
 
@@ -157,9 +186,30 @@
   min-width: 0;
 }
 
-/* Timeline tokens keep their reference size but clip overflowing labels. */
+/* Segmented controls may wrap on narrow panels instead of clipping actions. */
+.sg {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+
+.rw select {
+  max-width: 100%;
+}
+
+/* Timeline tokens keep their reference size and stay contained inside the lane. */
+.lane {
+  overflow: hidden;
+}
+
 .tk {
   overflow: hidden;
+}
+
+.tk-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* Capsule rows must be able to shrink: long titles and status chips share the
@@ -177,6 +227,232 @@
 .rw .cp {
   min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Calendar: keep the month grid and selected-day panel in bounded columns. */
+.cols.calendar-layout {
+  grid-template-columns: minmax(0, 1fr) 340px;
+}
+.cols.calendar-layout > * {
+  min-width: 0;
+  overflow: hidden;
+}
+.cal,
+.cal-hero,
+.cal-jump {
+  --cal-holiday: #f06464;
+  --cal-workday: var(--sd-warning);
+}
+.cal-jump {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 18px;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015)),
+    var(--sd-surface);
+}
+.cal-jump .ib {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+}
+.cal-jump .sg {
+  padding: 3px;
+  border-color: var(--sd-border);
+  background: var(--sd-sunken);
+}
+.cal-jump .sg button {
+  min-height: 28px;
+  padding: 4px 12px;
+  font-size: 12px;
+}
+.cal-jump .pill.s {
+  min-height: 34px;
+  padding: 5px 14px;
+  font-size: 12px;
+}
+.cal-jump-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--sd-subtle);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.cal-jump select {
+  width: auto;
+  max-width: 180px;
+  height: 34px;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 999px;
+  border-color: var(--sd-border-strong);
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+  font-size: 12px;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.cal-jump .cal-today {
+  margin-left: auto;
+}
+.cal-hero {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding: 14px 18px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 24px;
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.02)),
+    var(--sd-surface);
+}
+.cal-hero-day {
+  flex: none;
+  min-width: 84px;
+  padding: 10px 14px;
+  border: 1px solid var(--sd-border-strong);
+  border-radius: 18px;
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.2px;
+}
+.cal-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.cal-hero-copy .eb {
+  font-size: 12px;
+}
+.cal-hero-stats {
+  font-size: 16px;
+  font-weight: 500;
+  color: var(--sd-fg);
+}
+.cal-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--sd-subtle);
+  font-size: 12px;
+}
+.cal-hero-relative {
+  color: var(--sd-muted);
+}
+.cal-hero-holiday {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--cal-holiday);
+  font-size: 12px;
+}
+.cal-hero-holiday b {
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--cal-holiday) 38%, transparent);
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.cal-hero-holiday.workday {
+  color: var(--cal-workday);
+}
+.cal-hero-holiday.workday b {
+  border-color: color-mix(in srgb, var(--cal-workday) 38%, transparent);
+}
+.cal {
+  min-width: 0;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.cal > * {
+  min-width: 0;
+}
+.cal .d,
+.cal .wd {
+  overflow: hidden;
+}
+.cal .wd {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cal .wd.sun,
+.cal .d.sun .cal-daynum {
+  color: #e58a8a;
+}
+.cal .d.transfer-workday {
+  border-color: color-mix(in srgb, var(--cal-workday) 30%, transparent);
+  background: color-mix(in srgb, var(--cal-workday) 5%, rgba(255, 255, 255, 0.035));
+}
+.cal .d.holiday {
+  border-color: color-mix(in srgb, var(--cal-holiday) 38%, transparent);
+  background: color-mix(in srgb, var(--cal-holiday) 8%, rgba(255, 255, 255, 0.035));
+}
+.cal .d.holiday .cal-daynum,
+.cal .d.holiday.sun .cal-daynum {
+  color: var(--cal-holiday);
+}
+.cal-holiday,
+.cal-workday {
+  display: block;
+  margin-top: 3px;
+  color: var(--cal-holiday);
+  font-size: 9px;
+  line-height: 1.1;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.cal-workday {
+  color: var(--cal-workday);
+}
+.cal-dots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  max-width: 100%;
+  margin-top: 6px;
+  overflow: hidden;
+}
+.ev.cal-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  margin: 0;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--c);
+}
+.ev.cal-dot::before {
+  display: none;
+}
+.ev.cal-dot--holiday {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cal-holiday) 25%, transparent);
+}
+.ev.cal-dot--workday {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--cal-workday) 22%, transparent);
+}
+.ev {
+  max-width: 100%;
   text-overflow: ellipsis;
 }
 
@@ -206,6 +482,17 @@
   cursor: pointer;
 }
 
+.folder-filter {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
+}
+.folder-filter.on {
+  border-color: var(--sd-accent);
+  background: color-mix(in srgb, var(--sd-accent) 8%, transparent);
+}
+
 /* Native controls inherit the reference font and sizing everywhere. */
 .win input:not([type='checkbox']),
 .win select,
@@ -219,8 +506,407 @@
 
 /* Focus rings remain visible (accessibility) without altering reference paint. */
 .win :focus-visible {
-  outline: 2px solid #ffbb45;
+  outline: 2px solid var(--sd-ring);
   outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------------------
+   Light theme mapping for the reference/ds stylesheet.
+
+   ds.css intentionally stays a verbatim copy of the Dark Glass reference, so
+   its hard-coded dark paints are mapped onto the semantic light tokens here.
+   Selectors are scoped to [data-theme='light'] and only touch paint/shadows;
+   Dark Glass (the default) is unchanged.
+   --------------------------------------------------------------------------- */
+:root[data-theme='light'] .app {
+  background: var(--sd-border-strong);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .win {
+  background:
+    radial-gradient(1100px 380px at 50% -12%, rgba(49, 87, 213, 0.06), transparent 60%),
+    var(--sd-bg);
+}
+
+:root[data-theme='light'] .logo::after {
+  background: var(--sd-bg);
+}
+
+:root[data-theme='light'] nav a {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] nav a.on {
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] nav a.on::after {
+  background: linear-gradient(90deg, transparent, var(--sd-accent), transparent);
+}
+
+:root[data-theme='light'] .win > .sd-notice {
+  border-color: var(--sd-border-strong);
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .win > .sd-notice[role='alert'] {
+  border-color: color-mix(in srgb, var(--sd-danger) 45%, var(--sd-border));
+  color: var(--sd-danger);
+}
+
+:root[data-theme='light'] .me-popover {
+  border-color: var(--sd-border);
+  background: var(--sd-surface);
+  box-shadow: 0 12px 32px rgb(23 25 24 / 0.14);
+}
+
+:root[data-theme='light'] .me-popover p {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .ib,
+:root[data-theme='light'] .me {
+  border-color: var(--sd-border);
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .eb,
+:root[data-theme='light'] .note span,
+:root[data-theme='light'] .dc small,
+:root[data-theme='light'] .th span,
+:root[data-theme='light'] .ax,
+:root[data-theme='light'] .rw small,
+:root[data-theme='light'] .rw > svg,
+:root[data-theme='light'] .sg button,
+:root[data-theme='light'] .cal .wd:not(.sun),
+:root[data-theme='light'] .tg .h,
+:root[data-theme='light'] .pt,
+:root[data-theme='light'] .lunch,
+:root[data-theme='light'] .dz,
+:root[data-theme='light'] .cl small,
+:root[data-theme='light'] .ev.more {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .vr {
+  background: var(--sd-border);
+}
+
+:root[data-theme='light'] .add i {
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+}
+
+:root[data-theme='light'] .pill {
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .pill.d {
+  background: var(--sd-surface);
+  border-color: var(--sd-border-strong);
+  color: var(--sd-fg);
+  box-shadow: none;
+}
+
+:root[data-theme='light'] .dc {
+  border-color: var(--sd-border);
+}
+
+:root[data-theme='light'] .gl {
+  border-color: var(--sd-border);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .gl.m1 {
+  background:
+    radial-gradient(
+      circle at 76% 46%,
+      #fff 0,
+      #fff1d6 7%,
+      rgba(49, 87, 213, 0.16) 22%,
+      transparent 52%
+    ),
+    linear-gradient(150deg, #eef2fb, #f8f9fc 70%);
+}
+
+:root[data-theme='light'] .gl.m2 {
+  background:
+    radial-gradient(ellipse 70px 100px at 62% 52%, rgba(145, 101, 31, 0.18), transparent 72%),
+    linear-gradient(110deg, #fff1dc, #ffd28a 45%, #ffe3b0 62%, #f6dfb5);
+}
+
+:root[data-theme='light'] .gl.m3,
+:root[data-theme='light'] .gl.m4 {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.4)), var(--sd-surface);
+}
+
+:root[data-theme='light'] .gl .sc {
+  border-color: var(--sd-border);
+  background: rgba(255, 255, 255, 0.72);
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .gl .sc b {
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .gl .pb {
+  border-color: var(--sd-accent);
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .bars i {
+  border-color: var(--sd-border);
+  background: linear-gradient(180deg, var(--sd-border-strong), var(--sd-raised));
+}
+
+:root[data-theme='light'] .gl .avg {
+  border-top-color: rgba(23, 25, 24, 0.35);
+}
+
+:root[data-theme='light'] .gl .tip {
+  background: var(--sd-fg);
+  color: var(--sd-bg);
+}
+
+:root[data-theme='light'] .pn {
+  border-color: var(--sd-border);
+  background: var(--sd-surface);
+}
+
+:root[data-theme='light'] .th a {
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .tk {
+  border-top-color: var(--sd-border);
+  border-right-color: var(--sd-border);
+  border-bottom-color: var(--sd-border);
+  background: var(--sd-surface);
+  box-shadow: 0 4px 12px rgb(23 25 24 / 0.08);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .tk svg {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .cp {
+  border-color: var(--sd-border);
+  background: var(--sd-raised);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .rw {
+  border-color: var(--sd-border);
+  background: var(--sd-surface);
+}
+
+:root[data-theme='light'] .pg {
+  background: var(--sd-border);
+}
+
+:root[data-theme='light'] .sg {
+  border-color: var(--sd-border);
+  background: var(--sd-sunken);
+}
+
+:root[data-theme='light'] .sg .on {
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+}
+
+:root[data-theme='light'] input:not([type='checkbox']):not([type='radio']),
+:root[data-theme='light'] select,
+:root[data-theme='light'] textarea {
+  border-color: var(--sd-border-input);
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] input::placeholder,
+:root[data-theme='light'] textarea::placeholder {
+  color: var(--sd-subtle);
+}
+
+:root[data-theme='light'] input[type='checkbox'],
+:root[data-theme='light'] input[type='radio'] {
+  accent-color: var(--sd-accent);
+}
+
+:root[data-theme='light'] label.f {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .cal-jump,
+:root[data-theme='light'] .cal-hero {
+  border-color: var(--sd-border);
+  background: linear-gradient(160deg, rgba(49, 87, 213, 0.04), transparent), var(--sd-surface);
+}
+
+:root[data-theme='light'] .cal .d {
+  background: var(--sd-surface);
+}
+
+:root[data-theme='light'] .cal .t {
+  border-color: var(--sd-accent);
+  box-shadow: 0 0 18px color-mix(in srgb, var(--sd-accent) 20%, transparent);
+}
+
+:root[data-theme='light'] .cal .s {
+  background: var(--sd-raised);
+}
+
+:root[data-theme='light'] .cal .d.transfer-workday {
+  border-color: color-mix(in srgb, var(--cal-workday) 30%, transparent);
+  background: color-mix(in srgb, var(--cal-workday) 7%, var(--sd-surface));
+}
+
+:root[data-theme='light'] .cal .d.holiday {
+  border-color: color-mix(in srgb, var(--cal-holiday) 38%, transparent);
+  background: color-mix(in srgb, var(--cal-holiday) 8%, var(--sd-surface));
+}
+
+:root[data-theme='light'] .cal .h {
+  background: color-mix(in srgb, var(--sd-success) 10%, var(--sd-surface));
+}
+
+:root[data-theme='light'] .ev:not(.cal-dot) {
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .ev.more {
+  background: none;
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .ring {
+  background: conic-gradient(
+    var(--sd-accent) calc(var(--p) * 1%),
+    color-mix(in srgb, var(--sd-border) 80%, transparent) 0
+  );
+  box-shadow: 0 0 50px color-mix(in srgb, var(--sd-accent) 18%, transparent);
+}
+
+:root[data-theme='light'] .ring b {
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .dz {
+  border-color: var(--sd-border-input);
+}
+
+:root[data-theme='light'] .tile {
+  border-color: var(--sd-border-strong);
+}
+
+:root[data-theme='light'] .tile.on {
+  outline-color: var(--sd-accent);
+}
+
+:root[data-theme='light'] .now {
+  background: var(--sd-accent);
+  box-shadow: 0 0 12px color-mix(in srgb, var(--sd-accent) 40%, transparent);
+}
+
+:root[data-theme='light'] .sub a {
+  color: var(--sd-muted);
+}
+
+:root[data-theme='light'] .sub a.on {
+  border-color: var(--sd-border-strong);
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+}
+
+:root[data-theme='light'] .m4 {
+  background:
+    linear-gradient(160deg, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0.4)), var(--sd-surface);
+}
+
+:root[data-theme='light'] .dw {
+  border-color: var(--sd-border-strong);
+  background: var(--sd-surface);
+  box-shadow: 0 12px 32px rgb(23 25 24 / 0.1);
+}
+
+:root[data-theme='light'] .cf i {
+  background: var(--sd-border-strong);
+}
+
+:root[data-theme='light'] .cf .on {
+  background: var(--sd-accent);
+}
+
+:root[data-theme='light'] .tg .n {
+  color: var(--sd-fg);
+  box-shadow: inset 0 -2px var(--sd-accent);
+}
+
+:root[data-theme='light'] .cl {
+  background: var(--sd-sunken);
+}
+
+:root[data-theme='light'] .cl.m {
+  background: var(--sd-warning-soft);
+}
+
+:root[data-theme='light'] .e0 {
+  background: rgba(23, 25, 24, 0.025);
+}
+
+/* Accent/status dots keep their hue identity but use contrast-safe light tones. */
+:root[data-theme='light'] .lo {
+  --c: var(--sd-info);
+}
+
+:root[data-theme='light'] .im {
+  --c: var(--sd-success);
+}
+
+:root[data-theme='light'] .hp {
+  --c: var(--sd-danger);
+}
+
+:root[data-theme='light'] .am {
+  --c: var(--sd-warning);
+}
+
+:root[data-theme='light'] .cal,
+:root[data-theme='light'] .cal-hero,
+:root[data-theme='light'] .cal-jump {
+  --cal-holiday: var(--sd-danger);
+}
+
+:root[data-theme='light'] .cal .wd.sun,
+:root[data-theme='light'] .cal .d.sun .cal-daynum {
+  color: var(--sd-danger);
+}
+
+:root[data-theme='light'] .lane {
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(23, 25, 24, 0.08) 0 1px,
+    transparent 1px var(--s, 8.333%)
+  );
+}
+
+:root[data-theme='light'] .lunch {
+  border-color: var(--sd-border-strong);
+  background: var(--sd-sunken);
+}
+
+:root[data-theme='light'] .pg i {
+  background: linear-gradient(90deg, var(--sd-accent), var(--sd-accent-hover));
 }
 
 @media (max-width: 860px) {
@@ -280,9 +966,65 @@
   }
 }
 
+@media (max-width: 640px) {
+  .top .logo {
+    flex: none;
+  }
+  .rw {
+    flex-wrap: wrap;
+    border-radius: 18px;
+    padding: 8px 10px 8px 12px;
+  }
+  .rw .g1 {
+    flex: 1 1 140px;
+  }
+  .th {
+    flex-wrap: wrap;
+    gap: 6px 12px;
+  }
+  .timetable-legend__item {
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .cal-hero {
+    gap: 10px;
+    padding: 12px;
+  }
+  .cal-jump {
+    padding: 8px;
+  }
+  .cal-jump select {
+    max-width: 150px;
+  }
+  .modal-panel.card {
+    padding: 1rem;
+  }
+}
+
 @media (max-width: 520px) {
+  .win {
+    padding: 14px 12px 28px;
+  }
   .win > main {
     padding: 0 12px 28px;
+  }
+  .win > .sd-notice {
+    margin-left: 12px;
+    margin-right: 12px;
+  }
+  .top {
+    gap: 8px;
+  }
+  .top > .ib:disabled {
+    display: none;
+  }
+  .top nav {
+    margin-bottom: -4px;
+    padding-bottom: 4px;
+  }
+  .me {
+    max-width: 150px;
   }
   .hero h1,
   .wh .t {
@@ -297,5 +1039,426 @@
   .cal .d {
     min-height: 78px;
     padding: 5px;
+  }
+  .tk {
+    gap: 6px;
+    padding: 0 8px 0 10px;
+  }
+  .tk .cp {
+    display: none;
+  }
+}
+
+/* Tailwind's layered `.sr-only` utility loses to the unlayered `ds.css`
+   input/select paints, letting visually hidden file inputs claim a full-width
+   layout box and widen narrow panes. Restate it unlayered so it wins. */
+:root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border-width: 0;
+}
+
+/* ---------------------------------------------------------------------------
+   Authentication gate (Dark Glass, token-driven for dark and light themes).
+
+   Kept unlayered so it wins over ds.css's bare `input` / `button` rules while
+   using only --sd-* tokens. The old purple landing skin is intentionally gone.
+   ------------------------------------------------------------------------- */
+.auth-page {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100svh;
+  padding: clamp(1rem, 4vw, 2.5rem) 1rem;
+  overflow-x: hidden;
+  color: var(--sd-fg);
+  background-color: var(--sd-bg);
+  background-image:
+    radial-gradient(
+      56rem 30rem at 50% -10%,
+      color-mix(in srgb, var(--sd-accent) 12%, transparent),
+      transparent 68%
+    ),
+    radial-gradient(
+      40rem 26rem at 100% 110%,
+      color-mix(in srgb, var(--sd-info) 9%, transparent),
+      transparent 70%
+    );
+  font-family: var(--font-sans);
+  isolation: isolate;
+}
+
+.auth-ambient {
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--sd-fg) 4%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--sd-fg) 4%, transparent) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: radial-gradient(ellipse at 50% 35%, black, transparent 72%);
+}
+
+.auth-card {
+  width: min(100%, 420px);
+  min-width: 0;
+  padding: clamp(1.5rem, 5vw, 2.5rem);
+  border: 1px solid var(--sd-border);
+  border-radius: 24px;
+  background-color: var(--sd-surface);
+  background-image: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--sd-raised) 88%, transparent),
+    color-mix(in srgb, var(--sd-surface) 92%, transparent)
+  );
+  box-shadow:
+    0 28px 90px rgb(0 0 0 / 0.45),
+    inset 0 1px rgb(255 255 255 / 0.06);
+  backdrop-filter: blur(22px) saturate(120%);
+}
+
+:root[data-theme='light'] .auth-card {
+  box-shadow:
+    0 24px 64px rgb(23 25 24 / 0.12),
+    inset 0 1px rgb(255 255 255 / 0.7);
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  margin-bottom: 1.5rem;
+  text-align: center;
+}
+
+.auth-header .auth-logo {
+  flex: none;
+  width: 34px;
+  height: 38px;
+  margin-right: 0;
+}
+
+.auth-title {
+  margin: 0.25rem 0 0;
+  color: var(--sd-fg);
+  font-size: 1.6rem;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+}
+
+.auth-subtitle {
+  max-width: 30ch;
+  margin: 0;
+  color: var(--sd-muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.auth-tabs {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  padding: 4px;
+  margin: 0 0 1.4rem;
+  border: 1px solid var(--sd-border);
+  border-radius: 14px;
+  background: var(--sd-sunken);
+}
+
+.auth-tabs button {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sd-muted);
+  font: inherit;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  transition:
+    background-color var(--dur-fast) var(--ease-out-soft),
+    color var(--dur-fast) var(--ease-out-soft);
+}
+
+.auth-tabs button:hover:not(:disabled):not(.on) {
+  color: var(--sd-fg);
+}
+
+.auth-tabs button.on {
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+  box-shadow: inset 0 1px rgb(255 255 255 / 0.25);
+}
+
+.auth-tabs button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.auth-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.auth-field {
+  display: grid;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.auth-label {
+  color: var(--sd-fg);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.auth-page .auth-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 46px;
+  min-height: 46px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid var(--sd-border-input);
+  border-radius: 14px;
+  background: var(--sd-sunken);
+  color: var(--sd-fg);
+  font: inherit;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  transition:
+    border-color var(--dur-fast) var(--ease-out-soft),
+    background-color var(--dur-fast) var(--ease-out-soft),
+    box-shadow var(--dur-fast) var(--ease-out-soft);
+}
+
+.auth-page .auth-input--password {
+  padding-right: 3.25rem;
+}
+
+.auth-page .auth-input::placeholder {
+  color: var(--sd-subtle);
+  opacity: 1;
+}
+
+.auth-page .auth-input:hover:not(:disabled):not(:focus) {
+  border-color: var(--sd-border-strong);
+}
+
+.auth-page .auth-input:focus {
+  border-color: var(--sd-ring);
+  background: var(--sd-surface);
+  box-shadow: 0 0 0 4px var(--sd-accent-soft);
+}
+
+.auth-page .auth-input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.auth-page .auth-input[aria-invalid='true'] {
+  border-color: var(--sd-danger);
+}
+
+.auth-password-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.auth-password-toggle {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--sd-muted);
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.auth-password-toggle:hover:not(:disabled) {
+  background: var(--sd-raised);
+  color: var(--sd-fg);
+}
+
+.auth-password-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.auth-password-toggle svg {
+  width: 18px;
+  height: 18px;
+}
+
+.auth-field-error {
+  margin: 0;
+  color: var(--sd-danger);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.auth-help {
+  margin: 0;
+  color: var(--sd-subtle);
+  font-size: 0.75rem;
+  line-height: 1.4;
+}
+
+.auth-page .auth-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 0.25rem;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.auth-page .auth-submit:hover:not(:disabled) {
+  background: var(--sd-accent-hover);
+}
+
+.auth-page .auth-submit:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.auth-page .auth-submit svg {
+  width: 16px;
+  height: 16px;
+}
+
+.auth-spinner {
+  animation: auth-spin 900ms linear infinite;
+}
+
+@keyframes auth-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.auth-banner-region:empty {
+  display: none;
+}
+
+.auth-banner {
+  margin: 1rem 0 0;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--sd-border);
+  border-radius: 12px;
+  background: var(--sd-raised);
+  color: var(--sd-fg);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.auth-banner--error {
+  border-color: color-mix(in srgb, var(--sd-danger) 48%, var(--sd-border));
+  background: var(--sd-danger-soft);
+  color: var(--sd-danger);
+}
+
+.auth-banner--warning {
+  border-color: color-mix(in srgb, var(--sd-warning) 48%, var(--sd-border));
+  background: var(--sd-warning-soft);
+  color: var(--sd-warning);
+}
+
+.auth-banner--success {
+  border-color: color-mix(in srgb, var(--sd-success) 48%, var(--sd-border));
+  background: var(--sd-success-soft);
+  color: var(--sd-success);
+}
+
+.auth-banner--loading {
+  border-color: color-mix(in srgb, var(--sd-info) 45%, var(--sd-border));
+  background: var(--sd-info-soft);
+  color: var(--sd-info);
+}
+
+.auth-privacy {
+  margin: 1.35rem 0 0;
+  color: var(--sd-subtle);
+  font-size: 0.72rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.auth-privacy a {
+  color: var(--sd-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.auth-privacy a:hover {
+  color: var(--sd-fg);
+}
+
+.auth-page :focus-visible {
+  outline: 2px solid var(--sd-ring);
+  outline-offset: 2px;
+}
+
+.auth-page .auth-input:focus-visible {
+  outline: 2px solid var(--sd-ring);
+  outline-offset: 2px;
+}
+
+@media (max-height: 680px) {
+  .auth-page {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-page {
+    padding: 16px 12px;
+  }
+  .auth-card {
+    padding: 1.25rem;
+    border-radius: 20px;
+  }
+  .auth-title {
+    font-size: 1.45rem;
+  }
+  .auth-tabs button {
+    padding: 8px 6px;
+    font-size: 0.8125rem;
   }
 }

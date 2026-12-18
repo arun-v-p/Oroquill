@@ -1,12 +1,20 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { format } from 'date-fns';
 import { useStore } from '../store/AppStore';
 import { useNow } from '../hooks/useNow';
-import { dayKey, isValidDayKey } from '../lib/dates';
+import { dayKey, isResolvableDayKey, isValidDayKey, toMinutes } from '../lib/dates';
+import { createId } from '../lib/id';
 import { deadlineStatus, sortDeadlines } from '../lib/status';
 import { selectActiveDeadlines } from '../store/selectors';
-import { entriesForDay } from '../features/timetable/layout';
-import { taskCompletionPatch } from '../features/tasks/workload';
+import { entriesForDay, nowMinutes } from '../features/timetable/layout';
+import {
+  completedSubtasks,
+  isValidMinutes,
+  MAX_TASK_MINUTES,
+  normalizeTask,
+  taskCompletionPatch,
+  taskWorkloadLabel,
+} from '../features/tasks/workload';
 import {
   Add,
   Chip,
@@ -18,6 +26,7 @@ import {
   SectionHead,
 } from '../reference/Reference';
 import type { ResolvedTheme } from '../hooks/useTheme';
+import type { Task, TaskSubtask } from '../types';
 
 /**
  * The shell only renders this page after the account profile is ready, and
@@ -30,6 +39,61 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
   const [dayOffset, setDayOffset] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
+  const [addDetailsOpen, setAddDetailsOpen] = useState(false);
+  const [addDueDate, setAddDueDate] = useState(() => dayKey(new Date()));
+  const [addEstimated, setAddEstimated] = useState('');
+  const [addSubtasks, setAddSubtasks] = useState<TaskSubtask[]>([]);
+  const [addSubtaskDraft, setAddSubtaskDraft] = useState('');
+  const [addError, setAddError] = useState<string | null>(null);
+  const [expandedTaskIds, setExpandedTaskIds] = useState<Record<string, boolean>>({});
+  const [editing, setEditing] = useState<Task | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editEstimated, setEditEstimated] = useState('');
+  const [editActual, setEditActual] = useState('');
+  const [editSubtasks, setEditSubtasks] = useState<TaskSubtask[]>([]);
+  const [subtaskDraft, setSubtaskDraft] = useState('');
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const normalizedTasks = useMemo(() => tasks.items.map(normalizeTask), [tasks.items]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const current = normalizedTasks.find((task) => task.id === editing.id);
+    if (!current || current.completed) {
+      setEditing(null);
+      setEditError(null);
+      return;
+    }
+    if (
+      current.title !== editing.title ||
+      current.dueDate !== editing.dueDate ||
+      current.estimatedMinutes !== editing.estimatedMinutes ||
+      current.actualFocusMinutes !== editing.actualFocusMinutes ||
+      JSON.stringify(current.subtasks) !== JSON.stringify(editing.subtasks)
+    ) {
+      setEditing(current);
+      setEditTitle(current.title);
+      setEditDueDate(current.dueDate ?? '');
+      setEditEstimated(current.estimatedMinutes > 0 ? String(current.estimatedMinutes) : '');
+      setEditActual(current.actualFocusMinutes != null ? String(current.actualFocusMinutes) : '');
+      setEditSubtasks(current.subtasks);
+      setSubtaskDraft('');
+      setEditError(null);
+    }
+  }, [normalizedTasks, editing]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setEditing(null);
+        setEditError(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [editing]);
 
   const today = useMemo(() => {
     const date = new Date(now);
@@ -37,20 +101,31 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     return date;
   }, [now, dayOffset]);
   const todayKey = dayKey(today);
+  const realTodayKey = dayKey(now);
+  const isViewingToday = dayOffset === 0;
 
   const openTasks = useMemo(
     () =>
-      tasks.items
+      normalizedTasks
         .filter((task) => !task.completed)
         .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
-    [tasks.items],
+    [normalizedTasks],
   );
-  const completedToday = tasks.items.filter(
-    (task) => task.completed && task.completedAt && dayKey(new Date(task.completedAt)) === todayKey,
-  ).length;
+  const completedTasks = useMemo(
+    () => normalizedTasks.filter((task) => task.completed),
+    [normalizedTasks],
+  );
+  const completedToday = completedTasks.filter((task) => {
+    if (!task.completedAt) return false;
+    const completedAt = new Date(task.completedAt);
+    return !Number.isNaN(completedAt.getTime()) && dayKey(completedAt) === todayKey;
+  }).length;
   const total = openTasks.length + completedToday;
   const percent = total === 0 ? 0 : Math.round((completedToday / total) * 100);
-  const focusMinutes = tasks.items.reduce((sum, task) => sum + (task.actualFocusMinutes ?? 0), 0);
+  const focusMinutes = normalizedTasks.reduce(
+    (sum, task) => sum + (task.actualFocusMinutes ?? 0),
+    0,
+  );
   const focusLabel =
     focusMinutes >= 60
       ? `${Math.floor(focusMinutes / 60)}h ${focusMinutes % 60}m`
@@ -64,14 +139,175 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () => entriesForDay(timetable.items, today.getDay()),
     [timetable.items, today],
   );
+  const currentMinutes = nowMinutes(now);
+  const nextClass = useMemo(() => {
+    if (!isViewingToday) return classes[0] ?? null;
+    return (
+      classes.find((entry) => {
+        const cutoff = toMinutes(entry.endTime) ?? toMinutes(entry.startTime);
+        return cutoff == null || cutoff > currentMinutes;
+      }) ?? null
+    );
+  }, [classes, isViewingToday, currentMinutes]);
+  const laneHeight = Math.max(156, classes.length * 52);
+
+  const resetAddForm = (defaultDueDate = todayKey) => {
+    setDraft('');
+    setAddDetailsOpen(false);
+    setAddDueDate(defaultDueDate);
+    setAddEstimated('');
+    setAddSubtasks([]);
+    setAddSubtaskDraft('');
+    setAddError(null);
+  };
+
+  const addInitialSubtask = () => {
+    const title = addSubtaskDraft.trim();
+    if (!title) {
+      setAddError('Subtask title is required.');
+      return;
+    }
+    setAddSubtasks((items) => [...items, { id: createId(), title, completed: false }]);
+    setAddSubtaskDraft('');
+    setAddError(null);
+  };
 
   const add = () => {
     const title = draft.trim();
-    if (!title) return;
-    tasks.add(newTask(title, todayKey));
-    setDraft('');
+    if (!title) {
+      setAddError('Task title is required.');
+      return;
+    }
+    const trimmedDueDate = addDueDate.trim();
+    if (trimmedDueDate && !isResolvableDayKey(trimmedDueDate)) {
+      setAddError('Pick a valid due date.');
+      return;
+    }
+    const estimateRaw = addEstimated.trim();
+    const estimateValue = estimateRaw === '' ? 0 : Number(estimateRaw);
+    if (!isValidMinutes(estimateValue)) {
+      setAddError(
+        `Estimated effort must be a whole number from 0 to ${MAX_TASK_MINUTES.toLocaleString()} minutes.`,
+      );
+      return;
+    }
+    if (addSubtasks.some((subtask) => !subtask.title.trim())) {
+      setAddError('Subtask titles cannot be empty.');
+      return;
+    }
+    const created = newTask(title, trimmedDueDate || undefined);
+    tasks.add({
+      ...created,
+      estimatedMinutes: estimateValue,
+      subtasks: addSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
+    });
+    resetAddForm(todayKey);
     setAdding(false);
     toast({ message: 'Task added', tone: 'success' });
+  };
+
+  const toggleExpandedTask = (taskId: string) => {
+    setExpandedTaskIds((current) => ({ ...current, [taskId]: !current[taskId] }));
+  };
+
+  const toggleInlineSubtask = (task: Task, subtaskId: string, completed: boolean) => {
+    tasks.update(task.id, {
+      subtasks: (task.subtasks ?? []).map((item) =>
+        item.id === subtaskId ? { ...item, completed } : item,
+      ),
+    });
+  };
+
+  const openEdit = (task: Task) => {
+    if (task.completed) return;
+    setEditing(task);
+    setEditTitle(task.title);
+    setEditDueDate(task.dueDate ?? '');
+    setEditEstimated(task.estimatedMinutes ? String(task.estimatedMinutes) : '');
+    setEditActual(task.actualFocusMinutes != null ? String(task.actualFocusMinutes) : '');
+    setEditSubtasks(task.subtasks ?? []);
+    setSubtaskDraft('');
+    setEditError(null);
+  };
+
+  const closeEdit = () => {
+    setEditing(null);
+    setEditError(null);
+  };
+
+  const addSubtask = () => {
+    const title = subtaskDraft.trim();
+    if (!title) {
+      setEditError('Subtask title is required.');
+      return;
+    }
+    setEditSubtasks((items) => [...items, { id: createId(), title, completed: false }]);
+    setSubtaskDraft('');
+    setEditError(null);
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const trimmedTitle = editTitle.trim();
+    if (!trimmedTitle) {
+      setEditError('Task title is required.');
+      return;
+    }
+    const trimmedDueDate = editDueDate.trim();
+    if (trimmedDueDate && !isResolvableDayKey(trimmedDueDate)) {
+      setEditError('Pick a valid due date.');
+      return;
+    }
+    const estimateRaw = editEstimated.trim();
+    const estimateValue = estimateRaw === '' ? 0 : Number(estimateRaw);
+    if (!isValidMinutes(estimateValue)) {
+      setEditError(
+        `Estimated effort must be a whole number from 0 to ${MAX_TASK_MINUTES.toLocaleString()} minutes.`,
+      );
+      return;
+    }
+    const actualRaw = editActual.trim();
+    const actualValue = actualRaw === '' ? undefined : Number(actualRaw);
+    if (actualValue !== undefined && !isValidMinutes(actualValue)) {
+      setEditError(
+        `Recorded focus time must be a whole number from 0 to ${MAX_TASK_MINUTES.toLocaleString()} minutes.`,
+      );
+      return;
+    }
+    if (editSubtasks.some((subtask) => !subtask.title.trim())) {
+      setEditError('Subtask titles cannot be empty.');
+      return;
+    }
+    const current = normalizedTasks.find((task) => task.id === editing.id);
+    if (!current) {
+      setEditError('This task no longer exists.');
+      return;
+    }
+    if (current.completed) {
+      closeEdit();
+      return;
+    }
+    tasks.update(editing.id, {
+      title: trimmedTitle,
+      dueDate: trimmedDueDate || undefined,
+      estimatedMinutes: estimateValue,
+      actualFocusMinutes: actualValue,
+      subtasks: editSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
+    });
+    closeEdit();
+    toast({ message: 'Task updated', tone: 'success' });
+  };
+
+  const removeTask = (task: Task) => {
+    const removed = tasks.remove(task.id);
+    if (editing?.id === task.id) closeEdit();
+    if (!removed) return;
+    toast({
+      message: `Deleted “${removed.item.title}”`,
+      tone: 'danger',
+      undoLabel: 'Undo',
+      onUndo: () => tasks.restore(removed.item, removed.index),
+    });
   };
 
   return (
@@ -89,14 +325,19 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           <div>
             {total > 0 && completedToday === total ? (
               <>
-                <b>All done for today</b>
+                <b>
+                  {isViewingToday ? 'All done for today' : `All done for ${format(today, 'd MMM')}`}
+                </b>
                 <span>
-                  {completedToday} task{completedToday === 1 ? '' : 's'} completed today
+                  {completedToday} task{completedToday === 1 ? '' : 's'} completed{' '}
+                  {isViewingToday ? 'today' : `on ${format(today, 'd MMM')}`}
                 </span>
               </>
             ) : (
               <>
-                <b>Your Daily Goals</b>
+                <b>
+                  {isViewingToday ? 'Your Daily Goals' : `Goals for ${format(today, 'EEE, d MMM')}`}
+                </b>
                 <span>
                   {total === 0
                     ? 'Add a task to start your day.'
@@ -107,7 +348,18 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           </div>
         </div>
         <span className="sp" />
-        <Add label="Task" onClick={() => setAdding((open) => !open)} />
+        <Add
+          label="Task"
+          onClick={() => {
+            if (adding) {
+              setAdding(false);
+              resetAddForm(todayKey);
+            } else {
+              resetAddForm(todayKey);
+              setAdding(true);
+            }
+          }}
+        />
         <Add label="Note" to="/notes" />
         <Add label="Deadline" to="/deadlines" />
         <Link className="pill" to="/timer">
@@ -116,22 +368,124 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       </div>
 
       {adding && (
-        <div className="dr">
-          <div style={{ flex: 1, maxWidth: 520 }}>
-            <input
-              aria-label="New task"
-              placeholder="Add a task and press Enter"
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  add();
-                }
-              }}
-            />
+        <div style={{ marginBottom: 18 }}>
+          <div className="dr" style={{ marginBottom: addDetailsOpen ? 10 : 0 }}>
+            <div style={{ flex: 1, maxWidth: 520 }}>
+              <input
+                aria-label="New task"
+                placeholder="Add a task and press Enter"
+                value={draft}
+                onChange={(event) => {
+                  setDraft(event.target.value);
+                  if (addError) setAddError(null);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    add();
+                  }
+                }}
+              />
+            </div>
+            <Pill onClick={add}>Add task</Pill>
+            <Pill
+              dark
+              small
+              aria-expanded={addDetailsOpen}
+              onClick={() => setAddDetailsOpen((open) => !open)}
+            >
+              {addDetailsOpen ? 'Hide details' : 'Details'}
+            </Pill>
+            {!addDetailsOpen && addError && (
+              <p role="alert" style={{ width: '100%', color: 'var(--sd-danger)', margin: 0 }}>
+                {addError}
+              </p>
+            )}
           </div>
-          <Pill onClick={add}>Add task</Pill>
+          {addDetailsOpen && (
+            <div className="dw" style={{ marginTop: 10 }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))',
+                  gap: 12,
+                }}
+              >
+                <label className="f" style={{ marginTop: 0 }}>
+                  Due date
+                  <input
+                    type="date"
+                    aria-label="New task due date"
+                    value={addDueDate}
+                    onChange={(event) => {
+                      setAddDueDate(event.target.value);
+                      if (addError) setAddError(null);
+                    }}
+                  />
+                </label>
+                <label className="f" style={{ marginTop: 0 }}>
+                  Estimated effort (minutes)
+                  <input
+                    type="number"
+                    min="0"
+                    max={MAX_TASK_MINUTES}
+                    step="1"
+                    inputMode="numeric"
+                    aria-label="New task estimated effort (minutes)"
+                    value={addEstimated}
+                    onChange={(event) => {
+                      setAddEstimated(event.target.value);
+                      if (addError) setAddError(null);
+                    }}
+                  />
+                </label>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <span className="eb">Initial subtasks</span>
+                <div className="dr" style={{ marginTop: 6, marginBottom: 8 }}>
+                  <div style={{ flex: 1 }}>
+                    <input
+                      aria-label="New task initial subtask"
+                      placeholder="Add a subtask"
+                      value={addSubtaskDraft}
+                      onChange={(event) => {
+                        setAddSubtaskDraft(event.target.value);
+                        if (addError) setAddError(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          addInitialSubtask();
+                        }
+                      }}
+                      style={{ marginTop: 0 }}
+                    />
+                  </div>
+                  <Pill dark small onClick={addInitialSubtask}>
+                    Add initial subtask
+                  </Pill>
+                </div>
+                {addSubtasks.map((subtask) => (
+                  <div className="rw c" key={subtask.id}>
+                    <span className="g1">{subtask.title}</span>
+                    <IB
+                      label={`Remove initial subtask “${subtask.title}”`}
+                      onClick={() =>
+                        setAddSubtasks((items) => items.filter((item) => item.id !== subtask.id))
+                      }
+                    >
+                      <Icon name="close" />
+                    </IB>
+                  </div>
+                ))}
+              </div>
+              {addError && (
+                <p role="alert" style={{ marginTop: 10, color: 'var(--sd-danger)' }}>
+                  {addError}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -140,11 +494,18 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           {format(today, 'd')}
           <small>{format(today, 'MMM')}</small>
         </div>
-        <span className="eb">Your Daily Goals</span>
+        <span className="eb">
+          {isViewingToday ? 'Your Daily Goals' : format(today, 'EEEE, d MMM')}
+        </span>
         <b style={{ fontWeight: 500 }}>
           {completedToday}/{total} completed
         </b>
         <span className="sp" />
+        {!isViewingToday && (
+          <Pill dark small onClick={() => setDayOffset(0)}>
+            Today
+          </Pill>
+        )}
         <IB label="Previous" onClick={() => setDayOffset((offset) => offset - 1)}>
           <Icon name="left" />
         </IB>
@@ -155,11 +516,14 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
 
       <Panel style={{ marginTop: 0 }}>
         <SectionHead
-          title="Today’s Schedule"
+          title={isViewingToday ? 'Today’s Schedule' : `${format(today, 'EEEE')}’s Schedule`}
           meta={`| ${classes.length} items`}
           action={
-            <Link to="/calendar" style={{ marginLeft: 'auto', color: '#fff', fontSize: 12 }}>
-              Add an Event
+            <Link
+              to="/timetable"
+              style={{ marginLeft: 'auto', color: 'var(--sd-fg)', fontSize: 12 }}
+            >
+              Manage classes
             </Link>
           }
         />
@@ -175,24 +539,30 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         </div>
         {classes.length === 0 ? (
           <p className="text-subtle py-1 text-sm">
-            No classes scheduled for {format(today, 'EEEE')}.
+            No classes scheduled for {format(today, 'EEEE')}.{' '}
+            <Link to="/timetable" style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}>
+              Add a class in Timetable
+            </Link>
           </p>
         ) : (
-          <div className="lane" style={{ '--h': '156px' } as CSSProperties}>
+          <div className="lane" style={{ '--h': `${laneHeight}px` } as CSSProperties}>
             {classes.map((entry, index) => {
-              const [sh, sm] = entry.startTime.split(':').map(Number);
-              const start = (sh ?? 8) * 60 + (sm ?? 0);
+              const start = toMinutes(entry.startTime) ?? 8 * 60;
+              const leftPct = Number(
+                Math.min(91.667, Math.max(0, ((start - 480) / 720) * 100)).toFixed(3),
+              );
               return (
                 <div
                   key={entry.id}
                   className="tk"
                   style={{
-                    left: `calc(( ${Math.max(8, Math.floor(start / 60))} - 8) * 8.333%)`,
+                    left: `${leftPct}%`,
                     top: `${index * 52}px`,
+                    maxWidth: `calc(100% - ${leftPct}%)`,
                   }}
                 >
                   <Icon name="book" />
-                  {entry.subject}
+                  <span className="tk-label">{entry.subject}</span>
                   <Chip tone="lo">Class</Chip>
                 </div>
               );
@@ -204,9 +574,15 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       <div className="g3" style={{ marginTop: 16, gridTemplateColumns: '1fr 1fr 1fr' }}>
         <section className="gl m1">
           <div className="ct">Deep Work Time</div>
-          <span className="pb">
-            <Icon name="pause" />
-          </span>
+          <Link
+            className="pb"
+            to="/timer"
+            aria-label="Open focus timer"
+            title="Open focus timer"
+            style={{ color: 'var(--sd-fg)', textDecoration: 'none' }}
+          >
+            <Icon name="clock" />
+          </Link>
           <div className="val">{focusLabel}</div>
         </section>
         <section className="gl m2">
@@ -219,15 +595,15 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         <section className="gl m4">
           <div className="ct">Next up</div>
           <div style={{ fontSize: 22, marginTop: 16 }}>
-            {classes[0]?.subject ?? 'Nothing scheduled'}
+            {nextClass?.subject ?? 'Nothing scheduled'}
           </div>
           <div className="eb" style={{ marginTop: 4 }}>
-            {classes[0]
-              ? `${classes[0].startTime}${classes[0].room ? ` · ${classes[0].room}` : ''}`
+            {nextClass
+              ? `${nextClass.startTime}${nextClass.room ? ` · ${nextClass.room}` : ''}`
               : 'Your next class will appear here'}
           </div>
           <div className="val" style={{ fontSize: 30 }}>
-            {classes[0] ? 'Up next' : '—'}
+            {nextClass ? 'Up next' : '—'}
           </div>
         </section>
       </div>
@@ -235,71 +611,294 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       <div className="cols a11">
         <Panel>
           <h3>Priority tasks</h3>
+          {editing && (
+            <aside
+              className="dw"
+              role="dialog"
+              aria-label="Edit task"
+              style={{ marginTop: 12, marginBottom: 14 }}
+            >
+              <SectionHead
+                title="Edit task"
+                action={
+                  <IB label="Close task editor" onClick={closeEdit} style={{ marginLeft: 'auto' }}>
+                    <Icon name="close" />
+                  </IB>
+                }
+                style={{ marginBottom: 10 }}
+              />
+              <label className="f" style={{ marginTop: 0 }}>
+                Task title
+                <input
+                  aria-label="Task title"
+                  value={editTitle}
+                  onChange={(event) => {
+                    setEditTitle(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault();
+                      saveEdit();
+                    }
+                  }}
+                />
+              </label>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))',
+                  gap: 12,
+                }}
+              >
+                <label className="f">
+                  Due date
+                  <input
+                    type="date"
+                    aria-label="Due date"
+                    value={editDueDate}
+                    onChange={(event) => {
+                      setEditDueDate(event.target.value);
+                      if (editError) setEditError(null);
+                    }}
+                  />
+                </label>
+                <label className="f">
+                  Estimated effort (minutes)
+                  <input
+                    type="number"
+                    min="0"
+                    max={MAX_TASK_MINUTES}
+                    step="1"
+                    inputMode="numeric"
+                    aria-label="Estimated effort (minutes)"
+                    value={editEstimated}
+                    onChange={(event) => {
+                      setEditEstimated(event.target.value);
+                      if (editError) setEditError(null);
+                    }}
+                  />
+                </label>
+                <label className="f">
+                  Recorded focus time (minutes)
+                  <input
+                    type="number"
+                    min="0"
+                    max={MAX_TASK_MINUTES}
+                    step="1"
+                    inputMode="numeric"
+                    aria-label="Recorded focus time (minutes)"
+                    value={editActual}
+                    onChange={(event) => {
+                      setEditActual(event.target.value);
+                      if (editError) setEditError(null);
+                    }}
+                  />
+                </label>
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <span className="eb">Subtasks</span>
+                <div className="dr" style={{ marginTop: 6, marginBottom: 8 }}>
+                  <div style={{ flex: 1 }}>
+                    <input
+                      aria-label="New subtask"
+                      placeholder="Add a subtask"
+                      value={subtaskDraft}
+                      onChange={(event) => {
+                        setSubtaskDraft(event.target.value);
+                        if (editError) setEditError(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          addSubtask();
+                        }
+                      }}
+                      style={{ marginTop: 0 }}
+                    />
+                  </div>
+                  <Pill dark small onClick={addSubtask}>
+                    Add subtask
+                  </Pill>
+                </div>
+                {editSubtasks.map((subtask) => (
+                  <div className="rw c" key={subtask.id}>
+                    <input
+                      type="checkbox"
+                      checked={subtask.completed === true}
+                      aria-label={`Mark subtask “${subtask.title}” as ${subtask.completed ? 'incomplete' : 'complete'}`}
+                      onChange={(event) =>
+                        setEditSubtasks((items) =>
+                          items.map((item) =>
+                            item.id === subtask.id
+                              ? { ...item, completed: event.target.checked }
+                              : item,
+                          ),
+                        )
+                      }
+                    />
+                    <input
+                      aria-label="Subtask title"
+                      value={subtask.title}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setEditSubtasks((items) =>
+                          items.map((item) =>
+                            item.id === subtask.id ? { ...item, title: value } : item,
+                          ),
+                        );
+                        if (editError) setEditError(null);
+                      }}
+                      style={{ marginTop: 0, height: 34 }}
+                    />
+                    <IB
+                      label={`Remove subtask “${subtask.title}”`}
+                      onClick={() =>
+                        setEditSubtasks((items) => items.filter((item) => item.id !== subtask.id))
+                      }
+                    >
+                      <Icon name="close" />
+                    </IB>
+                  </div>
+                ))}
+              </div>
+              {editError && (
+                <p role="alert" style={{ marginTop: 10, color: 'var(--sd-danger)' }}>
+                  {editError}
+                </p>
+              )}
+              <p style={{ marginTop: 14 }}>
+                <Pill onClick={saveEdit}>Save changes</Pill>{' '}
+                <Pill dark onClick={closeEdit}>
+                  Cancel
+                </Pill>
+              </p>
+            </aside>
+          )}
           {openTasks.length === 0 ? (
             <p className="text-subtle py-1 text-sm">No open tasks.</p>
           ) : (
-            openTasks.slice(0, 4).map((task) => (
-              <label className="rw" key={task.id}>
-                <input
-                  type="checkbox"
-                  aria-label={`Mark “${task.title}” as done`}
-                  onChange={() => {
-                    tasks.update(task.id, taskCompletionPatch(task, true));
-                    toast({ message: 'Task completed', tone: 'success' });
-                  }}
-                />
-                <span className="g1">
-                  {task.title}
-                  <small>
-                    {task.estimatedMinutes ? `${task.estimatedMinutes}m planned` : 'No estimate'}
-                  </small>
-                </span>
-                <Chip
-                  tone={
-                    isValidDayKey(task.dueDate) && task.dueDate < todayKey
-                      ? 'hp'
-                      : task.dueDate === todayKey
-                        ? 'am'
-                        : 'lo'
-                  }
-                >
-                  {isValidDayKey(task.dueDate) && task.dueDate < todayKey
-                    ? 'Overdue'
-                    : task.dueDate === todayKey
-                      ? 'Today'
-                      : 'Task'}
-                </Chip>
-              </label>
-            ))
-          )}
-          {tasks.items.filter((task) => task.completed).length > 0 && (
-            <details style={{ marginTop: 12 }}>
-              <summary style={{ cursor: 'pointer', fontSize: 13 }}>
-                Completed tasks ({tasks.items.filter((task) => task.completed).length})
-              </summary>
-              {tasks.items
-                .filter((task) => task.completed)
-                .map((task) => (
-                  <label className="rw" key={task.id}>
+            openTasks.map((task) => {
+              const subtasks = task.subtasks ?? [];
+              const isExpanded = Boolean(expandedTaskIds[task.id]);
+              const workload =
+                task.estimatedMinutes > 0 ||
+                (task.actualFocusMinutes ?? 0) > 0 ||
+                subtasks.length > 0
+                  ? taskWorkloadLabel(task)
+                  : 'No estimate';
+              return (
+                <div key={task.id}>
+                  <div className="rw">
                     <input
                       type="checkbox"
-                      checked
-                      aria-label={`Mark “${task.title}” as incomplete`}
-                      onChange={() => tasks.update(task.id, taskCompletionPatch(task, false))}
+                      aria-label={`Mark “${task.title}” as done`}
+                      onChange={() => {
+                        tasks.update(task.id, taskCompletionPatch(task, true));
+                        toast({ message: 'Task completed', tone: 'success' });
+                      }}
                     />
                     <span className="g1">
                       {task.title}
-                      <small>Completed</small>
+                      <small>{workload}</small>
                     </span>
+                    {subtasks.length > 0 && (
+                      <button
+                        type="button"
+                        className="pill d s"
+                        aria-expanded={isExpanded}
+                        aria-label={`${isExpanded ? 'Hide' : 'Show'} subtasks for “${task.title}”`}
+                        onClick={() => toggleExpandedTask(task.id)}
+                      >
+                        {completedSubtasks(subtasks)}/{subtasks.length} subtasks
+                      </button>
+                    )}
+                    <Chip
+                      tone={
+                        isValidDayKey(task.dueDate) && task.dueDate < realTodayKey
+                          ? 'hp'
+                          : task.dueDate === realTodayKey
+                            ? 'am'
+                            : 'lo'
+                      }
+                    >
+                      {isValidDayKey(task.dueDate) && task.dueDate < realTodayKey
+                        ? 'Overdue'
+                        : task.dueDate === realTodayKey
+                          ? 'Today'
+                          : 'Task'}
+                    </Chip>
                     <button
                       type="button"
                       className="pill d s"
-                      onClick={() => tasks.update(task.id, taskCompletionPatch(task, false))}
+                      aria-label={`Edit “${task.title}”`}
+                      onClick={() => openEdit(task)}
                     >
-                      Reopen
+                      Edit
                     </button>
-                  </label>
-                ))}
+                    <IB label={`Delete “${task.title}”`} onClick={() => removeTask(task)}>
+                      <Icon name="close" />
+                    </IB>
+                  </div>
+                  {isExpanded && subtasks.length > 0 && (
+                    <div style={{ marginLeft: 28 }}>
+                      {subtasks.map((subtask) => (
+                        <div className="rw c" key={subtask.id}>
+                          <input
+                            type="checkbox"
+                            checked={subtask.completed === true}
+                            aria-label={`Mark subtask “${subtask.title}” as ${subtask.completed ? 'incomplete' : 'complete'}`}
+                            onChange={(event) =>
+                              toggleInlineSubtask(task, subtask.id, event.target.checked)
+                            }
+                          />
+                          <span
+                            className="g1"
+                            style={
+                              subtask.completed
+                                ? { textDecoration: 'line-through', color: 'var(--sd-subtle)' }
+                                : undefined
+                            }
+                          >
+                            {subtask.title}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })
+          )}
+          {completedTasks.length > 0 && (
+            <details style={{ marginTop: 12 }}>
+              <summary style={{ cursor: 'pointer', fontSize: 13 }}>
+                Completed tasks ({completedTasks.length})
+              </summary>
+              {completedTasks.map((task) => (
+                <div className="rw" key={task.id}>
+                  <input
+                    type="checkbox"
+                    checked
+                    aria-label={`Mark “${task.title}” as incomplete`}
+                    onChange={() => tasks.update(task.id, taskCompletionPatch(task, false))}
+                  />
+                  <span className="g1">
+                    {task.title}
+                    <small>Completed</small>
+                  </span>
+                  <button
+                    type="button"
+                    className="pill d s"
+                    onClick={() => tasks.update(task.id, taskCompletionPatch(task, false))}
+                  >
+                    Reopen
+                  </button>
+                  <IB label={`Delete “${task.title}”`} onClick={() => removeTask(task)}>
+                    <Icon name="close" />
+                  </IB>
+                </div>
+              ))}
             </details>
           )}
         </Panel>
@@ -331,7 +930,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           )}
           <Link
             to="/deadlines"
-            style={{ display: 'inline-block', marginTop: 14, color: '#fff', fontSize: 13 }}
+            style={{ display: 'inline-block', marginTop: 14, color: 'var(--sd-fg)', fontSize: 13 }}
           >
             View all deadlines
           </Link>

@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { formatDistanceToNow } from 'date-fns';
 import { useStore } from '../store/AppStore';
 import { Add, Chip, LIBRARY_NAV, Panel, Pill, SectionNav } from '../reference/Reference';
 import type { Note } from '../types';
@@ -12,6 +13,7 @@ export function NotesPage() {
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
+  const [editTags, setEditTags] = useState('');
 
   const recent = useMemo(
     () =>
@@ -131,11 +133,12 @@ export function NotesPage() {
                 <span className="sp" />
                 <button
                   type="button"
-                  className="pill d s sr-only"
+                  className="pill d s"
                   aria-label="Edit note"
                   onClick={() => {
                     setEditTitle(selected.title);
                     setEditContent(selected.content);
+                    setEditTags(selected.tags.join(', '));
                     setEditing(true);
                   }}
                 >
@@ -153,8 +156,43 @@ export function NotesPage() {
                 ))}{' '}
                 {selected.pinned && <Chip tone="am">Pinned</Chip>}
               </p>
-              <p style={{ marginTop: 18, color: '#c9c8cc' }}>
+              <p style={{ marginTop: 18, color: 'var(--sd-muted)' }}>
                 {selected.content || 'This note has no content yet.'}
+              </p>
+              <p className="eb">
+                {selected.updatedAt
+                  ? `Updated ${formatDistanceToNow(new Date(selected.updatedAt), { addSuffix: true })}`
+                  : 'Recently updated'}
+              </p>
+              <p style={{ marginTop: 10 }}>
+                <Pill
+                  dark
+                  small
+                  onClick={() => {
+                    const patch = { pinned: !selected.pinned, updatedAt: new Date().toISOString() };
+                    notes.update(selected.id, patch);
+                    setSelected({ ...selected, ...patch });
+                  }}
+                >
+                  {selected.pinned ? 'Unpin' : 'Pin'}
+                </Pill>{' '}
+                <Pill
+                  dark
+                  small
+                  onClick={() => {
+                    const removed = notes.remove(selected.id);
+                    setSelected(null);
+                    if (removed)
+                      toast({
+                        message: `Deleted “${removed.item.title}”`,
+                        tone: 'danger',
+                        undoLabel: 'Undo',
+                        onUndo: () => notes.restore(removed.item, removed.index),
+                      });
+                  }}
+                >
+                  Delete
+                </Pill>
               </p>
             </>
           ) : (
@@ -182,11 +220,35 @@ export function NotesPage() {
               rows={6}
             />
           </label>
+          <label className="f">
+            Tags (comma-separated)
+            <input
+              aria-label="Note tags"
+              value={editTags}
+              onChange={(event) => setEditTags(event.target.value)}
+            />
+          </label>
           <p>
             <Pill
               onClick={() => {
-                notes.update(selected.id, { title: editTitle, content: editContent });
-                setSelected({ ...selected, title: editTitle, content: editContent });
+                const tags = editTags
+                  .split(',')
+                  .map((tag) => tag.trim())
+                  .filter(Boolean);
+                const updatedAt = new Date().toISOString();
+                notes.update(selected.id, {
+                  title: editTitle.trim(),
+                  content: editContent,
+                  tags,
+                  updatedAt,
+                });
+                setSelected({
+                  ...selected,
+                  title: editTitle.trim(),
+                  content: editContent,
+                  tags,
+                  updatedAt,
+                });
                 setEditing(false);
               }}
             >

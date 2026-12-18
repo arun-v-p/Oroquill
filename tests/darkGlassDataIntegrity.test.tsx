@@ -140,7 +140,7 @@ describe('dark-glass data integrity corrections', () => {
     }
   });
 
-  it('shows only real subjects in Settings', () => {
+  it('shows only real subjects in Settings', async () => {
     // Phase 2 made Settings profile-aware; render it inside the real provider.
     render(
       <AccountProfileProvider>
@@ -149,7 +149,7 @@ describe('dark-glass data integrity corrections', () => {
         </AppStoreProvider>
       </AccountProfileProvider>,
     );
-    expect(screen.getByText('No subjects yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No subjects yet.')).toBeInTheDocument();
     for (const fabricated of [
       'Data Structures',
       'Operating Systems',

@@ -1,6 +1,7 @@
-import { useState, type CSSProperties } from 'react';
-import { usePomodoro, type TimerMode } from '../features/timer/usePomodoro';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { playChime, unlockAudio, usePomodoro, type TimerMode } from '../features/timer/usePomodoro';
 import { useStore } from '../store/AppStore';
+import { addFocusMinutes } from '../features/tasks/workload';
 import {
   Hero,
   Panel,
@@ -19,15 +20,46 @@ const MODE_LABEL: Record<TimerMode, 'Focus' | 'Short break' | 'Long break'> = {
   longBreak: 'Long break',
 };
 const PRESETS = ['25/5', '50/10', '15/3', 'Custom'] as const;
+const PRESET_SECONDS = {
+  '25/5': { focus: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60 },
+  '50/10': { focus: 50 * 60, shortBreak: 10 * 60, longBreak: 20 * 60 },
+  '15/3': { focus: 15 * 60, shortBreak: 3 * 60, longBreak: 9 * 60 },
+  Custom: { focus: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60 },
+} as const;
 
 export function TimerPage() {
   const { tasks, toast } = useStore();
   const [preset, setPreset] = useState<(typeof PRESETS)[number]>('25/5');
   const [linkedId, setLinkedId] = useState('');
+  const [customFocus, setCustomFocus] = useState('25');
+  const [customBreak, setCustomBreak] = useState('5');
+  const durations = useMemo(() => {
+    if (preset !== 'Custom') return PRESET_SECONDS[preset];
+    const focus = Math.max(1, Number(customFocus) || 25) * 60;
+    const shortBreak = Math.max(1, Number(customBreak) || 5) * 60;
+    return { focus, shortBreak, longBreak: shortBreak * 3 };
+  }, [preset, customFocus, customBreak]);
   const timer = usePomodoro({
-    onComplete: (mode) =>
-      toast({ message: `${MODE_LABEL[mode]} session complete`, tone: 'success' }),
+    durations,
+    onComplete: (mode) => {
+      playChime(mode === 'focus' ? 'done' : 'break');
+      if (mode === 'focus' && linkedId) {
+        const task = tasks.items.find((item) => item.id === linkedId);
+        if (task) {
+          const minutes = Math.round(durations.focus / 60);
+          tasks.update(task.id, { actualFocusMinutes: addFocusMinutes(task, minutes) });
+          toast({ message: `${minutes} focus minutes added to “${task.title}”`, tone: 'success' });
+          return;
+        }
+      }
+      toast({ message: `${MODE_LABEL[mode]} session complete`, tone: 'success' });
+    },
   });
+  useEffect(() => {
+    timer.switchMode('focus');
+    // Changing a preset intentionally restarts a fresh focus duration.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [preset, customFocus, customBreak]);
 
   const minutes = String(timer.minutes).padStart(2, '0');
   const seconds = String(timer.seconds).padStart(2, '0');
@@ -59,11 +91,18 @@ export function TimerPage() {
           style={{
             minHeight: 540,
             textAlign: 'center',
-            background:
-              'radial-gradient(circle at 50% 52%, rgba(255,170,50,.4), transparent 52%), linear-gradient(150deg,#33404f,#0d1118 70%)',
+            background: 'var(--timer-stage-bg)',
           }}
         >
-          <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', textAlign: 'left' }}>
+          <div
+            style={{
+              display: 'flex',
+              gap: 12,
+              alignItems: 'flex-end',
+              flexWrap: 'wrap',
+              textAlign: 'left',
+            }}
+          >
             <label className="f g1" style={{ margin: 0 }}>
               Linked to
               <select value={linkedId} onChange={(event) => setLinkedId(event.target.value)}>
@@ -80,11 +119,34 @@ export function TimerPage() {
               value={preset}
               onChange={(next) => {
                 setPreset(next);
-                if (next === '25/5') timer.switchMode('focus');
               }}
               label="Pomodoro preset"
             />
           </div>
+          {preset === 'Custom' && (
+            <div className="dr" style={{ marginTop: 12, justifyContent: 'center' }}>
+              <label className="f" style={{ margin: 0 }}>
+                Focus minutes
+                <input
+                  aria-label="Custom focus minutes"
+                  type="number"
+                  min="1"
+                  value={customFocus}
+                  onChange={(event) => setCustomFocus(event.target.value)}
+                />
+              </label>
+              <label className="f" style={{ margin: 0 }}>
+                Break minutes
+                <input
+                  aria-label="Custom break minutes"
+                  type="number"
+                  min="1"
+                  value={customBreak}
+                  onChange={(event) => setCustomBreak(event.target.value)}
+                />
+              </label>
+            </div>
+          )}
 
           <div style={{ display: 'grid', placeItems: 'center', marginTop: 22 }}>
             <div
@@ -96,11 +158,19 @@ export function TimerPage() {
               </b>
             </div>
           </div>
-          <p style={{ color: '#c9c8cc', margin: '14px 0' }}>
+          <p style={{ color: 'var(--sd-muted)', margin: '14px 0' }}>
             Session {timer.sessionsToday + 1} of 4
           </p>
-          <div style={{ display: 'flex', gap: 10, justifyContent: 'center' }}>
-            <Pill onClick={timer.start}>Start</Pill>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <Pill
+              onClick={() => {
+                void unlockAudio();
+                playChime('start');
+                timer.start();
+              }}
+            >
+              Start
+            </Pill>
             <Pill dark onClick={timer.pause}>
               Pause
             </Pill>

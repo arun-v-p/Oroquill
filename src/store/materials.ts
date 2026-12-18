@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createId } from '../lib/id';
 import {
   getActiveStorageProfile,
@@ -58,7 +58,7 @@ function writeMetadata(
   const value = JSON.stringify({ v: MATERIALS_SCHEMA_VERSION, data: metadata });
   const profileStorage = storageForProfile(profileId);
   const ok = profileStorage.setItem(MATERIALS_KEY, value);
-  announceLocalStorageChange({ key: MATERIALS_KEY, value, profileId });
+  if (ok) announceLocalStorageChange({ key: MATERIALS_KEY, value, profileId });
   return ok;
 }
 
@@ -88,15 +88,43 @@ function blobRequest<T>(
   return openDatabase(profileId).then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(BLOB_STORE, 'readwrite');
-        const request = operation(tx.objectStore(BLOB_STORE));
-        request.onsuccess = () => {
+        let settled = false;
+        const finish = (settle: () => void) => {
+          if (settled) return;
+          settled = true;
           db.close();
-          resolve(request.result);
+          settle();
         };
+        const fail = (error: unknown) => {
+          finish(() => reject(error ?? new Error('Material storage operation failed.')));
+        };
+
+        let tx: IDBTransaction;
+        try {
+          tx = db.transaction(BLOB_STORE, 'readwrite');
+        } catch (error) {
+          fail(error);
+          return;
+        }
+
+        let request: IDBRequest<T>;
+        try {
+          request = operation(tx.objectStore(BLOB_STORE));
+        } catch (error) {
+          fail(error);
+          return;
+        }
+
+        // A request can succeed and the surrounding transaction can still abort,
+        // so only the transaction's completion is authoritative.
         request.onerror = () => {
-          db.close();
-          reject(request.error ?? new Error('Material storage operation failed.'));
+          fail(request.error ?? new Error('Material storage operation failed.'));
+        };
+        tx.oncomplete = () => {
+          finish(() => resolve(request.result));
+        };
+        tx.onabort = tx.onerror = () => {
+          fail(tx.error ?? request.error ?? new Error('Material storage operation failed.'));
         };
       }),
   );
@@ -149,12 +177,33 @@ export const materialBlobs = {
   forProfile: (profileId: StorageProfileId) => materialBlobStore(profileId),
 };
 
-export function deleteMaterialDatabase(profileId: StorageProfileId): void {
-  try {
-    globalThis.indexedDB?.deleteDatabase(databaseName(profileId));
-  } catch (error) {
-    console.error('[studydesk] could not clear material storage', error);
-  }
+/**
+ * Deletes the profile's attachment database. Returns a promise so callers can
+ * report failure instead of claiming that all local data was cleared.
+ */
+export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boolean> {
+  return new Promise((resolve) => {
+    if (!globalThis.indexedDB) {
+      // No IndexedDB means no attachment database can exist to delete.
+      resolve(true);
+      return;
+    }
+    try {
+      const request = globalThis.indexedDB.deleteDatabase(databaseName(profileId));
+      request.onsuccess = () => resolve(true);
+      request.onerror = () => {
+        console.error('[studydesk] could not clear material storage', request.error);
+        resolve(false);
+      };
+      request.onblocked = () => {
+        console.error('[studydesk] material storage deletion is blocked by another tab');
+        resolve(false);
+      };
+    } catch (error) {
+      console.error('[studydesk] could not clear material storage', error);
+      resolve(false);
+    }
+  });
 }
 
 export async function cleanupOrphanMaterialBlobs(metadata = readMetadata()): Promise<number> {
@@ -174,6 +223,8 @@ export function useMaterials() {
   const profileId = getActiveStorageProfile();
   const profileBlobs = useMemo(() => materialBlobs.forProfile(profileId), [profileId]);
   const [metadata, setMetadata] = useState(() => readMetadata(profileId));
+  const metadataRef = useRef(metadata);
+  metadataRef.current = metadata;
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -225,15 +276,17 @@ export function useMaterials() {
         updatedAt: new Date().toISOString(),
       };
       await profileBlobs.put(blobId, file);
-      const next = { ...metadata, files: [...metadata.files, record] };
+      const base = metadataRef.current;
+      const next = { ...base, files: [...base.files, record] };
       if (!writeMetadata(next, profileId)) {
         await profileBlobs.delete(blobId).catch(() => undefined);
         throw new Error('Material metadata could not be saved. Check browser storage.');
       }
+      metadataRef.current = next;
       setMetadata(next);
       return record;
     },
-    [metadata, profileBlobs, profileId],
+    [profileBlobs, profileId],
   );
 
   const addSubject = useCallback(
@@ -244,33 +297,39 @@ export function useMaterials() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      const next = { ...metadata, subjects: [...metadata.subjects, subject] };
+      const base = metadataRef.current;
+      const next = { ...base, subjects: [...base.subjects, subject] };
       if (!writeMetadata(next, profileId))
         throw new Error('Subject could not be saved. Check browser storage.');
+      metadataRef.current = next;
       setMetadata(next);
       return subject;
     },
-    [metadata, profileId],
+    [profileId],
   );
 
   const addFolder = useCallback(
     (name: string, subjectId: string, parentFolderId: string | null = null) => {
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error('A folder name is required.');
       const now = new Date().toISOString();
       const folder: StudyMaterialFolder = {
         id: createId(),
         subjectId,
-        name: name.trim(),
+        name: trimmed,
         parentFolderId,
         createdAt: now,
         updatedAt: now,
       };
-      const next = { ...metadata, folders: [...metadata.folders, folder] };
+      const base = metadataRef.current;
+      const next = { ...base, folders: [...base.folders, folder] };
       if (!writeMetadata(next, profileId))
         throw new Error('Folder could not be saved. Check browser storage.');
+      metadataRef.current = next;
       setMetadata(next);
       return folder;
     },
-    [metadata, profileId],
+    [profileId],
   );
 
   const renameSubject = useCallback(
@@ -318,6 +377,26 @@ export function useMaterials() {
         ),
       };
       if (!writeMetadata(next, profileId)) throw new Error('Material location could not be saved.');
+      setMetadata(next);
+    },
+    [metadata, profileId],
+  );
+
+  const renameFile = useCallback(
+    (fileId: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) throw new Error('A file name is required.');
+      if (!metadata.files.some((file) => file.id === fileId))
+        throw new Error('Material no longer exists.');
+      const next = {
+        ...metadata,
+        files: metadata.files.map((file) =>
+          file.id === fileId
+            ? { ...file, name: trimmed, updatedAt: new Date().toISOString() }
+            : file,
+        ),
+      };
+      if (!writeMetadata(next, profileId)) throw new Error('Material could not be renamed.');
       setMetadata(next);
     },
     [metadata, profileId],
@@ -444,6 +523,7 @@ export function useMaterials() {
     renameSubject,
     renameFolder,
     moveFile,
+    renameFile,
     moveFolder,
     deleteFile,
     deleteFolder,

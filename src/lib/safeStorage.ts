@@ -22,7 +22,8 @@ export interface SafeStorage {
   readonly reason: string | null;
   getItem(key: string): string | null;
   setItem(key: string, value: string): boolean;
-  removeItem(key: string): void;
+  /** False when the key could not be removed from persistent storage. */
+  removeItem(key: string): boolean;
   key(index: number): string | null;
   readonly length: number;
   /** Total bytes stored across studydesk keys — used by the storage meter. */
@@ -85,8 +86,8 @@ class ProfileStorage implements SafeStorage {
     return this.backend.setItem(physicalKey(this.getProfileId(), key), value);
   }
 
-  removeItem(key: string): void {
-    this.backend.removeItem(physicalKey(this.getProfileId(), key));
+  removeItem(key: string): boolean {
+    return this.backend.removeItem(physicalKey(this.getProfileId(), key));
   }
 
   private visibleKeys(): Array<{ logical: string; physical: string }> {
@@ -147,8 +148,9 @@ class MemoryStorage implements SafeStorage {
     return true;
   }
 
-  removeItem(key: string): void {
+  removeItem(key: string): boolean {
     this.map.delete(key);
+    return true;
   }
 
   key(index: number): string | null {
@@ -229,14 +231,18 @@ class DomStorage implements SafeStorage {
     }
   }
 
-  removeItem(key: string): void {
+  removeItem(key: string): boolean {
     this.memory().removeItem(key);
+    // `this.store` probes with setItem; a quota/blocked probe means the real
+    // delete was skipped, so report it instead of claiming success.
     const s = this.store;
-    if (!s) return;
+    if (!s) return false;
     try {
       s.removeItem(key);
+      return true;
     } catch (err) {
       this.degraded = describe(err);
+      return false;
     }
   }
 
@@ -279,6 +285,21 @@ function describe(err: unknown): string {
     }
   }
   return 'Browser storage is unavailable.';
+}
+
+/**
+ * Converts a storage failure reason into an error whose `name` preserves the
+ * quota distinction. `safeStorage.setItem` reports failures by returning
+ * `false` instead of throwing, so consumers need a typed error to show the
+ * correct message.
+ */
+export function storageFailureError(reason: string | null): Error {
+  const message = reason ?? 'Browser storage is unavailable.';
+  const error = new Error(message);
+  error.name = message.startsWith('Browser storage is full.')
+    ? 'QuotaExceededError'
+    : 'StorageWriteError';
+  return error;
 }
 
 /** Probe once, then reuse — probing on every call is wasteful. */

@@ -14,6 +14,7 @@ import {
   getActiveStorageProfile,
   getProfileStorageKey,
   storageForProfile,
+  storageFailureError,
 } from '../lib/safeStorage';
 import {
   announceLocalStorageChange,
@@ -48,8 +49,16 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 const isEnvelope = (v: unknown): v is Envelope<unknown> =>
   isRecord(v) && typeof v.v === 'number' && 'data' in v;
 
+export class UnsupportedEnvelopeVersionError extends Error {
+  constructor(readonly version: number) {
+    super(`Unsupported StudyDesk storage version: ${version}.`);
+    this.name = 'UnsupportedEnvelopeVersionError';
+  }
+}
+
 function migrate(raw: unknown, migrations: Migration[]): unknown {
   if (!isEnvelope(raw)) return migrations.reduce((acc, m) => m(acc), raw);
+  if (raw.v > SCHEMA_VERSION) throw new UnsupportedEnvelopeVersionError(raw.v);
   let v = raw.v;
   let data: unknown = raw.data;
   while (v < SCHEMA_VERSION) {
@@ -59,6 +68,52 @@ function migrate(raw: unknown, migrations: Migration[]): unknown {
     v += 1;
   }
   return data;
+}
+
+/**
+ * Shared migration entry point for stores and backup import. Running the same
+ * chain in both places keeps import validation aligned with what boot repairs.
+ */
+export function migrateStoredValue(raw: unknown, migrations: Migration[] = []): unknown {
+  return migrate(raw, migrations);
+}
+
+/**
+ * Keys whose persisted envelope belongs to a newer application version.
+ * They must never be interpreted or rewritten as v2; a reload with a newer
+ * build is the only supported way to read them.
+ */
+const unsupportedKeys = new Set<string>();
+
+function blockUnsupportedKey(key: string): void {
+  unsupportedKeys.add(key);
+}
+
+export function isUnsupportedStorageKey(key: string): boolean {
+  return unsupportedKeys.has(key);
+}
+
+interface Hydrated<T> {
+  value: T;
+  dropped: number;
+}
+
+/** Validates an incoming parsed value using the same rules as initial read. */
+function hydrate<T>(
+  parsed: unknown,
+  fallback: T,
+  validateItem: ((value: unknown) => boolean) | undefined,
+): Hydrated<T> {
+  if (Array.isArray(fallback)) {
+    if (!Array.isArray(parsed)) return { value: fallback, dropped: -1 };
+    if (!validateItem) return { value: parsed as T, dropped: 0 };
+    const clean = parsed.filter(validateItem);
+    return { value: clean as T, dropped: parsed.length - clean.length };
+  }
+  if (isRecord(parsed) && isRecord(fallback)) {
+    return { value: { ...fallback, ...parsed } as T, dropped: 0 };
+  }
+  return { value: parsed as T, dropped: 0 };
 }
 
 /** Read + validate once. Returns the fallback, and reports what it discarded. */
@@ -74,25 +129,17 @@ export function readStorage<T>(
     if (raw == null) return { value: fallback, dropped: 0 };
 
     const parsed: unknown = migrate(JSON.parse(raw), migrations);
-
-    if (Array.isArray(fallback)) {
-      if (!Array.isArray(parsed)) {
-        // Wrong top-level type — the exact case that crashed the shipped build.
-        console.warn(`[studydesk] "${key}" was not an array; reset to empty`);
-        return { value: fallback, dropped: -1 };
-      }
-      if (!validateItem) return { value: parsed as T, dropped: 0 };
-      const clean = parsed.filter(validateItem);
-      return { value: clean as T, dropped: parsed.length - clean.length };
-    }
-
-    if (isRecord(parsed) && isRecord(fallback)) {
-      // Merge over defaults so a newly added field is present, not undefined.
-      return { value: { ...fallback, ...parsed } as T, dropped: 0 };
-    }
-    return { value: parsed as T, dropped: 0 };
+    const result = hydrate(parsed, fallback, validateItem);
+    if (result.dropped < 0 && Array.isArray(fallback))
+      console.warn(`[studydesk] "${key}" was not an array; reset to empty`);
+    return result;
   } catch (err) {
-    console.error(`[studydesk] could not read "${key}"; using defaults`, err);
+    if (err instanceof UnsupportedEnvelopeVersionError) {
+      blockUnsupportedKey(getProfileStorageKey(key));
+      console.warn(`[studydesk] "${key}" uses a newer format; leaving it untouched`);
+    } else {
+      console.error(`[studydesk] could not read "${key}"; using defaults`, err);
+    }
     return { value: fallback, dropped: -1 };
   }
 }
@@ -114,6 +161,12 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
 
   const pendingRef = useRef(false);
   const registryOwner = useRef(Symbol());
+  /**
+   * Value received from another hook/tab. The write effect skips echoing it
+   * back, so a hydrated consumer cannot overwrite a newer local edit while the
+   * other consumer's debounced write is still in flight.
+   */
+  const skipWriteValueRef = useRef<string | null>(null);
   const onErrorRef = useRef(opts.onError);
   onErrorRef.current = opts.onError;
   const migrationsRef = useRef(migrations);
@@ -160,20 +213,33 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   // Debounced write; surfaces quota failures instead of swallowing them.
   useEffect(() => {
     const id = window.setTimeout(() => {
+      if (isUnsupportedStorageKey(profileStorageKey)) {
+        onErrorRef.current?.(
+          new Error('This record uses a newer StudyDesk format; reload with an updated app.'),
+        );
+        return;
+      }
       const envelope: Envelope<T> = { v: SCHEMA_VERSION, data: state };
       const value = JSON.stringify(envelope);
+      if (skipWriteValueRef.current === value) {
+        skipWriteValueRef.current = null;
+        return;
+      }
+      skipWriteValueRef.current = null;
       // `storage.setItem` never throws; it reports failure so a quota or blocked
       // context surfaces to the user instead of silently losing the write.
+      // A failed write must NOT be announced: other consumers would hydrate to
+      // data that was never persisted.
       if (!profileStorage.setItem(key, value)) {
-        onErrorRef.current?.(new Error(profileStorage.reason ?? 'storage unavailable'));
-      } else {
-        pendingRef.current = false;
-        inMemoryPersistentValues.set(profileStorageKey, {
-          value,
-          pending: false,
-          owner: registryOwner.current,
-        });
+        onErrorRef.current?.(storageFailureError(profileStorage.reason));
+        return;
       }
+      pendingRef.current = false;
+      inMemoryPersistentValues.set(profileStorageKey, {
+        value,
+        pending: false,
+        owner: registryOwner.current,
+      });
       announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     }, debounceMs);
     return () => window.clearTimeout(id);
@@ -188,16 +254,25 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
         const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
         if (current !== empty) {
           stateRef.current = fallbackRef.current;
+          skipWriteValueRef.current = empty;
           setStateInternal(fallbackRef.current);
         }
         return;
       }
       if (e.newValue === current) return;
       try {
-        const next = migrate(JSON.parse(e.newValue), migrationsRef.current) as T;
-        stateRef.current = next;
-        setStateInternal(next);
-      } catch {
+        const parsed = migrate(JSON.parse(e.newValue), migrationsRef.current);
+        const incoming = hydrate(parsed, fallbackRef.current, validateRef.current);
+        if (incoming.dropped > 0)
+          console.warn(`[studydesk] dropped ${incoming.dropped} invalid record(s) from "${key}"`);
+        stateRef.current = incoming.value;
+        skipWriteValueRef.current = JSON.stringify({ v: SCHEMA_VERSION, data: incoming.value });
+        setStateInternal(incoming.value);
+      } catch (err) {
+        if (err instanceof UnsupportedEnvelopeVersionError) {
+          blockUnsupportedKey(profileStorageKey);
+          console.warn(`[studydesk] "${key}" uses a newer format; leaving it untouched`);
+        }
         /* ignore a malformed write from another tab */
       }
     };
@@ -219,21 +294,30 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
         const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
         if (current !== empty) {
           stateRef.current = fallbackRef.current;
+          skipWriteValueRef.current = empty;
           setStateInternal(fallbackRef.current);
         }
         return;
       }
       try {
-        const next = migrate(JSON.parse(detail.value), migrationsRef.current) as T;
-        stateRef.current = next;
-        setStateInternal(next);
-      } catch {
+        const parsed = migrate(JSON.parse(detail.value), migrationsRef.current);
+        const incoming = hydrate(parsed, fallbackRef.current, validateRef.current);
+        if (incoming.dropped > 0)
+          console.warn(`[studydesk] dropped ${incoming.dropped} invalid record(s) from "${key}"`);
+        stateRef.current = incoming.value;
+        skipWriteValueRef.current = JSON.stringify({ v: SCHEMA_VERSION, data: incoming.value });
+        setStateInternal(incoming.value);
+      } catch (err) {
+        if (err instanceof UnsupportedEnvelopeVersionError) {
+          blockUnsupportedKey(profileStorageKey);
+          console.warn(`[studydesk] "${key}" uses a newer format; leaving it untouched`);
+        }
         /* Ignore malformed local writes just as we do cross-tab writes. */
       }
     };
     window.addEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
     return () => window.removeEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
-  }, [key, profileId]);
+  }, [key, profileId, profileStorageKey]);
 
   useEffect(
     () => () => {

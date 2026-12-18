@@ -4,7 +4,7 @@
 
 # StudyDesk
 
-**A StudyDesk account is required to access the workspace. Local-first describes data handling, not anonymous access: planner records are stored in the browser, supported records and Study Materials metadata can optionally sync to Supabase, and attachment bytes remain local. Sign in with Google OAuth or a passwordless email link.**
+**A StudyDesk account is required to access the workspace. Local-first describes data handling, not anonymous access: planner records are stored in the browser, supported records and Study Materials metadata can optionally sync to Supabase, and attachment bytes remain local. Sign in or create an account with email and password through Supabase.**
 
 [![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/StudyDesk/)
 [Privacy Policy](https://arun-v-p.github.io/StudyDesk/privacy) · [Terms of Service](https://arun-v-p.github.io/StudyDesk/terms)
@@ -20,9 +20,10 @@
 ## Why StudyDesk
 
 StudyDesk requires an authenticated account to open the workspace. “Local-first” describes where
-planner records and settings are stored, not anonymous access. Sign in with Google OAuth or a
-passwordless email link; cloud sync is optional. The app shell remains available offline after it
-has been cached, while access to the workspace still requires an active Supabase session. Study
+planner records and settings are stored, not anonymous access. Sign in with email and password
+through Supabase, or create an account on the same screen; cloud sync is optional. The app shell
+remains available offline after it has been cached, while access to the workspace still requires an
+active Supabase session. Study
 Materials attachment bytes remain local. The account menu shows the signed-in profile and offers
 local logout. Local data stays isolated by profile on shared browsers.
 

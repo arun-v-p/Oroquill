@@ -108,19 +108,19 @@ export function PrivacyPolicyPage() {
 
       <PolicySection title="Authentication and information sent to Supabase">
         <p>
-          StudyDesk offers passwordless email sign-in links and Google OAuth through Supabase. Email
-          sign-in sends your email address to Supabase Authentication, which may send an email
-          according to the project&apos;s dashboard configuration. Google sign-in redirects you to
-          Google for authentication and returns through Supabase.
+          StudyDesk offers email-and-password sign-in and account creation through Supabase.
+          Creating an account sends your email address to Supabase Authentication, which may send a
+          confirmation email according to the project&apos;s dashboard configuration. Signing in
+          sends your email address and password directly to Supabase Authentication; StudyDesk does
+          not store your password.
         </p>
         <p>
           The client is configured to persist and refresh the Supabase session and to detect an
-          authentication callback in the URL. The application uses the email-link flow for sign-in
-          and new-account access; it does not provide a separate registration form and does not
-          implement email/password sign-in or a password-reset flow. Whether new accounts are
-          allowed, email confirmation requirements, email content and delivery, OAuth credentials,
-          and allowed redirect URLs depend on provider and Supabase project settings that are not
-          verifiable from this repository.
+          authentication callback in the URL. The application uses Supabase&apos;s email/password
+          flow for sign-in and new-account access; it does not provide Google OAuth, passwordless
+          email links, or a password-reset flow. Whether new accounts are allowed, email
+          confirmation requirements, password policy, email content and delivery, and allowed
+          redirect URLs depend on project settings that are not verifiable from this repository.
         </p>
       </PolicySection>
 
@@ -266,12 +266,12 @@ export function TermsOfServicePage() {
       <PolicySection title="Accounts and authentication">
         <p>
           A StudyDesk account and authenticated session are required to access the workspace.
-          StudyDesk offers passwordless email sign-in links and Google OAuth through Supabase. The
-          application uses the email-link flow for sign-in and new-account access; it does not
-          provide a separate registration form, email/password sign-in, or password reset. Whether
-          new accounts are allowed and whether email confirmation is required depend on Supabase
-          project settings that cannot be verified from this repository. Use only an account you are
-          authorized to access, and protect access to its email or Google account.
+          StudyDesk offers email-and-password sign-in and account creation through Supabase. The
+          application does not provide Google OAuth, passwordless email links, or a password-reset
+          flow. Whether new accounts are allowed and whether email confirmation is required depend
+          on Supabase project settings that cannot be verified from this repository. Use only an
+          account you are authorized to access, and protect access to your email account and
+          password.
         </p>
         <p>
           Sign-out switches away from the authenticated local profile but does not delete local
