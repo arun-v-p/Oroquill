@@ -6,6 +6,7 @@ import { SettingsPage } from '../src/pages/SettingsPage';
 import { AccountProfileProvider } from '../src/features/sync/AccountProfile';
 import { AppStoreProvider, KEYS } from '../src/store/AppStore';
 import { importBackup, type Backup } from '../src/store/backup';
+import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 import { createArchive, type BlobEntry } from '../src/store/archive';
 import { MATERIALS_KEY, materialBlobs } from '../src/store/materials';
 import { setActiveStorageProfile, storageForProfile } from '../src/lib/safeStorage';
@@ -93,6 +94,43 @@ function readRecords(key: string, profile: string | null = null): Array<Record<s
   return raw ? (JSON.parse(raw).data as Array<Record<string, unknown>>) : [];
 }
 
+const validNote = (id: string, title: string) => ({
+  id,
+  title,
+  content: '',
+  tags: [],
+  pinned: false,
+  createdAt: 'now',
+  updatedAt: 'now',
+});
+const validTask = (id: string, title: string) => ({
+  id,
+  title,
+  completed: false,
+  estimatedMinutes: 0,
+  subtasks: [],
+  createdAt: 'now',
+});
+const validSubject = (id: string, name: string) => ({
+  id,
+  name,
+  createdAt: 'now',
+  updatedAt: 'now',
+});
+const validFile = (id: string, blobId: string, name: string) => ({
+  id,
+  subjectId: 's1',
+  folderId: null,
+  blobId,
+  name,
+  kind: 'txt',
+  mimeType: 'text/plain',
+  sizeBytes: 10,
+  lastModified: 0,
+  createdAt: 'now',
+  updatedAt: 'now',
+});
+
 function stubFilePickerAndReload(): () => HTMLInputElement | undefined {
   let fileInput: HTMLInputElement | undefined;
   vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {
@@ -142,19 +180,13 @@ describe('backup import modes', () => {
   it('merge keeps existing tasks and adds new tasks', async () => {
     setActiveStorageProfile('merge-tasks');
     const storage = storageForProfile('merge-tasks');
-    storage.setItem(
-      KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ id: 't1', title: 'Local task' }] }),
-    );
+    storage.setItem(KEYS.tasks, JSON.stringify({ v: 2, data: [validTask('t1', 'Local task')] }));
 
     const result = await importBackup(
       jsonBackup({
         [KEYS.tasks]: {
           v: 2,
-          data: [
-            { id: 't1', title: 'Overwrite attempt' },
-            { id: 't2', title: 'Imported task' },
-          ],
+          data: [validTask('t1', 'Overwrite attempt'), validTask('t2', 'Imported task')],
         },
       }),
       undefined,
@@ -163,8 +195,8 @@ describe('backup import modes', () => {
 
     expect(result.ok).toBe(true);
     expect(readRecords(KEYS.tasks, 'merge-tasks')).toEqual([
-      { id: 't1', title: 'Local task' },
-      { id: 't2', title: 'Imported task' },
+      validTask('t1', 'Local task'),
+      validTask('t2', 'Imported task'),
     ]);
   });
 
@@ -194,17 +226,17 @@ describe('backup import modes', () => {
       data: {
         subjects: [],
         folders: [],
-        files: [{ id: 'local-file', blobId: 'shared-blob', name: 'local.txt' }],
+        files: [validFile('local-file', 'shared-blob', 'local.txt')],
       },
     };
     const archiveMaterials = {
       v: 1,
       data: {
-        subjects: [{ id: 's1', name: 'Imported subject' }],
+        subjects: [validSubject('s1', 'Imported subject')],
         folders: [],
         files: [
-          { id: 'local-file', blobId: 'shared-blob', name: 'must-not-win.txt' },
-          { id: 'incoming-file', blobId: 'incoming-blob', name: 'incoming.txt' },
+          validFile('local-file', 'shared-blob', 'must-not-win.txt'),
+          validFile('incoming-file', 'incoming-blob', 'incoming.txt'),
         ],
       },
     };
@@ -244,11 +276,14 @@ describe('backup import modes', () => {
     setActiveStorageProfile('replace-a');
     const active = storageForProfile('replace-a');
     const other = storageForProfile('replace-b');
-    active.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [{ id: 'old' }] }));
-    other.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [{ id: 'other-profile' }] }));
+    active.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [validNote('old', 'Old note')] }));
+    other.setItem(
+      KEYS.notes,
+      JSON.stringify({ v: 2, data: [validNote('other-profile', 'Other note')] }),
+    );
 
     const result = await importBackup(
-      jsonBackup({ [KEYS.notes]: { v: 2, data: [{ id: 'archive-note' }] } }),
+      jsonBackup({ [KEYS.notes]: { v: 2, data: [validNote('archive-note', 'Archive note')] } }),
       undefined,
       'replace',
     );
@@ -256,17 +291,23 @@ describe('backup import modes', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.mode).toBe('replace');
-    expect(readRecords(KEYS.notes, 'replace-a')).toEqual([{ id: 'archive-note' }]);
-    expect(readRecords(KEYS.notes, 'replace-b')).toEqual([{ id: 'other-profile' }]);
+    expect(readRecords(KEYS.notes, 'replace-a')).toEqual([
+      validNote('archive-note', 'Archive note'),
+    ]);
+    expect(readRecords(KEYS.notes, 'replace-b')).toEqual([
+      validNote('other-profile', 'Other note'),
+    ]);
   });
 
   it('rejects a corrupted ZIP without modifying existing data', async () => {
     setActiveStorageProfile('corrupt');
     const storage = storageForProfile('corrupt');
-    const original = JSON.stringify({ v: 2, data: [{ id: 'safe' }] });
+    const original = JSON.stringify({ v: 2, data: [validNote('safe', 'Safe note')] });
     storage.setItem(KEYS.notes, original);
 
-    const valid = await zipBackup({ [KEYS.notes]: { v: 2, data: [{ id: 'evil' }] } });
+    const valid = await zipBackup({
+      [KEYS.notes]: { v: 2, data: [validNote('evil', 'Evil note')] },
+    });
     const bytes = new Uint8Array(await valid.arrayBuffer());
     const text = new TextDecoder().decode(bytes);
     const index = text.indexOf('evil');
@@ -285,8 +326,8 @@ describe('backup import modes', () => {
   it('rolls back a partially failed merge, keeping storage and attachment state', async () => {
     setActiveStorageProfile('rollback');
     const storage = storageForProfile('rollback');
-    const originalNotes = JSON.stringify({ v: 2, data: [{ id: 'local-note' }] });
-    const originalTasks = JSON.stringify({ v: 2, data: [{ id: 'local-task' }] });
+    const originalNotes = JSON.stringify({ v: 2, data: [validNote('local-note', 'Local note')] });
+    const originalTasks = JSON.stringify({ v: 2, data: [validTask('local-task', 'Local task')] });
     storage.setItem(KEYS.notes, originalNotes);
     storage.setItem(KEYS.tasks, originalTasks);
     const localBlob = new Blob(['keep me']);
@@ -305,8 +346,8 @@ describe('backup import modes', () => {
 
     const result = await importBackup(
       jsonBackup({
-        [KEYS.notes]: { v: 2, data: [{ id: 'new-note' }] },
-        [KEYS.tasks]: { v: 2, data: [{ id: 'new-task' }] },
+        [KEYS.notes]: { v: 2, data: [validNote('new-note', 'New note')] },
+        [KEYS.tasks]: { v: 2, data: [validTask('new-task', 'New task')] },
       }),
       undefined,
       'merge',
@@ -323,11 +364,11 @@ describe('backup import modes', () => {
   it('still supports legacy-format ZIP v1 archives with a subset of collections', async () => {
     setActiveStorageProfile('legacy-zip');
     const storage = storageForProfile('legacy-zip');
-    storage.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [{ id: 'mine' }] }));
+    storage.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [validNote('mine', 'Mine')] }));
     mockBlobsForEveryProfile(blobStore());
 
     const legacyData = {
-      [KEYS.tasks]: { v: 2, data: [{ id: 'legacy-task' }] },
+      [KEYS.tasks]: { v: 2, data: [validTask('legacy-task', 'Legacy task')] },
       [KEYS.settings]: { v: 2, data: { theme: 'light' } },
     };
     const result = await importBackup(await zipBackup(legacyData), undefined, 'merge');
@@ -335,9 +376,11 @@ describe('backup import modes', () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.legacy).toBe(false);
-    expect(readRecords(KEYS.tasks, 'legacy-zip')).toEqual([{ id: 'legacy-task' }]);
+    expect(readRecords(KEYS.tasks, 'legacy-zip')).toEqual([
+      validTask('legacy-task', 'Legacy task'),
+    ]);
     expect(JSON.parse(storage.getItem(KEYS.settings)!).data).toEqual({ theme: 'light' });
-    expect(readRecords(KEYS.notes, 'legacy-zip')).toEqual([{ id: 'mine' }]);
+    expect(readRecords(KEYS.notes, 'legacy-zip')).toEqual([validNote('mine', 'Mine')]);
   });
 
   it('passes the selected Merge mode from Settings into the real import', async () => {
@@ -387,7 +430,9 @@ describe('backup import modes', () => {
   it('passes the selected Replace mode from Settings into the real import', async () => {
     setActiveStorageProfile(null);
     const storage = storageForProfile(null);
-    storage.setItem(KEYS.notes, JSON.stringify({ v: 2, data: [{ id: 'local', title: 'Local' }] }));
+    // Seed a raw array: the store's mount write converts it to a versioned
+    // envelope, giving an observable signal that hydration is complete.
+    storage.setItem(KEYS.notes, JSON.stringify([{ id: 'local', title: 'Local' }]));
     mockBlobsForEveryProfile(blobStore());
     const getInput = stubFilePickerAndReload();
 
@@ -401,8 +446,12 @@ describe('backup import modes', () => {
         </AccountProfileProvider>
       </MemoryRouter>,
     );
-    // Let the store's 150 ms mount write settle before importing.
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await waitFor(() => {
+      expect(JSON.parse(storage.getItem(KEYS.notes)!)).toEqual({
+        v: SCHEMA_VERSION,
+        data: [{ id: 'local', title: 'Local' }],
+      });
+    });
     await user.click(await screen.findByRole('button', { name: 'Replace' }));
     await user.click(screen.getByRole('button', { name: /Import backup/i }));
     expect(screen.getByText('Replace all StudyDesk data?')).toBeTruthy();

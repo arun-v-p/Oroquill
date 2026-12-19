@@ -1,159 +1,354 @@
 import { useState, type CSSProperties } from 'react';
 import { useStore } from '../store/AppStore';
 import type { TimetableEntry } from '../types';
+import { dayKey } from '../lib/dates';
+import {
+  blockStyle,
+  layoutWeek,
+  nowLinePx,
+  subjectHue,
+  toMinutes,
+} from '../features/timetable/layout';
+import { SemesterTemplatesPanel } from '../features/semester/SemesterTemplatesPanel';
+import { Modal } from '../components/ui/Modal';
 import {
   Add,
-  Chip,
   Panel,
   Pill,
   PLAN_NAV,
-  Progress,
   SectionHead,
   SectionNav,
   Segmented,
 } from '../reference/Reference';
 
-function Cl({
-  subject,
-  room,
-  color,
-  today,
-  ariaLabel,
-}: {
-  subject: string;
-  room: string;
-  color: string;
-  today?: boolean;
-  ariaLabel?: string;
-}) {
-  return (
-    <div
-      className={`cl${today ? 'm' : ''}`}
-      style={{ '--c': color } as CSSProperties}
-      aria-label={ariaLabel}
-    >
-      <b>{subject}</b>
-      <small>{room}</small>
-    </div>
-  );
+const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+const WEEK_DAYS = [1, 2, 3, 4, 5] as const;
+const HOUR_HEIGHT = 60;
+const VIEW_BOUNDS: { minStart: number; maxEnd: number } = { minStart: 8, maxEnd: 17 };
+
+/** Translucent Dark Glass tint for a subject hue, tuned per theme for contrast. */
+function glassColors(hue: number, theme: 'dark' | 'light') {
+  return theme === 'dark'
+    ? {
+        bg: `linear-gradient(180deg, hsl(${hue} 72% 62% / 0.24), hsl(${hue} 72% 52% / 0.11))`,
+        border: `hsl(${hue} 72% 68% / 0.32)`,
+        rail: `hsl(${hue} 78% 68%)`,
+        fg: `hsl(${hue} 85% 93%)`,
+        muted: `hsl(${hue} 50% 85% / 0.82)`,
+      }
+    : {
+        bg: `linear-gradient(180deg, hsl(${hue} 70% 48% / 0.14), hsl(${hue} 70% 48% / 0.05))`,
+        border: `hsl(${hue} 55% 42% / 0.3)`,
+        rail: `hsl(${hue} 62% 42%)`,
+        fg: `hsl(${hue} 62% 18%)`,
+        muted: `hsl(${hue} 42% 30%)`,
+      };
 }
 
-/** Grid built from stored classes when the user has real timetable data. */
-function StoredTimetable({ entries }: { entries: TimetableEntry[] }) {
-  const hours = [9, 10, 11, 12, 13, 14, 15];
-  const todayIndex = new Date().getDay();
+function StoredTimetable({
+  entries,
+  todayIndex,
+  theme,
+  onSelectEntry,
+}: {
+  entries: TimetableEntry[];
+  todayIndex: number;
+  theme: 'dark' | 'light';
+  onSelectEntry: (entry: TimetableEntry) => void;
+}) {
+  const visibleEntries = entries.filter((entry) => entry.day >= 1 && entry.day <= 5);
+  const layout = layoutWeek(visibleEntries, 0, VIEW_BOUNDS);
+  const { invalid } = layoutWeek(entries, 0, VIEW_BOUNDS);
+  const hours = Array.from(
+    { length: layout.endHour - layout.startHour + 1 },
+    (_, index) => layout.startHour + index,
+  );
+  const height = (layout.endHour - layout.startHour) * HOUR_HEIGHT;
+  const nowLine = nowLinePx(layout.startHour, layout.endHour, HOUR_HEIGHT);
+  const subjects = Array.from(new Set(entries.map((entry) => entry.subject))).sort((a, b) =>
+    a.localeCompare(b),
+  );
+
   return (
-    <div className="tg" aria-label="Weekly class timetable">
-      <div className="h" />
-      {['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].map((day, index) => (
-        <div className={index + 1 === todayIndex ? 'h n' : 'h'} key={day}>
-          {index + 1 === todayIndex ? `${day} · today` : day}
-        </div>
-      ))}
-      <ul className="sr-only" aria-label="All stored classes">
-        {entries.map((entry) => (
-          <li
-            key={entry.id}
-            aria-label={`${entry.subject}${entry.room ? ` · ${entry.room}` : ''} · ${entry.startTime} to ${entry.endTime}`}
-          >
-            {entry.subject}
-          </li>
-        ))}
-      </ul>
-      {hours.map((hour, period) => (
-        <div key={hour} style={{ display: 'contents' }}>
-          <div className="pt">
-            P{period + 1}
-            <small>{String(hour).padStart(2, '0')}:00</small>
+    <div className="timetable">
+      {subjects.length > 0 && (
+        <ul className="timetable-legend" aria-label="Subject legend">
+          {subjects.map((subject) => (
+            <li className="timetable-legend__item" key={subject}>
+              <span
+                className="timetable-legend__dot"
+                style={{ background: glassColors(subjectHue(subject), theme).rail }}
+                aria-hidden="true"
+              />
+              {subject}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="timetable-scroll">
+        <div
+          className="timetable-grid"
+          aria-label="Weekly class timetable"
+          style={{ '--tt-hour': `${HOUR_HEIGHT}px` } as CSSProperties}
+        >
+          <ul className="sr-only" aria-label="All stored classes">
+            {entries.map((entry) => (
+              <li
+                key={entry.id}
+                aria-label={`${entry.subject}${entry.room ? ` · ${entry.room}` : ''} · ${entry.startTime} to ${entry.endTime}`}
+              >
+                {entry.subject}
+              </li>
+            ))}
+          </ul>
+          <div className="timetable-head timetable-gutter timetable-corner" aria-hidden="true" />
+          {WEEK_DAYS.map((dayIndex) => {
+            const isToday = dayIndex === todayIndex;
+            const name = DAY_NAMES[dayIndex];
+            return (
+              <div
+                className={isToday ? 'timetable-head timetable-head--today' : 'timetable-head'}
+                key={dayIndex}
+              >
+                {isToday ? `${name} · today` : name}
+              </div>
+            );
+          })}
+          <div className="timetable-gutter timetable-hours" style={{ height }} aria-hidden="true">
+            {hours.map((hour) => (
+              <span
+                className="timetable-hour-label"
+                key={hour}
+                style={{ top: (hour - layout.startHour) * HOUR_HEIGHT }}
+              >
+                {String(hour).padStart(2, '0')}:00
+              </span>
+            ))}
           </div>
-          {hour === 12 ? (
-            <div className="lunch">Lunch break</div>
-          ) : (
-            [1, 2, 3, 4, 5].map((day) => {
-              const entry = entries.find((item) => {
-                const [sh] = item.startTime.split(':').map(Number);
-                return item.day === day && sh === hour;
-              });
-              if (!entry) return <div className="e0" key={day} />;
-              return (
-                <Cl
-                  key={entry.id}
-                  subject={entry.subject}
-                  room={entry.room || entry.note}
-                  color={AMBER}
-                  today={day === todayIndex}
-                  ariaLabel={`${entry.subject}${entry.room ? ` · ${entry.room}` : ''} · ${entry.startTime} to ${entry.endTime}`}
-                />
-              );
-            })
+          {WEEK_DAYS.map((dayIndex) => {
+            const isToday = dayIndex === todayIndex;
+            return (
+              <div
+                className={
+                  isToday ? 'timetable-daycol timetable-daycol--today' : 'timetable-daycol'
+                }
+                key={dayIndex}
+                style={{ height }}
+              >
+                {nowLine != null && isToday && (
+                  <span
+                    aria-label="Current time"
+                    className="timetable-now"
+                    style={{ top: nowLine }}
+                  />
+                )}
+                {layout.entries
+                  .filter((entry) => entry.day === dayIndex)
+                  .map((entry) => {
+                    const colors = glassColors(entry.hue, theme);
+                    const label = `${entry.subject}${entry.room ? ` · ${entry.room}` : ''} · ${entry.startTime} to ${entry.endTime}`;
+                    const tooltip = `${entry.subject} · ${entry.startTime}–${entry.endTime}${entry.room ? ` · ${entry.room}` : ''}`;
+                    const style = {
+                      ...blockStyle(entry, HOUR_HEIGHT),
+                      '--tt-block-bg': colors.bg,
+                      '--tt-block-border': colors.border,
+                      '--tt-block-rail': colors.rail,
+                      '--tt-block-fg': colors.fg,
+                      '--tt-block-muted': colors.muted,
+                    } as CSSProperties;
+                    return (
+                      <button
+                        type="button"
+                        key={entry.id}
+                        className="timetable-block"
+                        aria-label={label}
+                        title={tooltip}
+                        style={style}
+                        onClick={() => onSelectEntry(entry)}
+                      >
+                        <span className="timetable-block__title">{entry.subject}</span>
+                        <span className="timetable-block__time">
+                          {entry.startTime}–{entry.endTime}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+            );
+          })}
+          {invalid.length > 0 && (
+            <p role="alert" className="timetable-invalid">
+              {invalid.length} class{invalid.length === 1 ? ' has' : 'es have'} invalid times and
+              cannot be shown.
+            </p>
           )}
         </div>
-      ))}
+      </div>
     </div>
   );
 }
 
-const AMBER = '#ffb02e';
-const BLUE = '#4f9dff';
-const GREEN = '#3fd68c';
-const PINK = '#e8588f';
-const PURPLE = '#b794ff';
-const GREY = '#6b6a70';
+function ClassList({
+  entries,
+  todayIndex,
+  theme,
+  onEdit,
+  onDelete,
+}: {
+  entries: TimetableEntry[];
+  todayIndex: number;
+  theme: 'dark' | 'light';
+  onEdit: (entry: TimetableEntry) => void;
+  onDelete: (entry: TimetableEntry) => void;
+}) {
+  const sorted = [...entries].sort((a, b) => {
+    const dayDiff = (a.day === 0 ? 7 : a.day) - (b.day === 0 ? 7 : b.day);
+    if (dayDiff !== 0) return dayDiff;
+    return (toMinutes(a.startTime) ?? 0) - (toMinutes(b.startTime) ?? 0);
+  });
+  const days = Array.from(new Set(sorted.map((entry) => entry.day)));
 
-const ATTENDANCE = [
-  {
-    subject: 'Data Structures',
-    detail: '38/42 · 90%',
-    percent: 90,
-    chip: 'Can miss 8',
-    tone: 'im' as const,
-  },
-  { subject: 'DBMS', detail: '33/38 · 87%', percent: 87, chip: 'Can miss 6', tone: 'im' as const },
-  {
-    subject: 'Compiler Design',
-    detail: '24/30 · 80%',
-    percent: 80,
-    chip: 'Can miss 2',
-    tone: 'am' as const,
-  },
-  {
-    subject: 'Operating Systems',
-    detail: '31/40 · 78%',
-    percent: 78,
-    chip: 'Can miss 1',
-    tone: 'am' as const,
-  },
-  {
-    subject: 'Networks',
-    detail: '26/36 · 72%',
-    percent: 72,
-    chip: 'Attend next 4',
-    tone: 'hp' as const,
-  },
-];
+  return (
+    <div className="timetable-list" aria-label="Classes by day">
+      {days.map((dayIndex) => {
+        const isToday = dayIndex === todayIndex;
+        const dayEntries = sorted.filter((entry) => entry.day === dayIndex);
+        return (
+          <section className="timetable-daygroup" key={dayIndex}>
+            <h3
+              className={
+                isToday
+                  ? 'timetable-daygroup__title timetable-daygroup__title--today'
+                  : 'timetable-daygroup__title'
+              }
+            >
+              {DAY_NAMES[dayIndex]}
+              {isToday ? ' · today' : ''}
+            </h3>
+            {dayEntries.map((entry) => (
+              <div className="rw c" key={entry.id}>
+                <span
+                  className="timetable-row-dot"
+                  style={{ background: glassColors(subjectHue(entry.subject), theme).rail }}
+                  aria-hidden="true"
+                />
+                <span className="g1">
+                  {entry.subject}
+                  <small>
+                    {entry.startTime}–{entry.endTime}
+                    {entry.room ? ` · ${entry.room}` : ''}
+                  </small>
+                </span>
+                <Pill dark small onClick={() => onEdit(entry)}>
+                  Edit
+                </Pill>
+                <button
+                  type="button"
+                  className="ib"
+                  aria-label={`Delete ${entry.subject}`}
+                  onClick={() => onDelete(entry)}
+                >
+                  <span aria-hidden="true">×</span>
+                </button>
+              </div>
+            ))}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
 
-export function TimetablePage({ theme: _theme }: { theme: 'dark' | 'light' }) {
+function endOf(startTime: string): string {
+  const [hours, minutes] = startTime.split(':').map(Number);
+  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '10:00';
+  const total = hours! * 60 + minutes! + 60;
+  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
   const { newTimetableEntry, timetable, toast } = useStore();
+  const today = new Date();
+  const todayIndex = today.getDay();
+  const todayKey = dayKey(today);
   const [view, setView] = useState<'Grid' | 'Timeline'>('Grid');
   const [subject, setSubject] = useState('');
+  const [day, setDay] = useState<number>(todayIndex);
+  const [startTime, setStartTime] = useState('09:00');
   const [adding, setAdding] = useState(false);
+  const [endTime, setEndTime] = useState('10:00');
+  const [editing, setEditing] = useState<TimetableEntry | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
+
+  const openEdit = (entry: TimetableEntry) => {
+    setEditError(null);
+    setEditing({
+      id: entry.id,
+      day: entry.day,
+      startTime: entry.startTime,
+      endTime: entry.endTime,
+      subject: entry.subject,
+      room: entry.room,
+      note: entry.note,
+    });
+  };
 
   const addClass = () => {
     const title = subject.trim();
     if (!title) return;
     timetable.add(
       newTimetableEntry({
-        day: 1,
-        startTime: '09:00',
-        endTime: '10:00',
+        day,
+        startTime,
+        endTime,
         subject: title,
         room: '',
         note: '',
       }),
     );
     setSubject('');
+    setEndTime(endOf(startTime));
     setAdding(false);
-    toast({ message: 'Class added to Monday, 09:00', tone: 'success' });
+    toast({ message: `Class added to ${DAY_NAMES[day]}, ${startTime}`, tone: 'success' });
+  };
+
+  const removeEntry = (entry: TimetableEntry) => {
+    const removed = timetable.remove(entry.id);
+    if (!removed) return;
+    setEditing((current) => (current?.id === entry.id ? null : current));
+    setEditError(null);
+    toast({
+      message: `Deleted “${removed.item.subject}”`,
+      tone: 'danger',
+      undoLabel: 'Undo',
+      onUndo: () => timetable.restore(removed.item, removed.index),
+    });
+  };
+
+  const saveEdit = () => {
+    if (!editing) return;
+    const title = editing.subject.trim();
+    if (!title) {
+      setEditError('Subject is required.');
+      return;
+    }
+    if (editing.endTime <= editing.startTime) {
+      setEditError('End time must be after start time.');
+      return;
+    }
+    timetable.update(editing.id, {
+      subject: title,
+      room: editing.room.trim(),
+      startTime: editing.startTime,
+      endTime: editing.endTime,
+    });
+    setEditing(null);
+    setEditError(null);
+  };
+
+  const closeEdit = () => {
+    setEditing(null);
+    setEditError(null);
   };
 
   return (
@@ -161,7 +356,7 @@ export function TimetablePage({ theme: _theme }: { theme: 'dark' | 'light' }) {
       <SectionNav items={PLAN_NAV} active="/timetable" />
       <div className="wh">
         <div>
-          <div className="eb">Semester 5 · 7 – 11 December</div>
+          <div className="eb">{todayKey}</div>
           <h2 className="t">Timetable</h2>
         </div>
         <span className="sp" />
@@ -172,7 +367,6 @@ export function TimetablePage({ theme: _theme }: { theme: 'dark' | 'light' }) {
           label="Timetable view"
         />
         <Add label="Class" onClick={() => setAdding((open) => !open)} />
-        <Pill dark>Edit</Pill>
       </div>
 
       {adding && (
@@ -187,117 +381,156 @@ export function TimetablePage({ theme: _theme }: { theme: 'dark' | 'light' }) {
               style={{ margin: 0, borderRadius: 999 }}
             />
           </div>
+          <label className="f" style={{ margin: 0 }}>
+            Day
+            <select
+              aria-label="Class day"
+              value={day}
+              onChange={(event) => setDay(Number(event.target.value))}
+              style={{ margin: 0 }}
+            >
+              {DAY_NAMES.map((name, index) => (
+                <option value={index} key={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="f" style={{ margin: 0 }}>
+            Start
+            <input
+              type="time"
+              aria-label="Class start time"
+              value={startTime}
+              onChange={(event) => {
+                setStartTime(event.target.value);
+                setEndTime(endOf(event.target.value));
+              }}
+              style={{ margin: 0 }}
+            />
+          </label>
+          <label className="f" style={{ margin: 0 }}>
+            End
+            <input
+              type="time"
+              aria-label="Class end time"
+              value={endTime}
+              onChange={(event) => setEndTime(event.target.value)}
+              style={{ margin: 0 }}
+            />
+          </label>
           <Pill onClick={addClass}>Add class</Pill>
         </div>
       )}
 
-      <div className="cols a21" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0 }}>
-          {timetable.items.length > 0 ? (
-            <StoredTimetable entries={timetable.items} />
-          ) : (
-            <div className="tg">
-              <div className="h" />
-              <div className="h n">Mon · today</div>
-              <div className="h">Tue</div>
-              <div className="h">Wed</div>
-              <div className="h">Thu</div>
-              <div className="h">Fri</div>
-
-              <div className="pt">
-                P1<small>09:00</small>
-              </div>
-              <Cl subject="Data Structures" room="Rm B204" color={AMBER} today />
-              <Cl subject="Operating Systems" room="Rm B101" color={BLUE} />
-              <Cl subject="Networks" room="Rm B110" color={GREEN} />
-              <Cl subject="DBMS" room="Rm B207" color={PINK} />
-              <Cl subject="Operating Systems" room="Rm B101" color={BLUE} />
-
-              <div className="pt">
-                P2<small>10:00</small>
-              </div>
-              <Cl subject="Data Structures" room="Rm B204" color={AMBER} today />
-              <Cl subject="Compiler Design" room="Rm B105" color={PURPLE} />
-              <Cl subject="Networks" room="Rm B110" color={GREEN} />
-              <Cl subject="Operating Systems" room="Rm B101" color={BLUE} />
-              <Cl subject="Data Structures" room="Rm B204" color={AMBER} />
-
-              <div className="pt">
-                P3<small>11:00</small>
-              </div>
-              <Cl subject="Networks" room="Rm B110" color={GREEN} today />
-              <Cl subject="Compiler Design" room="Rm B105" color={PURPLE} />
-              <Cl subject="Data Structures" room="Rm B204" color={AMBER} />
-              <Cl subject="Compiler Design" room="Rm B105" color={PURPLE} />
-              <Cl subject="DBMS" room="Rm B207" color={PINK} />
-
-              <div className="pt">
-                P4<small>12:00</small>
-              </div>
-              <div className="lunch">Lunch break</div>
-
-              <div className="pt">
-                P5<small>13:00</small>
-              </div>
-              <Cl subject="DBMS Lab" room="Lab 3 · Batch B1" color={PINK} today />
-              <Cl subject="DBMS Lab" room="Lab 3 · Batch B1" color={PINK} />
-              <Cl subject="Networks Lab" room="Lab 2 · Batch B2" color={GREEN} />
-              <Cl subject="Networks Lab" room="Lab 2 · Batch B2" color={GREEN} />
-              <Cl subject="Library" room="Self study" color={GREY} />
-
-              <div className="pt">
-                P6<small>14:00</small>
-              </div>
-              <Cl subject="DBMS Lab" room="Lab 3 · Batch B1" color={PINK} today />
-              <Cl subject="DBMS Lab" room="Lab 3 · Batch B1" color={PINK} />
-              <Cl subject="Networks Lab" room="Lab 2 · Batch B2" color={GREEN} />
-              <Cl subject="Networks Lab" room="Lab 2 · Batch B2" color={GREEN} />
-              <Cl subject="Library" room="Self study" color={GREY} />
-
-              <div className="pt">
-                P7<small>15:00</small>
-              </div>
-              <div className="e0" />
-              <Cl subject="Tutorial" room="Rm B101" color={GREY} />
-              <div className="e0" />
-              <Cl subject="Seminar" room="Hall 1" color={GREY} />
-              <div className="e0" />
-            </div>
-          )}
-        </Panel>
-
-        <Panel style={{ margin: 0 }}>
-          <SectionHead title="Attendance" meta="| minimum 75%" />
-          {ATTENDANCE.map((row) => (
-            <div className="rw c" key={row.subject}>
-              <span className="g1">
-                {row.subject}
-                <small>{row.detail}</small>
-                <Progress percent={row.percent} />
-              </span>
-              <Chip tone={row.tone}>{row.chip}</Chip>
-            </div>
-          ))}
-          <p className="eb" style={{ marginTop: 16 }}>
-            Mark today’s classes:
+      {timetable.items.length === 0 ? (
+        <Panel>
+          <p className="eb">
+            {DAY_NAMES[todayIndex]} · today ({todayKey})
           </p>
-          <p>
-            <Pill
-              small
-              onClick={() => toast({ message: 'Attendance is not stored yet.', tone: 'info' })}
-            >
-              Present
-            </Pill>{' '}
-            <Pill
-              dark
-              small
-              onClick={() => toast({ message: 'Attendance is not stored yet.', tone: 'info' })}
-            >
-              Absent
-            </Pill>
-          </p>
+          <p className="text-subtle py-1 text-sm">No classes scheduled yet.</p>
         </Panel>
+      ) : view === 'Grid' ? (
+        <Panel>
+          <StoredTimetable
+            entries={timetable.items}
+            todayIndex={todayIndex}
+            theme={theme}
+            onSelectEntry={openEdit}
+          />
+        </Panel>
+      ) : (
+        <Panel>
+          <SectionHead title="All classes" meta={`${timetable.items.length} scheduled`} />
+          <ClassList
+            entries={timetable.items}
+            todayIndex={todayIndex}
+            theme={theme}
+            onEdit={openEdit}
+            onDelete={removeEntry}
+          />
+        </Panel>
+      )}
+
+      <div style={{ marginTop: 16 }}>
+        <SemesterTemplatesPanel />
       </div>
+
+      <Modal
+        open={editing !== null}
+        onClose={closeEdit}
+        title="Edit class"
+        width="max-w-lg"
+        footer={
+          editing ? (
+            <>
+              <button
+                type="button"
+                className="btn btn--danger"
+                onClick={() => removeEntry(editing)}
+              >
+                Delete class
+              </button>
+              <span style={{ flex: 1 }} />
+              <button type="button" className="btn btn--ghost" onClick={closeEdit}>
+                Cancel
+              </button>
+              <button type="button" className="btn btn--primary" onClick={saveEdit}>
+                Save changes
+              </button>
+            </>
+          ) : undefined
+        }
+      >
+        {editing && (
+          <>
+            <div className="cols a11" style={{ marginTop: 0 }}>
+              <label className="f" style={{ marginTop: 0 }}>
+                Subject
+                <input
+                  aria-label="Edit class subject"
+                  value={editing.subject}
+                  onChange={(event) => setEditing({ ...editing, subject: event.target.value })}
+                />
+              </label>
+              <label className="f" style={{ marginTop: 0 }}>
+                Room
+                <input
+                  aria-label="Edit class room"
+                  value={editing.room}
+                  placeholder="Optional"
+                  onChange={(event) => setEditing({ ...editing, room: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="cols a11" style={{ marginTop: 12 }}>
+              <label className="f" style={{ marginTop: 0 }}>
+                Start
+                <input
+                  type="time"
+                  aria-label="Edit class start"
+                  value={editing.startTime}
+                  onChange={(event) => setEditing({ ...editing, startTime: event.target.value })}
+                />
+              </label>
+              <label className="f" style={{ marginTop: 0 }}>
+                End
+                <input
+                  type="time"
+                  aria-label="Edit class end"
+                  value={editing.endTime}
+                  onChange={(event) => setEditing({ ...editing, endTime: event.target.value })}
+                />
+              </label>
+            </div>
+            {editError && (
+              <p role="alert" className="timetable-edit-error">
+                {editError}
+              </p>
+            )}
+          </>
+        )}
+      </Modal>
     </>
   );
 }

@@ -1,10 +1,11 @@
-import { useMemo, useState } from 'react';
-import { Copy, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Copy, FileUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
-import { TextField } from '../../components/ui/Field';
+import { Select, TextArea, TextField } from '../../components/ui/Field';
 import { createId } from '../../lib/id';
 import { useStore } from '../../store/AppStore';
+import { useExamTimetable } from '../../store/examTimetable';
 import {
   applySemesterTemplate,
   createSemesterTemplate,
@@ -12,10 +13,538 @@ import {
   renameSemesterTemplate,
   validateTemplateName,
 } from './semesterTemplates';
-import type { SemesterTemplate } from '../../types';
+import {
+  AI_TEMPLATE_PROMPT,
+  MAX_TEMPLATE_TEXT_LENGTH,
+  existingTemplateDuplicateKeys,
+  parseTemplateText,
+  templateItemDuplicateKey,
+  type ParsedScheduleItem,
+  type TemplateKind,
+  type UniversalTemplate,
+} from '../templates/universalTemplate';
+import type { SemesterTemplate, TimetableEntry } from '../../types';
 
 type NameMode = 'create' | 'rename' | null;
 type ApplyMode = 'append' | 'replace';
+type CsvKindChoice = 'auto' | TemplateKind;
+
+interface ImportPreviewRow {
+  id: string;
+  itemIndex: number;
+  option: string | null;
+  title: string;
+  item: ParsedScheduleItem;
+  duplicate: boolean;
+}
+
+const WEEKDAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
+
+const KIND_LABEL: Record<TemplateKind, string> = {
+  academic_weekly: 'Weekly classes',
+  exam: 'Exam timetable',
+  event: 'Dated events',
+};
+
+function uniqueTemplateName(base: string, existing: SemesterTemplate[]): string {
+  const trimmed = base.trim() || 'Imported template';
+  const taken = (value: string) =>
+    existing.some(
+      (template) => template.name.trim().toLocaleLowerCase() === value.toLocaleLowerCase(),
+    );
+  if (!taken(trimmed)) return trimmed;
+  let suffix = 2;
+  while (taken(`${trimmed} (${suffix})`)) suffix += 1;
+  return `${trimmed} (${suffix})`;
+}
+
+function scheduleLabel(template: UniversalTemplate, item: ParsedScheduleItem): string {
+  const room = item.room ?? template.defaultRoom;
+  const when =
+    template.kind === 'academic_weekly'
+      ? `${WEEKDAY_SHORT[item.dayOfWeek ?? 0]}`
+      : (item.date ?? '');
+  return `${when} · ${item.startTime}–${item.endTime}${room ? ` · ${room}` : ''}`;
+}
+
+export interface TemplateImportPreset {
+  label: string;
+  template: UniversalTemplate;
+}
+
+export function TemplateImportModal({
+  open,
+  onClose,
+  defaultKind,
+  presets,
+}: {
+  open: boolean;
+  onClose: () => void;
+  defaultKind?: TemplateKind;
+  presets?: readonly TemplateImportPreset[];
+}) {
+  const { timetable, semesterTemplates, calendarEvents, newTimetableEntry, toast } = useStore();
+  const exams = useExamTimetable();
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [importText, setImportText] = useState('');
+  const [importKindChoice, setImportKindChoice] = useState<CsvKindChoice>(defaultKind ?? 'auto');
+  const [importError, setImportError] = useState<string | null>(null);
+  const [parsedTemplate, setParsedTemplate] = useState<UniversalTemplate | null>(null);
+  const [importRows, setImportRows] = useState<ImportPreviewRow[]>([]);
+  const [selectedRows, setSelectedRows] = useState<Record<string, boolean>>({});
+  const [duplicateOptIn, setDuplicateOptIn] = useState(false);
+  const [saveImportedTemplate, setSaveImportedTemplate] = useState(true);
+
+  const resetImporter = () => {
+    setImportText('');
+    setImportKindChoice(defaultKind ?? 'auto');
+    setImportError(null);
+    setParsedTemplate(null);
+    setImportRows([]);
+    setSelectedRows({});
+    setDuplicateOptIn(false);
+    setSaveImportedTemplate(true);
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    setImportText('');
+    setImportKindChoice(defaultKind ?? 'auto');
+    setImportError(null);
+    setParsedTemplate(null);
+    setImportRows([]);
+    setSelectedRows({});
+    setDuplicateOptIn(false);
+    setSaveImportedTemplate(true);
+  }, [open, defaultKind]);
+
+  const closeImporter = () => {
+    onClose();
+    resetImporter();
+  };
+
+  const buildPreviewRows = (template: UniversalTemplate): ImportPreviewRow[] => {
+    const existing = existingTemplateDuplicateKeys(template.kind, {
+      timetable: timetable.items,
+      exams: exams.items,
+      calendarEvents: calendarEvents.items,
+    });
+    const seen = new Set<string>();
+    const rows: ImportPreviewRow[] = [];
+    template.items.forEach((item, itemIndex) => {
+      const titles: (string | null)[] =
+        item.isElectiveChoice === true && item.options && item.options.length > 0
+          ? item.options
+          : [null];
+      for (const option of titles) {
+        const title = option ?? item.title;
+        const key = templateItemDuplicateKey(template.kind, item, title);
+        const duplicate = existing.has(key) || seen.has(key);
+        seen.add(key);
+        rows.push({
+          id: `${itemIndex}:${option ?? ''}`,
+          itemIndex,
+          option,
+          title,
+          item,
+          duplicate,
+        });
+      }
+    });
+    return rows;
+  };
+
+  const parseImport = (text: string, nameOverride?: string, kindOverride?: TemplateKind) => {
+    setImportError(null);
+    try {
+      const kind = kindOverride ?? importKindChoice;
+      const template = parseTemplateText(text, {
+        ...(kind === 'auto' ? {} : { kind }),
+        ...(nameOverride ? { name: nameOverride } : {}),
+      });
+      const rows = buildPreviewRows(template);
+      const initialSelection: Record<string, boolean> = {};
+      for (const row of rows) {
+        initialSelection[row.id] = !row.duplicate && row.item.isElectiveChoice !== true;
+      }
+      setParsedTemplate(template);
+      setImportRows(rows);
+      setSelectedRows(initialSelection);
+      setDuplicateOptIn(false);
+      setSaveImportedTemplate(template.kind === 'academic_weekly');
+    } catch (error) {
+      setParsedTemplate(null);
+      setImportRows([]);
+      setSelectedRows({});
+      setImportError(error instanceof Error ? error.message : 'Could not read this template.');
+    }
+  };
+
+  const readTemplateFile = async (file: File) => {
+    setImportError(null);
+    try {
+      if (file.size > MAX_TEMPLATE_TEXT_LENGTH) {
+        throw new Error(
+          `Template file exceeds the ${MAX_TEMPLATE_TEXT_LENGTH.toLocaleString()} character import limit.`,
+        );
+      }
+      const text = await file.text();
+      setImportText(text);
+      parseImport(text, file.name.replace(/\.(json|csv|txt)$/i, ''));
+    } catch (error) {
+      setParsedTemplate(null);
+      setImportRows([]);
+      setSelectedRows({});
+      setImportError(error instanceof Error ? error.message : 'Could not read this template file.');
+    }
+  };
+
+  const copyAiPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_TEMPLATE_PROMPT);
+      toast({ message: 'AI prompt copied', tone: 'success' });
+    } catch {
+      toast({
+        message: 'Could not copy the AI prompt. Check clipboard permissions and try again.',
+        tone: 'danger',
+      });
+    }
+  };
+
+  const duplicateCount = importRows.filter((row) => row.duplicate).length;
+  const includedCount = importRows.filter((row) => selectedRows[row.id]).length;
+
+  const toggleDuplicateOptIn = (checked: boolean) => {
+    setDuplicateOptIn(checked);
+    setSelectedRows((current) => {
+      const next = { ...current };
+      for (const row of importRows) {
+        if (row.duplicate) next[row.id] = checked;
+      }
+      return next;
+    });
+  };
+
+  const importTemplate = () => {
+    if (!parsedTemplate) return;
+    const selected = importRows.filter((row) => selectedRows[row.id]);
+    if (selected.length === 0) {
+      setImportError('Select at least one item to import.');
+      return;
+    }
+    const existing = existingTemplateDuplicateKeys(parsedTemplate.kind, {
+      timetable: timetable.items,
+      exams: exams.items,
+      calendarEvents: calendarEvents.items,
+    });
+    let added = 0;
+    let skipped = 0;
+    const addedClasses: TimetableEntry[] = [];
+    const now = new Date().toISOString();
+
+    for (const row of selected) {
+      const key = templateItemDuplicateKey(parsedTemplate.kind, row.item, row.title);
+      if (existing.has(key) && !duplicateOptIn) {
+        skipped += 1;
+        continue;
+      }
+      existing.add(key);
+      const room = row.item.room ?? parsedTemplate.defaultRoom ?? '';
+      if (parsedTemplate.kind === 'academic_weekly' && row.item.dayOfWeek != null) {
+        const entry = newTimetableEntry({
+          day: row.item.dayOfWeek,
+          startTime: row.item.startTime,
+          endTime: row.item.endTime,
+          subject: row.title,
+          room,
+          note: row.item.notes ?? '',
+        });
+        timetable.add(entry);
+        addedClasses.push(entry);
+      } else if (parsedTemplate.kind === 'exam' && row.item.date) {
+        exams.add({
+          id: createId(),
+          subject: row.title,
+          courseCode: row.item.shortCode ?? '',
+          semester: row.item.semester ?? 'Unassigned',
+          date: row.item.date,
+          startTime: row.item.startTime,
+          endTime: row.item.endTime,
+          room,
+          note: row.item.notes ?? '',
+          validFrom: parsedTemplate.effectiveFrom ?? '2020-01-01',
+          validUntil: '2099-12-31',
+          completed: false,
+        });
+      } else if (parsedTemplate.kind === 'event' && row.item.date) {
+        calendarEvents.add({
+          id: createId(),
+          title: row.title,
+          description: row.item.notes ?? '',
+          location: room,
+          startDate: row.item.date,
+          endDate: row.item.date,
+          allDay: false,
+          startTime: row.item.startTime,
+          endTime: row.item.endTime,
+          createdAt: now,
+          updatedAt: now,
+        });
+      } else {
+        continue;
+      }
+      added += 1;
+    }
+
+    if (
+      parsedTemplate.kind === 'academic_weekly' &&
+      saveImportedTemplate &&
+      addedClasses.length > 0
+    ) {
+      const name = uniqueTemplateName(parsedTemplate.name, semesterTemplates.items);
+      semesterTemplates.add(createSemesterTemplate(createId(), name, addedClasses));
+    }
+
+    toast({
+      message: `Imported ${added} item${added === 1 ? '' : 's'}${
+        skipped > 0 ? `; skipped ${skipped} duplicate${skipped === 1 ? '' : 's'}` : ''
+      }. Existing records were not changed.`,
+      tone: added > 0 ? 'success' : 'info',
+    });
+    closeImporter();
+  };
+
+  const loadPreset = (template: UniversalTemplate) => {
+    setImportKindChoice(template.kind);
+    const text = JSON.stringify(template, null, 2);
+    setImportText(text);
+    parseImport(text, undefined, template.kind);
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={closeImporter}
+      title="Import template"
+      description="Preview every class, exam or event before appending it to your local data."
+      width="max-w-2xl"
+      footer={
+        <>
+          <button type="button" className="btn btn--ghost" onClick={closeImporter}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={!parsedTemplate || includedCount === 0}
+            onClick={importTemplate}
+          >
+            Import {includedCount} item{includedCount === 1 ? '' : 's'}
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-3">
+        <input
+          ref={fileRef}
+          className="sr-only"
+          type="file"
+          accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/plain"
+          aria-label="Choose a template file"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) void readTemplateFile(file);
+            event.currentTarget.value = '';
+          }}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button type="button" className="btn btn--ghost" onClick={() => void copyAiPrompt()}>
+            <Copy className="h-4 w-4" aria-hidden="true" /> Copy AI Prompt
+          </button>
+          <button type="button" className="btn btn--ghost" onClick={() => fileRef.current?.click()}>
+            <FileUp className="h-4 w-4" aria-hidden="true" /> Choose JSON / CSV file
+          </button>
+          {presets?.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              className="btn btn--ghost"
+              onClick={() => loadPreset(preset.template)}
+            >
+              {preset.label}
+            </button>
+          ))}
+        </div>
+        <p className="text-subtle text-xs">
+          Paste a generated template JSON or CSV, or choose a file. Copy the AI prompt to convert a
+          timetable image or PDF outside StudyDesk, then paste the returned JSON here. Nothing is
+          imported until you confirm the preview.
+        </p>
+        <TextArea
+          label="Template JSON or CSV"
+          rows={7}
+          value={importText}
+          onChange={(event) => {
+            setImportText(event.currentTarget.value);
+            setParsedTemplate(null);
+            setImportRows([]);
+            setSelectedRows({});
+            setImportError(null);
+          }}
+          placeholder='{"format":"studydesk-template","version":1,...} or title,dayOfWeek,startTime,endTime'
+          hint="CSV headers such as title, dayOfWeek/day, date, startTime, endTime and room are mapped automatically."
+        />
+        <div className="flex flex-wrap items-end gap-2">
+          <Select
+            label="Template kind (CSV)"
+            className="min-w-44 flex-1"
+            value={importKindChoice}
+            options={[
+              { value: 'auto', label: 'Auto-detect' },
+              { value: 'academic_weekly', label: 'Weekly classes' },
+              { value: 'exam', label: 'Exam timetable' },
+              { value: 'event', label: 'Dated events' },
+            ]}
+            onChange={(event) => {
+              setImportKindChoice(event.currentTarget.value as CsvKindChoice);
+              setParsedTemplate(null);
+              setImportRows([]);
+              setSelectedRows({});
+              setImportError(null);
+            }}
+          />
+          <button
+            type="button"
+            className="btn btn--primary"
+            onClick={() => parseImport(importText)}
+          >
+            Preview items
+          </button>
+        </div>
+        {importError && (
+          <p role="alert" className="text-danger text-sm">
+            {importError}
+          </p>
+        )}
+        {parsedTemplate && (
+          <div className="space-y-2">
+            <div className="border-border rounded-md border p-2.5 text-sm">
+              <p className="text-fg font-semibold">{parsedTemplate.name}</p>
+              <p className="text-subtle text-xs">
+                {KIND_LABEL[parsedTemplate.kind]} · {parsedTemplate.items.length} item
+                {parsedTemplate.items.length === 1 ? '' : 's'} · {includedCount} selected
+                {duplicateCount > 0
+                  ? ` · ${duplicateCount} possible duplicate${duplicateCount === 1 ? '' : 's'} skipped by default`
+                  : ''}
+              </p>
+              {parsedTemplate.effectiveFrom && (
+                <p className="text-subtle text-xs">Effective from {parsedTemplate.effectiveFrom}</p>
+              )}
+            </div>
+            {duplicateCount > 0 && (
+              <label className="border-border flex gap-2 rounded-md border p-2.5 text-xs">
+                <input
+                  type="checkbox"
+                  aria-label="Include possible duplicate items"
+                  checked={duplicateOptIn}
+                  onChange={(event) => toggleDuplicateOptIn(event.currentTarget.checked)}
+                />
+                <span>
+                  Include {duplicateCount} possible duplicate
+                  {duplicateCount === 1 ? '' : 's'} as new records (does not replace existing data)
+                </span>
+              </label>
+            )}
+            <ul className="max-h-72 space-y-1 overflow-auto">
+              {parsedTemplate.items.map((item, itemIndex) => {
+                const rows = importRows.filter((row) => row.itemIndex === itemIndex);
+                if (item.isElectiveChoice === true && rows.some((row) => row.option != null)) {
+                  return (
+                    <li key={`elective-${itemIndex}`}>
+                      <fieldset className="border-border rounded-md border p-2.5">
+                        <legend className="text-muted px-1 text-xs font-semibold">
+                          {item.title} · {scheduleLabel(parsedTemplate, item)} · choose elective
+                          {rows.length === 1 ? '' : 's'}
+                        </legend>
+                        <div className="space-y-1">
+                          {rows.map((row) => (
+                            <label key={row.id} className="flex gap-2 text-sm">
+                              <input
+                                type="checkbox"
+                                aria-label={`Import ${row.title} for ${item.title}`}
+                                checked={selectedRows[row.id] ?? false}
+                                disabled={row.duplicate && !duplicateOptIn}
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setSelectedRows((current) => ({
+                                    ...current,
+                                    [row.id]: checked,
+                                  }));
+                                }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                {row.option}
+                                {row.duplicate ? ' · possible duplicate' : ''}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      </fieldset>
+                    </li>
+                  );
+                }
+                return rows.map((row) => (
+                  <li key={row.id}>
+                    <label className="border-border flex gap-2 rounded-md border p-2.5 text-sm">
+                      <input
+                        type="checkbox"
+                        aria-label={`Import ${row.title}`}
+                        checked={selectedRows[row.id] ?? false}
+                        disabled={row.duplicate && !duplicateOptIn}
+                        onChange={(event) => {
+                          const checked = event.currentTarget.checked;
+                          setSelectedRows((current) => ({
+                            ...current,
+                            [row.id]: checked,
+                          }));
+                        }}
+                      />
+                      <span className="min-w-0 flex-1">
+                        <span className="text-fg block truncate font-medium">{row.title}</span>
+                        <span className="text-subtle block text-xs">
+                          {scheduleLabel(parsedTemplate, item)}
+                          {item.shortCode ? ` · ${item.shortCode}` : ''}
+                          {row.duplicate ? ' · possible duplicate' : ''}
+                        </span>
+                        {item.notes && (
+                          <span className="text-subtle block text-xs">{item.notes}</span>
+                        )}
+                      </span>
+                    </label>
+                  </li>
+                ));
+              })}
+            </ul>
+            {parsedTemplate.kind === 'academic_weekly' && (
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={saveImportedTemplate}
+                  onChange={(event) => setSaveImportedTemplate(event.currentTarget.checked)}
+                />
+                Also save selected classes as a reusable semester template
+              </label>
+            )}
+            <p className="text-subtle text-xs">
+              Importing appends new records with fresh IDs. Existing records are never overwritten
+              or deleted.
+            </p>
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+}
 
 export function SemesterTemplatesPanel() {
   const { timetable, semesterTemplates, toast } = useStore();
@@ -32,6 +561,7 @@ export function SemesterTemplatesPanel() {
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SemesterTemplate | null>(null);
   const [pendingRefresh, setPendingRefresh] = useState<SemesterTemplate | null>(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const previewTemplate = useMemo(
     () => semesterTemplates.items.find((template) => template.id === previewId) ?? null,
@@ -102,13 +632,22 @@ export function SemesterTemplatesPanel() {
         <CardHeader
           title="Semester templates"
           action={
-            <button
-              type="button"
-              className="btn btn--primary !min-h-9 !py-1.5"
-              onClick={openCreate}
-            >
-              <Plus className="h-4 w-4" aria-hidden="true" /> Save current
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn btn--ghost !min-h-9 !py-1.5"
+                onClick={() => setImportOpen(true)}
+              >
+                <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template (JSON / CSV)
+              </button>
+              <button
+                type="button"
+                className="btn btn--primary !min-h-9 !py-1.5"
+                onClick={openCreate}
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" /> Save current
+              </button>
+            </>
           }
         />
         <p className="text-subtle -mt-2 mb-3.5 text-xs">
@@ -162,6 +701,8 @@ export function SemesterTemplatesPanel() {
           </ul>
         )}
       </Card>
+
+      <TemplateImportModal open={importOpen} onClose={() => setImportOpen(false)} />
 
       <Modal
         open={nameMode != null}

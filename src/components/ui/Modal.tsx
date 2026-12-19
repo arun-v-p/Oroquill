@@ -89,9 +89,9 @@ export function Modal({
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
-        className={`modal-in card relative w-full ${width} shadow-pop`}
+        className={`modal-in modal-panel card relative w-full ${width} shadow-pop`}
       >
-        <div className="mb-4 flex items-start gap-3">
+        <div className="mb-4 flex shrink-0 items-start gap-3">
           <div className="min-w-0 flex-1">
             <h2 id={titleId} className="text-fg text-base font-semibold">
               {title}
@@ -102,12 +102,17 @@ export function Modal({
               </p>
             )}
           </div>
-          <IconButton aria-label="Close dialog" onClick={onClose} size="sm" className="-mt-1 -mr-1">
+          <IconButton
+            aria-label="Close dialog"
+            onClick={onClose}
+            size="sm"
+            className="-mt-1 -mr-1 shrink-0"
+          >
             <X className="h-4 w-4" aria-hidden="true" />
           </IconButton>
         </div>
-        {children}
-        {footer && <div className="mt-5 flex flex-wrap justify-end gap-2">{footer}</div>}
+        <div className="modal-body">{children}</div>
+        {footer && <div className="mt-5 flex shrink-0 flex-wrap justify-end gap-2">{footer}</div>}
       </div>
     </div>
   );

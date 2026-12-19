@@ -91,7 +91,7 @@ describe('AccountMenu', () => {
     expect(screen.getByRole('region', { name: 'Account menu' })).toHaveTextContent(
       'account-a@example.com',
     );
-    await user.click(screen.getByRole('button', { name: 'Log out' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Log out' }));
 
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: /account:/i })).toBeNull());
@@ -108,7 +108,7 @@ describe('AccountMenu', () => {
     const menu = screen.getByRole('region', { name: 'Account menu' });
     expect(menu).toHaveTextContent(/other devices stay signed in/i);
 
-    await user.click(screen.getByRole('button', { name: 'Log out of all devices' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Log out of all devices' }));
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'global' }));
   });
 
@@ -118,7 +118,7 @@ describe('AccountMenu', () => {
 
     renderAccountMenu();
     await user.click(await screen.findByRole('button', { name: 'Account: account-c@example.com' }));
-    await user.click(screen.getByRole('button', { name: 'Log out' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Log out' }));
 
     await waitFor(() => expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'local' }));
     expect(mocks.signOut).not.toHaveBeenCalledWith({ scope: 'global' });

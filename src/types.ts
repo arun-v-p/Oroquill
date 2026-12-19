@@ -65,6 +65,16 @@ export interface ExamTimetableEntry {
   completed?: boolean;
 }
 
+/** A note attached to one exam, or to the general exam-notes list. */
+export interface ExamNote {
+  id: string;
+  /** null means a general exam note rather than one tied to a specific exam. */
+  examId: string | null;
+  text: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface StudyMaterialSubject {
   id: string;
   name: string;
@@ -140,6 +150,8 @@ export interface CalendarEvent {
   /** Local HH:mm values. Omitted for all-day events. */
   startTime?: string;
   endTime?: string;
+  /** Optional category marker retained from imports (e.g. HOLIDAY). */
+  category?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -181,10 +193,23 @@ export interface RevisionPlan {
   updatedAt: string;
 }
 
+export interface CalendarBreakRange {
+  id: string;
+  title: string;
+  /** Local yyyy-MM-dd, inclusive. */
+  startDate: string;
+  /** Local yyyy-MM-dd, inclusive. */
+  endDate: string;
+}
+
 export interface Settings {
   displayName: string;
   theme: 'dark' | 'light' | 'system';
   weekStartsOn: 0 | 1;
+  /** Vacation/break ranges where recurring classes are not projected. */
+  calendarBreaks: CalendarBreakRange[];
+  /** Mark the 2nd and 4th Saturdays off and suppress recurring classes. */
+  secondFourthSaturdayOff: boolean;
 }
 
 export const PRIORITIES: readonly Priority[] = ['low', 'medium', 'high'] as const;
@@ -194,4 +219,6 @@ export const DEFAULT_SETTINGS: Settings = {
   displayName: '',
   theme: 'system',
   weekStartsOn: 1,
+  calendarBreaks: [],
+  secondFourthSaturdayOff: false,
 };

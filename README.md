@@ -4,7 +4,7 @@
 
 # StudyDesk
 
-**A StudyDesk account is required to access the workspace. Local-first describes data handling, not anonymous access: planner records are stored in the browser, supported records and Study Materials metadata can optionally sync to Supabase, and attachment bytes remain local. Sign in with Google OAuth or a passwordless email link.**
+**A StudyDesk account is required to access the workspace. StudyDesk v1 stores planner records and attachments locally in this browser, isolated per signed-in account. Cloud record sync is disabled in v1; use the manual ZIP export/import tools in Settings to back up or move data between devices. Sign in or create an account with email and password through Supabase.**
 
 [![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/StudyDesk/)
 [Privacy Policy](https://arun-v-p.github.io/StudyDesk/privacy) · [Terms of Service](https://arun-v-p.github.io/StudyDesk/terms)
@@ -20,13 +20,13 @@
 ## Why StudyDesk
 
 StudyDesk requires an authenticated account to open the workspace. “Local-first” describes where
-planner records and settings are stored, not anonymous access. Sign in with Google OAuth or a
-passwordless email link; cloud sync is optional. The app shell remains available offline after it
-has been cached, while access to the workspace still requires an active Supabase session. Study
-Materials attachment bytes remain local. The account menu shows the signed-in profile and offers
+planner records and settings are stored, not anonymous access. Sign in with email and password
+through Supabase, or create an account on the same screen. Cloud record sync is disabled in v1;
+the app shell remains available offline after it has been cached, while access to the workspace
+still requires an active Supabase session. The account menu shows the signed-in profile and offers
 local logout. Local data stays isolated by profile on shared browsers.
 
-### Account profiles and optional cloud sync
+### Account profiles and local backups
 
 Each signed-in Supabase user gets a separate localStorage and IndexedDB profile in that browser.
 Signing out or changing accounts switches profiles without moving or deleting data. Unscoped local
@@ -35,11 +35,10 @@ be explicitly imported into a signed-in profile through Settings; existing accou
 conflicts, and the original legacy copy remains intact. This legacy-data import does not provide
 anonymous or guest access.
 
-Cloud sync transfers supported planner records and Study Materials metadata, but not material
-attachment contents. Attachments remain in each browser's profile and can be moved through complete
-ZIP backups. Backup, restore, and clear-data actions apply only to the active profile. **Clear all
-data does not guarantee removal of every local item or the persisted Supabase session, and it does
-not delete cloud records.**
+Cloud record sync is disabled in v1. Use Settings to manually export a complete ZIP backup or
+import one into another device's local profile. Backup, restore, and clear-data actions apply only
+to the active profile. **Clear all data does not guarantee removal of every local item or the
+persisted Supabase session.**
 
 ## Features
 
@@ -238,8 +237,8 @@ repo is renamed or moved to a custom domain — override with `VITE_SITE_URL` in
 
 ## Tests
 
-The automated suite covers regression scenarios across persistence, cloud sync, backups, planning,
-imports, and routing. Representative coverage includes:
+The automated suite covers regression scenarios across persistence, local backup, planning, imports,
+and routing. Representative coverage includes:
 
 - `timetableLayout.test.ts` — half-hour starts, multi-hour spans, overlap lanes never colliding, unrenderable entries reported rather than hidden
 - `status.test.ts` — time-aware overdue detection, same-day ordering by time, local day keys across a UTC boundary
@@ -247,7 +246,7 @@ imports, and routing. Representative coverage includes:
 - `legacyMigration.test.ts` — idempotent, non-clobbering, retryable
 - `ics.test.ts` / `icsTransfer.test.tsx` — supported calendar constructs, escaping/folding, skipped rules, preview and non-overwriting import
 - `semesterTemplates.test.ts` / `semesterTemplatesPage.test.tsx` — snapshots, duplicate names, selective application, edits that leave templates unchanged
-- `cloudSync.test.ts` / `accountProfiles.test.tsx` — cloud synchronization, account isolation, and profile behavior
+- `cloudSyncDormant.test.tsx` / `accountProfiles.test.tsx` — dormant cloud-sync wiring, account isolation, and profile behavior
 - `backup.test.tsx` — round-trips imported events and semester templates
 - `seed.test.ts` — sample data stays valid and current
 - `app.test.tsx` — routing, policy links and content, `aria-current`, first-run empty state, and two invariants: **no unnamed icon button** and **no `focus:outline-none`**

@@ -1,8 +1,13 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildCspPolicy, computeInlineScriptHashes } from '../scripts/csp-policy.mjs';
+import { extractPolicy, verifyCspHtml } from '../scripts/verify-csp.mjs';
 
 const PROJECT_URL = 'https://abcdefghijklmnopqrst.supabase.co';
+
+function pageWithPolicy(policy: string): string {
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"></head></html>`;
+}
 
 describe('computeInlineScriptHashes', () => {
   it('hashes inline script content exactly as shipped', () => {
@@ -80,5 +85,60 @@ describe('buildCspPolicy', () => {
     // Google sign-in is a top-level redirect, which CSP does not govern.
     expect(policy).not.toContain('accounts.google.com');
     expect(policy).not.toContain('google');
+  });
+});
+
+describe('verifyCspHtml', () => {
+  const scriptHashes = ["'sha256-AAAA'"];
+  const configuredPolicy = buildCspPolicy({ supabaseUrl: PROJECT_URL, scriptHashes });
+  const unconfiguredPolicy = buildCspPolicy({ supabaseUrl: undefined, scriptHashes });
+
+  it('accepts a configured build only when the exact Supabase connect-src matches', () => {
+    const html = pageWithPolicy(configuredPolicy);
+    expect(extractPolicy(html)).toBe(configuredPolicy);
+    expect(verifyCspHtml(html, { supabaseUrl: PROJECT_URL })).toEqual([]);
+    expect(verifyCspHtml(html, { supabaseUrl: PROJECT_URL, requireSupabase: true })).toEqual([]);
+  });
+
+  it('fails closed when a built Supabase policy is verified without its environment', () => {
+    const problems = verifyCspHtml(pageWithPolicy(configuredPolicy));
+    expect(problems.join('\n')).toMatch(/Supabase origins.*not provided/i);
+    expect(problems.join('\n')).toMatch(/connect-src must be exactly 'self'/i);
+  });
+
+  it('accepts an unconfigured build when Supabase configuration is optional', () => {
+    expect(verifyCspHtml(pageWithPolicy(unconfiguredPolicy))).toEqual([]);
+  });
+
+  it('requires Supabase configuration when verification is marked as production', () => {
+    const problems = verifyCspHtml(pageWithPolicy(unconfiguredPolicy), {
+      requireSupabase: true,
+    });
+    expect(problems.join('\n')).toMatch(/VITE_SUPABASE_URL is required/i);
+  });
+
+  it('rejects malformed or mismatched Supabase verification environments', () => {
+    const html = pageWithPolicy(configuredPolicy);
+    const malformed = verifyCspHtml(html, { supabaseUrl: 'not-a-url' });
+    expect(malformed.join('\n')).toMatch(/VITE_SUPABASE_URL/);
+    const mismatch = verifyCspHtml(html, {
+      supabaseUrl: 'https://zyxwvutsrqponmlkjihg.supabase.co',
+    });
+    expect(mismatch.join('\n')).toMatch(/connect-src is missing the Supabase origin/);
+  });
+
+  it('rejects unresolved placeholders, unsafe script contexts, and widened OAuth policy', () => {
+    expect(verifyCspHtml('__STUDYDESK_CSP__')).toContain('CSP placeholder was not resolved');
+    const unsafe = configuredPolicy.replace(
+      "script-src 'self'",
+      "script-src 'self' 'unsafe-inline'",
+    );
+    expect(verifyCspHtml(pageWithPolicy(unsafe), { supabaseUrl: PROJECT_URL }).join('\n')).toMatch(
+      /unsafe-inline/,
+    );
+    const widened = `${configuredPolicy}; connect-src 'self' https://accounts.google.com`;
+    expect(verifyCspHtml(pageWithPolicy(widened), { supabaseUrl: PROJECT_URL }).join('\n')).toMatch(
+      /accounts\.google\.com/,
+    );
   });
 });

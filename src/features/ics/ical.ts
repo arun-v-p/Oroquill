@@ -18,6 +18,8 @@ export interface IcsEvent {
   startTime?: string;
   endTime?: string;
   weeklyDay?: number;
+  /** Raw CATEGORIES value retained so imported holiday markers survive. */
+  categories?: string;
 }
 
 export interface IcsParseResult {
@@ -216,6 +218,11 @@ function parseEvent(properties: Property[], index: number, warnings: string[]): 
   const uid = first('UID')?.value.trim() || undefined;
   const description = unescapeText(first('DESCRIPTION')?.value ?? '');
   const location = unescapeText(first('LOCATION')?.value ?? '');
+  const categories = properties
+    .filter((property) => property.name === 'CATEGORIES')
+    .map((property) => unescapeText(property.value).trim())
+    .filter(Boolean)
+    .join(',');
   const base: IcsEvent = {
     ...(uid ? { uid } : {}),
     title,
@@ -226,6 +233,7 @@ function parseEvent(properties: Property[], index: number, warnings: string[]): 
     allDay,
     ...(startValue.time ? { startTime: startValue.time } : {}),
     ...(endTime ? { endTime } : {}),
+    ...(categories ? { categories } : {}),
   };
 
   const ignored = properties
@@ -400,6 +408,7 @@ export function serializeIcs(events: IcsExportEvent[], generatedAt = new Date())
     lines.push(`SUMMARY:${escapeText(event.title)}`);
     if (event.description) lines.push(`DESCRIPTION:${escapeText(event.description)}`);
     if (event.location) lines.push(`LOCATION:${escapeText(event.location)}`);
+    if (event.categories) lines.push(`CATEGORIES:${escapeText(event.categories)}`);
     if (event.source === 'class') {
       const day = event.weeklyDay;
       if (day == null) throw new Error(`Recurring class "${event.title}" has no weekday.`);
@@ -442,6 +451,7 @@ export function collectIcsExportEvents(input: IcsExportInput, from = new Date())
       allDay: event.allDay,
       ...(event.startTime ? { startTime: event.startTime } : {}),
       ...(event.endTime ? { endTime: event.endTime } : {}),
+      ...(event.category ? { categories: event.category } : {}),
     });
   }
   for (const deadline of input.deadlines) {

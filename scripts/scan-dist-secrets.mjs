@@ -79,17 +79,19 @@ export function scanForSecrets(text) {
   return findings;
 }
 
+// Source maps (.map) can be emitted by the build (sourcemap: 'hidden'), so
+// they are scanned too: their sourcesContent may repeat bundled strings.
 /**
  * Collect files under a directory (recursive) with scannable extensions.
  * @param {string} dir
  * @returns {string[]}
  */
-function collectFiles(dir) {
+export function collectFiles(dir) {
   const out = [];
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...collectFiles(full));
-    else if (/\.(js|mjs|html|css)$/i.test(entry)) out.push(full);
+    else if (/\.(js|mjs|html|css|map)$/i.test(entry)) out.push(full);
   }
   return out;
 }

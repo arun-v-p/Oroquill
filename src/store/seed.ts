@@ -363,7 +363,8 @@ export function isFirstRun(): boolean {
 export function clearAllData(): void {
   for (const key of Object.values(SEED_KEYS)) {
     try {
-      storage.removeItem(key);
+      if (!storage.removeItem(key))
+        console.error(`[studydesk] could not clear "${key}" from persistent storage`);
     } catch (err) {
       console.error(`[studydesk] could not clear "${key}"`, err);
     }

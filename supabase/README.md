@@ -11,12 +11,14 @@
    - `http://localhost:3000/**`
    - `https://arun-v-p.github.io/StudyDesk/**`
 
-4. In **Authentication → Sign In / Providers**, enable Email (passwordless
-   email links) and Google. Configure the Google OAuth client ID and secret in
-   Supabase, and use the callback URL shown by Supabase as an authorized
-   redirect URI in Google Cloud. Keep the Google client secret in Supabase; it
-   is not a Vite environment variable. Add the app's local and production
-   return URLs to Supabase's redirect allow list above.
+4. In **Authentication → Sign In / Providers**, enable Email sign-in with
+   password. Configure whether new users may sign up and whether email
+   confirmation is required according to your deployment policy. To offer the
+   **Continue with Google** button, also enable the Google provider, configure
+   the Google Cloud OAuth client ID and secret, and add Supabase's callback URL
+   to that client's authorized redirect URIs. Add the app's local and production
+   return URLs to Supabase's redirect allow list above. The app does not
+   implement passwordless email links or a password-reset flow.
 5. For GitHub Pages deployments, define `VITE_SUPABASE_URL` and
    `VITE_SUPABASE_PUBLISHABLE_KEY` as GitHub Actions repository variables. The
    deployment workflow passes them to the production build and stops a
@@ -24,9 +26,9 @@
    configuration; never put a Supabase service-role key in a Vite variable or
    GitHub Pages build.
 
-StudyDesk provides Google OAuth and passwordless email-link sign-in from its
-account menu. It does not manage Google account details or implement
-password-reset flows.
+StudyDesk provides email-and-password sign-in and account creation, plus
+optional Google sign-in, from its sign-in page. It does not manage account
+details or implement passwordless email links or password-reset flows.
 
 ## Sync model
 

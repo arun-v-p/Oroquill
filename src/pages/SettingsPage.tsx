@@ -9,19 +9,13 @@ import {
   importGuestProfileIntoActive,
   pickBackupFile,
   restoreSnapshot,
+  type ClearAllResult,
 } from '../store/backup';
 import { loadSampleTerm } from '../store/seed';
 import { selectDataCounts } from '../store/selectors';
 import { useExamTimetable } from '../store/examTimetable';
 import { useMaterials } from '../store/materials';
-import {
-  Chip,
-  Panel,
-  Pill,
-  SafeLink as Link,
-  SectionHead,
-  Segmented,
-} from '../reference/Reference';
+import { Chip, Panel, Pill, SectionHead, Segmented } from '../reference/Reference';
 import type { Settings } from '../types';
 
 const IMPORT_TOAST_DURATION = 8000;
@@ -32,12 +26,33 @@ const SECTIONS = [
   'Account & sync',
   'Preferences',
 ];
-const SUBJECTS: { name: string; color: string }[] = [
-  { name: 'Data Structures', color: '#ffb02e' },
-  { name: 'Operating Systems', color: '#4f9dff' },
-  { name: 'Computer Networks', color: '#3fd68c' },
-  { name: 'DBMS', color: '#e8588f' },
-];
+
+/** User-facing result of Clear all data, separating records from attachments. */
+export function clearAllFeedback(result: ClearAllResult): {
+  message: string;
+  tone: 'info' | 'danger';
+} {
+  if (result.ok) {
+    return { message: 'All local data cleared — reloading', tone: 'info' };
+  }
+  if (!result.storageOk && !result.attachmentsOk) {
+    return {
+      message: 'Some local records and attachment storage could not be removed. Reloading anyway.',
+      tone: 'danger',
+    };
+  }
+  if (!result.storageOk) {
+    return {
+      message: 'Some local records could not be removed from browser storage. Reloading anyway.',
+      tone: 'danger',
+    };
+  }
+  return {
+    message:
+      'Local records were cleared, but attachment storage could not be removed. Reloading anyway.',
+    tone: 'danger',
+  };
+}
 
 export function SettingsPage() {
   const { settings, updateSettings, toast, tasks, deadlines, timetable, notes, planner } =
@@ -56,10 +71,6 @@ export function SettingsPage() {
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
-  const [attendanceMinimum, setAttendanceMinimum] = useState('75');
-  const [glow, setGlow] = useState(true);
-  const [reduceMotion, setReduceMotion] = useState(false);
-  const [timerSound, setTimerSound] = useState(true);
 
   const exportBackup = () => {
     try {
@@ -144,9 +155,11 @@ export function SettingsPage() {
 
   const clearData = () => {
     setConfirmClear(false);
-    clearAllData();
-    toast({ message: 'All local data cleared — reloading', tone: 'info' });
-    window.setTimeout(() => window.location.reload(), 700);
+    void clearAllData().then((result) => {
+      const feedback = clearAllFeedback(result);
+      toast(feedback);
+      window.setTimeout(() => window.location.reload(), 700);
+    });
   };
 
   return (
@@ -167,7 +180,7 @@ export function SettingsPage() {
               key={section}
               style={
                 (index === 0 && !preferencesOpen) || (section === 'Preferences' && preferencesOpen)
-                  ? { outline: '1px solid #ffb02e' }
+                  ? { outline: '1px solid var(--sd-accent)' }
                   : undefined
               }
               role={section === 'Preferences' ? 'button' : undefined}
@@ -194,16 +207,11 @@ export function SettingsPage() {
 
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
           <Panel style={{ margin: 0 }}>
-            <SectionHead
-              title="Backup & restore"
-              action={
-                <Chip tone="am" className="ml-auto">
-                  Last backup: never
-                </Chip>
-              }
-              style={{ marginBottom: 6 }}
-            />
-            <span className="eb">Your data lives on this device. Back up regularly.</span>
+            <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
+            <span className="eb">
+              StudyDesk v1 stores this profile locally in this browser. Cloud record sync is
+              disabled in v1; use manual ZIP export/import to back up or move data between devices.
+            </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
               <Pill dark onClick={() => setConfirmRestore(true)}>
@@ -212,7 +220,7 @@ export function SettingsPage() {
             </p>
             {confirmRestore && (
               <aside className="dw" style={{ marginTop: 12 }}>
-                <p style={{ color: '#f2f1ee' }}>
+                <p style={{ color: 'var(--sd-fg)' }}>
                   {importMode === 'Merge'
                     ? 'Merge backup into this profile?'
                     : 'Replace all StudyDesk data?'}
@@ -247,53 +255,20 @@ export function SettingsPage() {
                   ? 'Merge keeps existing data'
                   : 'Replace overwrites existing data'}
               </span>
-              <span className="sp" />
-              <span className="eb">Remind me</span>
-              <div style={{ width: 150 }}>
-                <select
-                  aria-label="Backup reminder"
-                  defaultValue="Every week"
-                  style={{ margin: 0 }}
-                >
-                  <option>Every week</option>
-                  <option>Every month</option>
-                </select>
-              </div>
             </div>
           </Panel>
 
           <Panel style={{ margin: 0 }}>
-            <h3>Academic setup</h3>
-            <div className="cols a11" style={{ marginTop: 8 }}>
-              <label className="f" style={{ margin: 0 }}>
-                Scheme
-                <select defaultValue="KTU 2019">
-                  <option>KTU 2019</option>
-                </select>
-              </label>
-              <label className="f" style={{ margin: 0 }}>
-                Semester
-                <select defaultValue="Semester 5">
-                  <option>Semester 5</option>
-                </select>
-              </label>
-            </div>
-            <label className="f">
-              Attendance minimum (%)
-              <input
-                type="number"
-                value={attendanceMinimum}
-                onChange={(event) => setAttendanceMinimum(event.target.value)}
-              />
-            </label>
-            <h3 style={{ marginTop: 18 }}>Subjects</h3>
-            {SUBJECTS.map((subject) => (
-              <div className="rw c" key={subject.name}>
-                <span className="sw2" style={{ background: subject.color }} />
-                <span className="g1">{subject.name}</span>
-                <span className="eb">Colour</span>
-              </div>
-            ))}
+            <h3>Subjects</h3>
+            {materials.metadata.subjects.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">No subjects yet.</p>
+            ) : (
+              materials.metadata.subjects.map((subject) => (
+                <div className="rw c" key={subject.id}>
+                  <span className="g1">{subject.name}</span>
+                </div>
+              ))
+            )}
           </Panel>
 
           <div className="cols a11" style={{ margin: 0 }}>
@@ -302,7 +277,7 @@ export function SettingsPage() {
               <div
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3,1fr)',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                   gap: 12,
                   marginTop: 12,
                 }}
@@ -313,6 +288,7 @@ export function SettingsPage() {
                   style={{
                     background:
                       'radial-gradient(circle at 80% 40%,rgba(255,170,50,.7),transparent 50%),#0d1118',
+                    color: '#f2f1ee',
                   }}
                   onClick={() => setTheme('dark')}
                 >
@@ -321,7 +297,7 @@ export function SettingsPage() {
                 <button
                   type="button"
                   className={`tile${settings.theme === 'light' ? 'on' : ''}`}
-                  style={{ background: '#e9e8e4', color: '#111' }}
+                  style={{ background: '#e9e8e4', color: '#171918' }}
                   onClick={() => setTheme('light')}
                 >
                   Light
@@ -332,25 +308,27 @@ export function SettingsPage() {
                   style={{ background: 'linear-gradient(110deg,#0d1118 50%,#e9e8e4 50%)' }}
                   onClick={() => setTheme('system')}
                 >
-                  System
+                  <span
+                    style={{
+                      display: 'inline-block',
+                      maxWidth: '100%',
+                      boxSizing: 'border-box',
+                      padding: '2px 8px',
+                      borderRadius: 999,
+                      border: '1px solid var(--sd-border)',
+                      background: 'var(--sd-surface)',
+                      color: 'var(--sd-fg)',
+                      fontSize: 12,
+                      lineHeight: 1.35,
+                      whiteSpace: 'nowrap',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                    }}
+                  >
+                    System
+                  </span>
                 </button>
               </div>
-              <label className="rw c">
-                <span className="g1">Glow effects</span>
-                <input
-                  type="checkbox"
-                  checked={glow}
-                  onChange={(event) => setGlow(event.target.checked)}
-                />
-              </label>
-              <label className="rw c">
-                <span className="g1">Reduce motion</span>
-                <input
-                  type="checkbox"
-                  checked={reduceMotion}
-                  onChange={(event) => setReduceMotion(event.target.checked)}
-                />
-              </label>
             </Panel>
 
             <Panel style={{ margin: 0 }}>
@@ -364,7 +342,7 @@ export function SettingsPage() {
                 />
               </label>
               <p>
-                <Chip tone="lo">Cloud sync optional · off</Chip>
+                <Chip tone="lo">Cloud record sync disabled in v1</Chip>
               </p>
               {guestRecords > 0 && (
                 <div style={{ marginTop: 12 }}>
@@ -381,7 +359,7 @@ export function SettingsPage() {
                   </p>
                   {confirmGuestImport && (
                     <aside className="dw" style={{ marginTop: 8 }}>
-                      <p style={{ color: '#f2f1ee' }}>Merge guest data into this account?</p>
+                      <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
                       <p style={{ marginTop: 8 }}>
                         Existing account records win when IDs match. Guest attachments are copied
                         into this account's attachment store; the original guest data stays
@@ -417,22 +395,6 @@ export function SettingsPage() {
                   )}
                 </div>
               )}
-              <p style={{ marginTop: 12 }}>
-                <Link className="pill d s" to="/login">
-                  Continue with Google
-                </Link>{' '}
-                <Link className="pill d s" to="/login">
-                  Email link
-                </Link>
-              </p>
-              <label className="rw c">
-                <span className="g1">Timer sound</span>
-                <input
-                  type="checkbox"
-                  checked={timerSound}
-                  onChange={(event) => setTimerSound(event.target.checked)}
-                />
-              </label>
               <label className="rw c">
                 <span className="g1">Week starts Monday</span>
                 <input
@@ -453,7 +415,7 @@ export function SettingsPage() {
               <dl
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3,1fr)',
+                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
                   gap: 8,
                   marginTop: 12,
                 }}

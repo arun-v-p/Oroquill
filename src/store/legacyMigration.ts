@@ -121,8 +121,8 @@ export function purgeLegacyKeys(): number {
   for (const legacy of Object.keys(LEGACY_MAP)) {
     try {
       if (storage.getItem(legacy) != null) {
-        storage.removeItem(legacy);
-        removed += 1;
+        if (storage.removeItem(legacy)) removed += 1;
+        else console.error(`[studydesk] could not remove "${legacy}" from persistent storage`);
       }
     } catch (err) {
       console.error(`[studydesk] could not remove "${legacy}"`, err);

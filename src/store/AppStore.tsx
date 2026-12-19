@@ -15,9 +15,11 @@ import {
   type ReactNode,
 } from 'react';
 import { useCollection, usePersistentState } from './usePersistentState';
+import { ExamTimetableContext, useExamTimetableStore } from './examTimetable';
 import {
   isValidCalendarEvent,
   isValidDeadline,
+  isValidExamNote,
   isValidNote,
   isValidPlannerEntry,
   isValidRevisionPlan,
@@ -31,6 +33,7 @@ import {
   DEFAULT_SETTINGS,
   type CalendarEvent,
   type Deadline,
+  type ExamNote,
   type Note,
   type PlannerEntry,
   type RevisionPlan,
@@ -41,7 +44,7 @@ import {
   type TimetableEntry,
 } from '../types';
 import { ToastHost, useToastController, type ToastInput } from '../components/ui/Toast';
-import { migrateTaskData } from '../features/tasks/workload';
+import { TASK_MIGRATIONS } from '../features/tasks/workload';
 
 export const KEYS = {
   tasks: 'studydesk.tasks',
@@ -51,6 +54,7 @@ export const KEYS = {
   planner: 'studydesk.planner',
   revisionPlans: 'studydesk.revisionPlans',
   calendarEvents: 'studydesk.calendarEvents',
+  examNotes: 'studydesk.examNotes',
   semesterTemplates: 'studydesk.semesterTemplates',
   studyResources: 'studydesk.studyResources',
   settings: 'studydesk.settings',
@@ -74,6 +78,7 @@ interface StoreValue {
   planner: Collection<PlannerEntry>;
   revisionPlans: Collection<RevisionPlan>;
   calendarEvents: Collection<CalendarEvent>;
+  examNotes: Collection<ExamNote>;
   semesterTemplates: Collection<SemesterTemplate>;
   studyResources: Collection<StudyResource>;
   settings: Settings;
@@ -95,25 +100,29 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const toastCtl = useToastController();
 
   const [storageError, setStorageError] = useState<string | null>(null);
-  const warnedRef = useRef(false);
+  const lastErrorRef = useRef<string | null>(null);
   const onStorageError = useCallback((err: unknown) => {
-    if (warnedRef.current) return;
-    warnedRef.current = true;
+    const name = err instanceof Error ? err.name : '';
+    const message = err instanceof Error ? err.message : '';
     const quota =
       err instanceof DOMException &&
       (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
-    setStorageError(
-      quota
+    const text =
+      quota || name === 'QuotaExceededError'
         ? 'Browser storage is full. Recent changes may not survive a reload — export a backup from Settings.'
-        : 'A change could not be saved to this browser. Export a backup from Settings to be safe.',
-    );
+        : `A change could not be saved to this browser. ${message || 'Export a backup from Settings to be safe.'}`;
+    // Report distinct failures instead of suppressing every error after the first.
+    if (lastErrorRef.current === text) return;
+    lastErrorRef.current = text;
+    setStorageError(text);
   }, []);
 
+  const exams = useExamTimetableStore(onStorageError);
   const tasks = useCollection<Task>({
     key: KEYS.tasks,
     fallback: [],
     validateItem: isValidTask,
-    migrations: [(data) => data, migrateTaskData],
+    migrations: TASK_MIGRATIONS,
     onError: onStorageError,
   });
   const deadlines = useCollection<Deadline>({
@@ -150,6 +159,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     key: KEYS.calendarEvents,
     fallback: [],
     validateItem: isValidCalendarEvent,
+    onError: onStorageError,
+  });
+  const examNotes = useCollection<ExamNote>({
+    key: KEYS.examNotes,
+    fallback: [],
+    validateItem: isValidExamNote,
     onError: onStorageError,
   });
   const semesterTemplates = useCollection<SemesterTemplate>({
@@ -225,6 +240,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       planner,
       revisionPlans,
       calendarEvents,
+      examNotes,
       semesterTemplates,
       studyResources,
       settings,
@@ -246,6 +262,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       planner,
       revisionPlans,
       calendarEvents,
+      examNotes,
       semesterTemplates,
       studyResources,
       settings,
@@ -262,7 +279,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   return (
     <StoreContext.Provider value={value}>
-      {children}
+      <ExamTimetableContext.Provider value={exams}>{children}</ExamTimetableContext.Provider>
       <ToastHost controller={toastCtl} />
     </StoreContext.Provider>
   );

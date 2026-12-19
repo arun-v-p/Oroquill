@@ -63,8 +63,8 @@ export function PrivacyPolicyPage() {
         StudyDesk is a local-first study planner, and an account is required to access its
         workspace. Local-first describes how the application stores and handles your data; it does
         not mean that anonymous or guest access is available. This notice explains what the
-        application stores in your browser and what is sent to third-party services when you sign in
-        or enable cloud sync.
+        application stores in your browser and what is sent to third-party services when you sign
+        in.
       </p>
 
       <PolicySection title="Who operates StudyDesk">
@@ -88,66 +88,53 @@ export function PrivacyPolicyPage() {
 
       <PolicySection title="Local-first storage and profiles">
         <p>
-          A StudyDesk account is required to open the workspace, but planner records and settings
-          are stored in browser localStorage by default. Study Material attachment files are stored
-          separately in IndexedDB. Cloud sync is optional. Browser storage is specific to the
-          browser and site origin; it can be removed by browser data controls, device loss, or a
-          change of browser or origin.
+          StudyDesk stores planner records and settings locally in this browser using localStorage.
+          Each signed-in account has a separate profile. Attachments are stored in IndexedDB.
+          Storage is specific to the browser and site origin. Clearing site data or losing access to
+          your device can make these records unavailable.
         </p>
         <p>
           Older unscoped StudyDesk data remains in a separate local profile and can be imported into
           your signed-in profile from Settings. The app keeps a separate local profile for each
           Supabase user in the same browser. Signing out switches away from that profile; it does
-          not delete local records or remove data from the cloud. A normal sign-out ends the session
-          on the current device only, and other signed-in devices remain active; the account menu
-          also offers a &ldquo;log out of all devices&rdquo; action, which revokes those sessions.
-          StudyDesk does not encrypt these local records itself, so protect access to your device
-          and browser profile.
+          not delete local records. A normal sign-out ends the session on the current device only,
+          and other signed-in devices remain active; the account menu also offers a &ldquo;log out
+          of all devices&rdquo; action, which revokes those sessions. StudyDesk does not encrypt
+          these local records itself, so protect access to your device and browser profile.
         </p>
       </PolicySection>
 
       <PolicySection title="Authentication and information sent to Supabase">
         <p>
-          StudyDesk offers passwordless email sign-in links and Google OAuth through Supabase. Email
-          sign-in sends your email address to Supabase Authentication, which may send an email
-          according to the project&apos;s dashboard configuration. Google sign-in redirects you to
-          Google for authentication and returns through Supabase.
+          StudyDesk offers email-and-password sign-in and account creation through Supabase, and
+          optional Google sign-in through Supabase&apos;s OAuth redirect flow. Creating an account
+          with email sends your email address to Supabase Authentication, which may send a
+          confirmation email according to the project&apos;s dashboard configuration. Signing in
+          with email sends your email address and password directly to Supabase Authentication;
+          StudyDesk does not store your password. Choosing Continue with Google redirects you to
+          Google to authenticate before returning to StudyDesk through Supabase Authentication;
+          StudyDesk does not receive or store your Google password.
         </p>
         <p>
           The client is configured to persist and refresh the Supabase session and to detect an
-          authentication callback in the URL. The application uses the email-link flow for sign-in
-          and new-account access; it does not provide a separate registration form and does not
-          implement email/password sign-in or a password-reset flow. Whether new accounts are
-          allowed, email confirmation requirements, email content and delivery, OAuth credentials,
-          and allowed redirect URLs depend on provider and Supabase project settings that are not
-          verifiable from this repository.
+          authentication callback in the URL. The application uses Supabase&apos;s email/password
+          and Google OAuth flows for sign-in and new-account access; it does not provide
+          passwordless email links or a password-reset flow. Whether new accounts are allowed, email
+          confirmation requirements, password policy, Google provider setup, email content and
+          delivery, and allowed redirect URLs depend on project settings that are not verifiable
+          from this repository.
         </p>
       </PolicySection>
 
-      <PolicySection title="Optional cloud synchronization">
+      <PolicySection title="Cloud record sync and device transfers">
         <p>
-          Account authentication is required to access the workspace; cloud sync is optional. In a
-          deployment configured for Supabase, you must choose an initial upload or restore in
-          Settings before the device is initialized for sync. Once initialized, supported changes
-          synchronize automatically when the service and network are available. The synchronized
-          records include planner items, settings, timer data, and Study Materials metadata. This
-          can include the content you enter into those records, such as task, note, calendar, or
-          resource details, together with the account identifier and sync timestamps.
+          Cloud record sync is disabled in v1. Signing in on another device does not transfer your
+          planner records, settings, Study Materials metadata or attachments.
         </p>
         <p>
-          The repository contains a Supabase migration that defines per-user row-level access
-          policies for the sync table. Applying that migration and confirming the live
-          project&apos;s configuration are deployment responsibilities; this notice cannot verify
-          the dashboard or deployed database.
-        </p>
-      </PolicySection>
-
-      <PolicySection title="Study Materials and attachments">
-        <p>
-          Study Material subjects, folders, file entries, and related metadata can synchronize.
-          Attachment bytes do not: the current implementation stores those files only in that
-          browser profile&apos;s IndexedDB. Cloud sync therefore does not transfer or preserve the
-          actual files across devices.
+          Use manual ZIP export/import in Settings to back up your data or move it between devices.
+          Choose Export backup in the original browser, then Import backup in the destination
+          browser.
         </p>
       </PolicySection>
 
@@ -157,52 +144,36 @@ export function PrivacyPolicyPage() {
           local records created by an earlier version, before sign-in was required. After signing
           in, Settings can offer an explicit, confirmed import of those legacy records into the
           authenticated profile; existing account records win ID conflicts and the original legacy
-          copy remains unchanged. Imported records may sync if that account has cloud sync enabled.
+          copy remains unchanged. Imported records stay in the local profile.
         </p>
         <p>
           A complete ZIP backup is created in your browser and downloaded for you to store. It
           contains local records, Study Materials metadata, and attachment files. Its SHA-256
           digests help detect changes to archive contents; they are integrity checks, not
-          encryption. Older JSON backups contain metadata only. Import replaces StudyDesk data in
-          the active local profile, not the Supabase account. Keep backups private and store them
-          securely.
+          encryption. Older JSON backups contain metadata only. You can merge a backup into the
+          active local profile or replace its contents. Keep exported files private and secure.
         </p>
       </PolicySection>
 
       <PolicySection title="Deletion and retention">
         <p>
           The Settings &quot;Clear all data&quot; action is a local-data control for the active
-          profile. It attempts to remove that profile&apos;s StudyDesk local records, sync
-          bookkeeping, and IndexedDB material database. The IndexedDB deletion is not awaited or
-          confirmed, and storage-removal failures are not reported in the interface, so complete
-          removal is not guaranteed. This action does not sign you out or clear Supabase&apos;s
-          persisted authentication session. Browser storage restrictions or a change of browser or
-          origin can also leave other copies in place. Clearing browser site data is a separate
-          browser-level action.
+          profile. It attempts to remove local records and attachments and reports failures.
+          Complete removal is not guaranteed. This action does not sign you out or clear
+          Supabase&apos;s persisted authentication session.
         </p>
         <p>
-          There is no user-facing account deletion or delete-all-cloud-data workflow. Clearing local
-          data, removing an individual study record, or signing out does not delete the Supabase
-          account or all of its cloud records. When an individually synced deletion reaches the
-          cloud, sync writes a deletion marker (a tombstone) rather than hard-deleting the row. The
-          repository defines no cloud-retention period or tombstone cleanup process.
-        </p>
-        <p>
-          No automatic local or cloud retention schedule is established by the application. Local
-          records remain until removed or browser storage is cleared; downloaded backups and
-          Supabase data are subject to your handling and the configured services. The repository
-          does not implement a way for you to delete all cloud records from the app. Contact the
-          operator about privacy questions, but no complete cloud deletion workflow is available in
-          StudyDesk.
+          There is no user-facing account deletion option. Clearing local records or signing out
+          leaves your Supabase account intact. StudyDesk sets no expiration date for local records.
+          Exported backups remain wherever you saved them until you remove them.
         </p>
       </PolicySection>
 
       <PolicySection title="Third-party services and tracking">
         <p>
-          The published application is hosted by GitHub Pages. Optional sign-in and cloud sync use
-          Supabase Authentication, Database, and Realtime services. Those providers process
-          information as needed to provide their services under their own terms and privacy
-          documentation. StudyDesk does not control their processing or retention.
+          GitHub Pages hosts the application. Supabase Authentication handles account sign-in. These
+          providers process information as needed to provide their services under their own terms
+          and privacy documentation. StudyDesk does not control their processing or retention.
         </p>
         <p>
           The repository contains no analytics, advertising, or tracking SDK integration. That
@@ -266,12 +237,12 @@ export function TermsOfServicePage() {
       <PolicySection title="Accounts and authentication">
         <p>
           A StudyDesk account and authenticated session are required to access the workspace.
-          StudyDesk offers passwordless email sign-in links and Google OAuth through Supabase. The
-          application uses the email-link flow for sign-in and new-account access; it does not
-          provide a separate registration form, email/password sign-in, or password reset. Whether
-          new accounts are allowed and whether email confirmation is required depend on Supabase
-          project settings that cannot be verified from this repository. Use only an account you are
-          authorized to access, and protect access to its email or Google account.
+          StudyDesk offers email-and-password sign-in and account creation through Supabase, as well
+          as optional Google sign-in through Supabase&apos;s OAuth redirect flow. The application
+          does not provide passwordless email links or a password-reset flow. Whether new accounts
+          are allowed and whether email confirmation is required depend on Supabase project settings
+          that cannot be verified from this repository. Use only an account you are authorized to
+          access, and protect access to your email or Google account and any password.
         </p>
         <p>
           Sign-out switches away from the authenticated local profile but does not delete local
@@ -291,32 +262,29 @@ export function TermsOfServicePage() {
           The Settings &quot;Clear all data&quot; action attempts to clear StudyDesk data from the
           active local profile, but does not guarantee complete removal of all local data. It does
           not sign you out or clear Supabase&apos;s persisted authentication session, close your
-          account, or erase cloud copies.
+          account, or remove backups you have exported.
         </p>
       </PolicySection>
 
-      <PolicySection title="Cloud synchronization limits">
+      <PolicySection title="Cloud record sync in v1">
         <p>
-          Sync is optional and depends on a correctly configured Supabase project, network access,
-          and service availability. Initial upload or restore requires your choice in Settings. Sync
-          covers supported planner records and Study Materials metadata, not attachment bytes.
-          Uploads, restores, and later changes can fail, be delayed, or require recovery. Sync is
-          not a substitute for a complete backup, and the application does not promise that every
-          device will always contain identical or complete data.
+          Cloud record sync is disabled in StudyDesk v1. After sign-in, records are stored in this
+          browser in a profile isolated for that account, and attachments remain in that browser's
+          IndexedDB profile.
         </p>
         <p>
-          Deleting an individually synced record can leave a cloud deletion marker. There is no
-          user-facing operation to delete the account or all cloud data.
+          Use Settings to manually export a complete ZIP backup and import it on another device. ZIP
+          backups—not cloud record sync—are the supported way to back up or move StudyDesk data
+          between devices.
         </p>
       </PolicySection>
 
       <PolicySection title="Third-party services">
         <p>
-          GitHub Pages hosts the application. Supabase provides required authentication and optional
-          database and realtime synchronization; Google provides authentication when you choose
-          Google sign-in. These services are subject to their own terms, policies, and availability.
-          StudyDesk does not control third-party services or external sites you choose to open from
-          your records.
+          GitHub Pages hosts the application. Supabase provides required authentication; Google
+          provides authentication when you choose Google sign-in. These services are subject to
+          their own terms, policies, and availability. StudyDesk does not control third-party
+          services or external sites you choose to open from your records.
         </p>
       </PolicySection>
 

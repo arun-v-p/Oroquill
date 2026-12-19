@@ -116,6 +116,43 @@ describe('useCollection', () => {
     });
   });
 
+  it('does not echo a same-key notification over newer local state', async () => {
+    vi.useFakeTimers();
+    try {
+      const options = {
+        key: 'studydesk.shared-echo',
+        fallback: [] as Array<{ id: string }>,
+        debounceMs: 0,
+      };
+      const first = renderHook(() => usePersistentState(options));
+      const second = renderHook(() => usePersistentState(options));
+      // Let both mount writes settle so the spy only sees explicit updates.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(10);
+      });
+      const setItem = vi.spyOn(Storage.prototype, 'setItem');
+      const writes = () => setItem.mock.calls.filter(([key]) => key === options.key).length;
+
+      act(() => first.result.current[1]([{ id: 'first' }]));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(second.result.current[0]).toEqual([{ id: 'first' }]);
+      // The hydrating consumer must not write the snapshot back.
+      expect(writes()).toBe(1);
+
+      act(() => second.result.current[1]([{ id: 'second' }]));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(20);
+      });
+      expect(first.result.current[0]).toEqual([{ id: 'second' }]);
+      expect(writes()).toBe(2);
+      setItem.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('surfaces a quota failure through onError instead of swallowing it', async () => {
     const onError = vi.fn();
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

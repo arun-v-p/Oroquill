@@ -1,0 +1,288 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { runInNewContext } from 'node:vm';
+import { describe, expect, it, vi } from 'vitest';
+import { serviceWorkerSource } from '../scripts/app-shell-sw.mjs';
+
+const ORIGIN = 'https://arun-v-p.github.io';
+const SCOPE = `${ORIGIN}/StudyDesk/`;
+const ASSETS = ['assets/index-abc123.js', 'assets/index-def456.css', 'manifest.webmanifest'];
+const BUILD_ID = 'build00000000001';
+
+interface FakeResponse {
+  ok: boolean;
+  status: number;
+  body: string;
+}
+
+interface FakeRequest {
+  method: string;
+  url: string;
+  mode?: string;
+}
+
+interface FetchCall {
+  url: string;
+  init?: { cache?: string };
+}
+
+interface EventLike {
+  request?: FakeRequest;
+  data?: unknown;
+  waitUntil?: (promise: Promise<unknown>) => void;
+  respondWith?: (promise: Promise<unknown>) => void;
+}
+
+class OfflineResponse {
+  ok: boolean;
+  status: number;
+  body: string;
+
+  constructor(body = '', init: { status?: number } = {}) {
+    this.body = body;
+    this.status = init.status ?? 200;
+    this.ok = this.status >= 200 && this.status < 300;
+  }
+}
+
+function createWorkerHarness(
+  options: {
+    fetchFailure?: boolean;
+    failingUrl?: string;
+    existingCaches?: string[];
+  } = {},
+) {
+  const listeners = new Map<string, (event: EventLike) => void>();
+  const cacheStore = new Map<string, Map<string, FakeResponse>>();
+  for (const name of options.existingCaches ?? []) cacheStore.set(name, new Map());
+  const fetchCalls: FetchCall[] = [];
+  let skipWaitingCalls = 0;
+  let claimCalls = 0;
+
+  const fetchImpl = vi.fn(async (input: string | FakeRequest, init?: { cache?: string }) => {
+    const url = typeof input === 'string' ? input : input.url;
+    fetchCalls.push({ url, init });
+    if (options.fetchFailure) throw new Error('offline');
+    if (options.failingUrl && url === options.failingUrl) {
+      return { ok: false, status: 404, body: 'not found' } satisfies FakeResponse;
+    }
+    return { ok: true, status: 200, body: `body:${url}` } satisfies FakeResponse;
+  });
+
+  const caches = {
+    async open(name: string) {
+      let entries = cacheStore.get(name);
+      if (!entries) {
+        entries = new Map();
+        cacheStore.set(name, entries);
+      }
+      return {
+        async put(url: string, response: FakeResponse) {
+          entries.set(url, response);
+        },
+        async match(request: string | FakeRequest, matchOptions?: { ignoreSearch?: boolean }) {
+          const raw = typeof request === 'string' ? request : request.url;
+          const target = matchOptions?.ignoreSearch ? raw.split('?')[0]! : raw;
+          for (const [key, value] of entries) {
+            const keyWithoutSearch = key.split('?')[0]!;
+            if (key === raw || (matchOptions?.ignoreSearch && keyWithoutSearch === target)) {
+              return value;
+            }
+          }
+          return undefined;
+        },
+      };
+    },
+    async keys() {
+      return [...cacheStore.keys()];
+    },
+    async delete(name: string) {
+      return cacheStore.delete(name);
+    },
+  };
+
+  const self = {
+    registration: { scope: SCOPE },
+    location: { origin: ORIGIN },
+    clients: {
+      async claim() {
+        claimCalls += 1;
+      },
+    },
+    skipWaiting() {
+      skipWaitingCalls += 1;
+    },
+    addEventListener(type: string, listener: (event: EventLike) => void) {
+      listeners.set(type, listener);
+    },
+  };
+
+  const source = serviceWorkerSource(BUILD_ID, ASSETS);
+  runInNewContext(source, {
+    self,
+    caches,
+    fetch: fetchImpl,
+    URL,
+    Response: OfflineResponse,
+  });
+
+  async function dispatchLifecycle(type: string) {
+    const pending: Promise<unknown>[] = [];
+    const listener = listeners.get(type);
+    listener?.({ waitUntil: (promise) => pending.push(promise) });
+    await Promise.all(pending);
+  }
+
+  async function dispatchFetch(request: FakeRequest) {
+    let responsePromise: Promise<unknown> | undefined;
+    listeners.get('fetch')?.({
+      request,
+      respondWith: (promise) => {
+        responsePromise = promise;
+      },
+    });
+    return responsePromise;
+  }
+
+  function dispatchMessage(data: unknown) {
+    listeners.get('message')?.({ data });
+  }
+
+  return {
+    cacheStore,
+    fetchCalls,
+    dispatchLifecycle,
+    dispatchFetch,
+    dispatchMessage,
+    get skipWaitingCalls() {
+      return skipWaitingCalls;
+    },
+    get claimCalls() {
+      return claimCalls;
+    },
+  };
+}
+
+describe('generated app-shell service worker', () => {
+  it('precaches the shell, assets, and public files under the deployed base path', async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatchLifecycle('install');
+
+    const cacheName = `studydesk-shell-${BUILD_ID}`;
+    const entries = worker.cacheStore.get(cacheName);
+    expect(entries).toBeDefined();
+    expect([...(entries?.keys() ?? [])].sort()).toEqual(
+      [SCOPE, ...ASSETS.map((file) => `${SCOPE}${file}`)].sort(),
+    );
+    expect(worker.fetchCalls).toHaveLength(1 + ASSETS.length);
+    expect(worker.fetchCalls.map((call) => call.url)).toContain(SCOPE);
+    expect(worker.fetchCalls.map((call) => call.url)).toContain(`${SCOPE}assets/index-abc123.js`);
+    expect(worker.fetchCalls.every((call) => call.init?.cache === 'reload')).toBe(true);
+  });
+
+  it('fails installation when a shell asset cannot be precached', async () => {
+    const failingUrl = `${SCOPE}assets/index-abc123.js`;
+    const worker = createWorkerHarness({ failingUrl });
+    await expect(worker.dispatchLifecycle('install')).rejects.toThrow(
+      `Precache failed: ${failingUrl} (404)`,
+    );
+  });
+
+  it('removes previous StudyDesk caches on activation and claims clients', async () => {
+    const worker = createWorkerHarness({
+      existingCaches: ['studydesk-shell-old', 'unrelated-cache'],
+    });
+    await worker.dispatchLifecycle('activate');
+    expect(worker.cacheStore.has('studydesk-shell-old')).toBe(false);
+    expect(worker.cacheStore.has('unrelated-cache')).toBe(true);
+    expect(worker.claimCalls).toBe(1);
+  });
+
+  it('skips waiting only when the update prompt posts SKIP_WAITING', () => {
+    const worker = createWorkerHarness();
+    worker.dispatchMessage({ type: 'OTHER' });
+    expect(worker.skipWaitingCalls).toBe(0);
+    worker.dispatchMessage({ type: 'SKIP_WAITING' });
+    expect(worker.skipWaitingCalls).toBe(1);
+  });
+
+  it('serves the cached app shell for navigations while offline', async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatchLifecycle('install');
+    worker.fetchCalls.length = 0;
+
+    const response = (await worker.dispatchFetch({
+      method: 'GET',
+      mode: 'navigate',
+      url: `${SCOPE}today?view=upcoming`,
+    })) as FakeResponse | undefined;
+    expect(response?.body).toBe(`body:${SCOPE}`);
+    expect(worker.fetchCalls).toHaveLength(0);
+  });
+
+  it('returns an explanatory offline page when the shell was never cached', async () => {
+    const worker = createWorkerHarness({ fetchFailure: true });
+    const response = (await worker.dispatchFetch({
+      method: 'GET',
+      mode: 'navigate',
+      url: `${SCOPE}today`,
+    })) as OfflineResponse | undefined;
+    expect(response?.status).toBe(503);
+    expect(response?.body).toContain('StudyDesk is offline');
+  });
+
+  it('serves cached internal static assets ignoring query strings', async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatchLifecycle('install');
+    worker.fetchCalls.length = 0;
+
+    const response = (await worker.dispatchFetch({
+      method: 'GET',
+      url: `${SCOPE}assets/index-abc123.js?v=2`,
+    })) as FakeResponse | undefined;
+    expect(response?.body).toBe(`body:${SCOPE}assets/index-abc123.js`);
+    expect(worker.fetchCalls).toHaveLength(0);
+  });
+
+  it('ignores non-GET, cross-origin, and unknown static requests', async () => {
+    const worker = createWorkerHarness();
+    await worker.dispatchLifecycle('install');
+
+    expect(
+      await worker.dispatchFetch({ method: 'POST', url: `${SCOPE}assets/index-abc123.js` }),
+    ).toBeUndefined();
+    expect(
+      await worker.dispatchFetch({ method: 'GET', url: 'https://other.example/assets/index.js' }),
+    ).toBeUndefined();
+    expect(
+      await worker.dispatchFetch({ method: 'GET', url: `${SCOPE}assets/unknown.js` }),
+    ).toBeUndefined();
+  });
+});
+
+describe('PWA static assets and theme metadata', () => {
+  const root = process.cwd();
+  const indexHtml = readFileSync(resolve(root, 'index.html'), 'utf8');
+  const manifest = JSON.parse(
+    readFileSync(resolve(root, 'public', 'manifest.webmanifest'), 'utf8'),
+  ) as Record<string, unknown>;
+
+  it('aligns the manifest colours and scope with the Dark Glass default', () => {
+    expect(manifest.theme_color).toBe('#060607');
+    expect(manifest.background_color).toBe('#060607');
+    expect(manifest.start_url).toBe('./');
+    expect(manifest.scope).toBe('./');
+    expect(manifest.display).toBe('standalone');
+    expect(indexHtml).toContain('<link rel="manifest" href="./manifest.webmanifest" />');
+  });
+
+  it('uses one runtime-synced theme-color meta tag at the Dark Glass default', () => {
+    const themeMetaTags = indexHtml.match(/<meta\s+name="theme-color"[^>]*>/g) ?? [];
+    expect(themeMetaTags).toHaveLength(1);
+    expect(themeMetaTags[0]).toContain('content="#060607"');
+    expect(themeMetaTags[0]).not.toContain('media=');
+    expect(indexHtml).not.toContain('#151714');
+    expect(indexHtml).toContain('--boot-bg: #060607;');
+    expect(indexHtml).not.toContain('--boot-bg: #151714;');
+  });
+});

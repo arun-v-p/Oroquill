@@ -8,3 +8,5 @@ export interface Finding {
 }
 
 export declare function scanForSecrets(text: string): Finding[];
+
+export declare function collectFiles(dir: string): string[];

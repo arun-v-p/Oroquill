@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useStore } from '../store/AppStore';
-import { deadlineStatus, sortDeadlines } from '../lib/status';
-import { selectActiveDeadlines } from '../store/selectors';
+import { deadlineStatus, relativeDue, sortDeadlines } from '../lib/status';
+import { fromMinutes, isResolvableDayKey, toMinutes } from '../lib/dates';
 import {
   Add,
   Chip,
+  IB,
   Icon,
   Panel,
   Pill,
@@ -25,121 +26,80 @@ type Row = {
   deadline?: Deadline;
 };
 
-const SAMPLE_ROWS: { heading: string; rows: Row[] }[] = [
-  {
-    heading: 'Overdue',
-    rows: [
-      {
-        id: 's1',
-        title: 'Python lab record',
-        meta: '· Python · was due Sat',
-        chips: [
-          { tone: 'hp', label: 'High priority' },
-          { tone: 'hp', label: 'Overdue 2d' },
-        ],
-      },
-      {
-        id: 's2',
-        title: 'CD assignment 2',
-        meta: '· Compiler Design · was due Fri',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'hp', label: 'Overdue 3d' },
-        ],
-      },
-    ],
-  },
-  {
-    heading: 'Today & tomorrow',
-    rows: [
-      {
-        id: 's3',
-        title: 'OS assignment 3',
-        meta: '· Operating Systems · 18:00 · 2/3 subtasks',
-        chips: [
-          { tone: 'hp', label: 'High priority' },
-          { tone: 'am', label: 'In progress' },
-        ],
-      },
-      {
-        id: 's4',
-        title: 'CN lab report',
-        meta: '· Networks · tomorrow',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'lo', label: 'Not started' },
-        ],
-      },
-    ],
-  },
-  {
-    heading: 'This week',
-    rows: [
-      {
-        id: 's5',
-        title: 'DS mini project',
-        meta: '· Data Structures · 11 Dec',
-        chips: [
-          { tone: 'lo', label: 'Low Priority' },
-          { tone: 'am', label: 'In progress' },
-        ],
-      },
-      {
-        id: 's6',
-        title: 'DBMS record',
-        meta: '· DBMS · 10 Dec',
-        chips: [
-          { tone: 'im', label: 'Important' },
-          { tone: 'lo', label: 'Not started' },
-        ],
-      },
-    ],
-  },
-];
-
 const PRIORITY_TONE: Record<Priority, Tone> = { low: 'lo', medium: 'im', high: 'hp' };
 
+const PRIORITY_TOKENS: Record<string, Priority> = {
+  high: 'high',
+  p1: 'high',
+  important: 'medium',
+  med: 'medium',
+  medium: 'medium',
+  p2: 'medium',
+  low: 'low',
+  p3: 'low',
+};
+
+const WEEKDAY_NAMES = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const;
+
+function extractQuickAddTime(title: string): { title: string; dueTime: string } {
+  const twelveHour = title.match(/\b(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*(am|pm)\b/i);
+  if (twelveHour) {
+    const hour = (Number(twelveHour[1]) % 12) + (twelveHour[3]?.toLowerCase() === 'pm' ? 12 : 0);
+    return {
+      title: title.replace(twelveHour[0], ' '),
+      dueTime: `${String(hour).padStart(2, '0')}:${twelveHour[2] ?? '00'}`,
+    };
+  }
+  const twentyFourHour = title.match(/\b([01]?\d|2[0-3]):([0-5]\d)\b/);
+  if (twentyFourHour) {
+    return {
+      title: title.replace(twentyFourHour[0], ' '),
+      dueTime: `${String(Number(twentyFourHour[1])).padStart(2, '0')}:${twentyFourHour[2]}`,
+    };
+  }
+  return { title, dueTime: '' };
+}
+
 /** Minimal, honest quick-add: title + optional weekday/time + !priority. */
-function parseQuickAdd(
+export function parseQuickAdd(
   text: string,
 ): { title: string; dueDate: string; dueTime: string; priority: Priority } | null {
   let title = text.trim();
   if (!title) return null;
   let priority: Priority = 'medium';
-  if (/\s!high\b/i.test(title)) {
-    priority = 'high';
-    title = title.replace(/\s!high\b/i, '');
-  } else if (/\s!(important|medium)\b/i.test(title)) {
-    priority = 'medium';
-    title = title.replace(/\s!(important|medium)\b/i, '');
-  } else if (/\s!low\b/i.test(title)) {
-    priority = 'low';
-    title = title.replace(/\s!low\b/i, '');
-  }
+  let priorityFound = false;
+  title = title.replace(/(^|\s)!([a-z0-9]+)\b/gi, (match, lead: string, token: string) => {
+    const mapped = PRIORITY_TOKENS[token.toLowerCase()];
+    if (!mapped) return match;
+    if (!priorityFound) {
+      priority = mapped;
+      priorityFound = true;
+    }
+    return lead;
+  });
 
   const date = new Date();
-  const weekday = title.match(/\b(mon|tue|wed|thu|fri|sat|sun)(day)?\b/i);
+  const weekday = title.match(
+    /\b(mon(?:day)?|tue(?:sday|s)?|wed(?:nesday)?|thu(?:rsday|rs)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b/i,
+  );
   if (weekday) {
-    const names = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'];
-    const target = names.indexOf(weekday[1]?.toLowerCase().slice(0, 3) ?? '');
+    const target = WEEKDAY_NAMES.indexOf(
+      weekday[1]!.toLowerCase().slice(0, 3) as (typeof WEEKDAY_NAMES)[number],
+    );
     if (target >= 0) {
       let delta = (target - date.getDay() + 7) % 7;
       if (delta === 0) delta = 7;
       date.setDate(date.getDate() + delta);
     }
-    title = title.replace(weekday[0], '');
+    title = title.replace(weekday[0], ' ');
   }
-  let dueTime = '';
-  const time = title.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-  if (time) {
-    const hour = (Number(time[1]) % 12) + ((time[3] ?? '').toLowerCase() === 'pm' ? 12 : 0);
-    dueTime = `${String(hour).padStart(2, '0')}:${time[2] ?? '00'}`;
-    title = title.replace(time[0] ?? '', '');
-  }
+
+  const time = extractQuickAddTime(title);
+  title = time.title;
   return {
     title: title.replace(/\s+/g, ' ').trim(),
     dueDate: format(date, 'yyyy-MM-dd'),
-    dueTime,
+    dueTime: time.dueTime,
     priority,
   };
 }
@@ -150,13 +110,26 @@ export function DeadlinesPage() {
   const [filter, setFilter] = useState<'All' | 'Overdue' | 'Today' | 'Upcoming'>('All');
   const [groupBy, setGroupBy] = useState('Due date');
   const [selected, setSelected] = useState<Deadline | null>(null);
-  const [editTitle, setEditTitle] = useState('OS assignment 3');
-  const [checked, setChecked] = useState<Record<string, boolean>>({});
+  const [editTitle, setEditTitle] = useState('');
+  const [editDueDate, setEditDueDate] = useState('');
+  const [editDueTime, setEditDueTime] = useState('');
+  const [editPriority, setEditPriority] = useState<Priority>('medium');
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const [editError, setEditError] = useState<string | null>(null);
 
   const active = useMemo(
-    () => sortDeadlines(selectActiveDeadlines(deadlines.items)),
+    () => sortDeadlines(deadlines.items.filter((deadline) => !deadline.completed)),
     [deadlines.items],
   );
+
+  const bindEditor = (deadline: Deadline) => {
+    setSelected(deadline);
+    setEditTitle(deadline.title);
+    setEditDueDate(deadline.dueDate);
+    setEditDueTime(deadline.dueTime);
+    setEditPriority(deadline.priority);
+    setEditError(null);
+  };
 
   // Keep the editor bound to a real row whenever one exists. A stale selection
   // was the reason the editor could show a deadline while Save said none was
@@ -167,50 +140,87 @@ export function DeadlinesPage() {
       return;
     }
     if (!selected || !active.some((item) => item.id === selected.id)) {
-      setSelected(active[0]!);
-      setEditTitle(active[0]!.title);
+      const first = active[0]!;
+      setSelected(first);
+      setEditTitle(first.title);
+      setEditDueDate(first.dueDate);
+      setEditDueTime(first.dueTime);
+      setEditPriority(first.priority);
     }
   }, [active, selected]);
 
   const selectRow = (row: Row) => {
     if (!row.deadline) return;
-    setSelected(row.deadline);
-    setEditTitle(row.deadline.title);
+    bindEditor(row.deadline);
   };
 
-  const groups: { heading: string; rows: Row[] }[] = active.length
-    ? [
-        {
-          heading: 'Active deadlines',
-          rows: active.map((deadline) => ({
-            id: deadline.id,
-            title: deadline.title,
-            meta: `· ${deadline.subject}${deadline.dueTime ? ` · ${deadline.dueTime}` : ''} · ${format(parseISO(deadline.dueDate), 'd MMM')}`,
-            chips: [
-              { tone: PRIORITY_TONE[deadline.priority], label: `${deadline.priority} priority` },
-              {
-                tone: deadlineStatus(deadline) === 'overdue' ? 'hp' : 'am',
-                label: deadlineStatus(deadline),
-              },
-            ],
-            deadline,
-          })),
-        },
+  const groups: { heading: string; rows: Row[] }[] = useMemo(() => {
+    const headings: Record<string, Deadline[]> = {
+      Overdue: [],
+      Today: [],
+      Tomorrow: [],
+      Upcoming: [],
+    };
+    active
+      .filter((deadline) => {
+        if (filter === 'All') return true;
+        const status = deadlineStatus(deadline);
+        if (filter === 'Upcoming') return status === 'tomorrow' || status === 'upcoming';
+        return status === filter.toLowerCase();
+      })
+      .forEach((deadline) => {
+        const status = deadlineStatus(deadline);
+        const heading =
+          status === 'overdue'
+            ? 'Overdue'
+            : status === 'today'
+              ? 'Today'
+              : status === 'tomorrow'
+                ? 'Tomorrow'
+                : 'Upcoming';
+        headings[heading]!.push(deadline);
+      });
+    const rowFor = (deadline: Deadline): Row => ({
+      id: deadline.id,
+      title: deadline.title,
+      meta: [
+        deadline.subject,
+        format(parseISO(deadline.dueDate), 'd MMM'),
+        deadline.dueTime,
+        relativeDue(deadline),
       ]
-    : filter === 'Overdue' || filter === 'Today'
-      ? SAMPLE_ROWS.filter((group) =>
-          filter === 'Overdue' ? group.heading === 'Overdue' : group.heading === 'Today & tomorrow',
-        )
-      : SAMPLE_ROWS;
+        .filter(Boolean)
+        .join(' · '),
+      chips: [
+        { tone: PRIORITY_TONE[deadline.priority], label: `${deadline.priority} priority` },
+        {
+          tone: deadlineStatus(deadline) === 'overdue' ? 'hp' : 'am',
+          label: deadlineStatus(deadline),
+        },
+      ],
+      deadline,
+    });
+    const grouped = Object.entries(headings)
+      .filter(([, deadlines]) => deadlines.length > 0)
+      .map(([heading, deadlines]) => ({ heading, rows: deadlines.map(rowFor) }));
+    if (filter === 'All') {
+      const completed = sortDeadlines(deadlines.items.filter((deadline) => deadline.completed));
+      if (completed.length) grouped.push({ heading: 'Completed', rows: completed.map(rowFor) });
+    }
+    return grouped;
+  }, [active, deadlines.items, filter]);
 
   const addQuick = () => {
     const parsed = parseQuickAdd(quick);
-    if (!parsed) return;
+    if (!parsed || !parsed.title.trim()) {
+      setQuickError('Deadline title is required.');
+      return;
+    }
     const item = newDeadline({ ...parsed, subject: '', description: '' });
     deadlines.add(item);
-    setSelected(item);
-    setEditTitle(item.title);
+    bindEditor(item);
     setQuick('');
+    setQuickError(null);
     toast({ message: 'Deadline added', tone: 'success' });
   };
 
@@ -218,14 +228,35 @@ export function DeadlinesPage() {
     // With no stored deadline the editor is an intentional UI placeholder;
     // saving it must not claim a selection failure.
     if (!selected) return;
-    deadlines.update(selected.id, { title: editTitle });
+    const title = editTitle.trim();
+    if (!title) {
+      setEditError('Deadline title is required.');
+      return;
+    }
+    if (!isResolvableDayKey(editDueDate)) {
+      setEditError('Pick a valid due date.');
+      return;
+    }
+    const dueTimeInput = editDueTime.trim();
+    const dueTimeMinutes = dueTimeInput ? toMinutes(dueTimeInput) : 0;
+    if (dueTimeMinutes === null) {
+      setEditError('Enter a valid due time (HH:mm).');
+      return;
+    }
+    deadlines.update(selected.id, {
+      title,
+      dueDate: editDueDate,
+      dueTime: dueTimeInput ? fromMinutes(dueTimeMinutes) : '',
+      priority: editPriority,
+    });
     setSelected(null);
+    setEditError(null);
     toast({ message: 'Deadline saved', tone: 'success' });
   };
 
-  const remove = () => {
-    if (!selected) return;
-    const removed = deadlines.remove(selected.id);
+  const remove = (deadline = selected) => {
+    if (!deadline) return;
+    const removed = deadlines.remove(deadline.id);
     setSelected(null);
     if (removed)
       toast({
@@ -241,7 +272,9 @@ export function DeadlinesPage() {
       <SectionNav items={PLAN_NAV} active="/deadlines" />
       <div className="wh">
         <div>
-          <div className="eb">2 overdue · 3 due this week</div>
+          <div className="eb">
+            {active.length} active deadline{active.length === 1 ? '' : 's'}
+          </div>
           <h2 className="t">Deadlines</h2>
         </div>
         <span className="sp" />
@@ -258,7 +291,10 @@ export function DeadlinesPage() {
             placeholder="Quick add: OS assignment fri 6pm !high"
             style={{ margin: 0, borderRadius: 999 }}
             value={quick}
-            onChange={(event) => setQuick(event.target.value)}
+            onChange={(event) => {
+              setQuick(event.target.value);
+              setQuickError(null);
+            }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
@@ -266,6 +302,11 @@ export function DeadlinesPage() {
               }
             }}
           />
+          {quickError && (
+            <p role="alert" style={{ margin: '6px 0 0', color: 'var(--sd-danger)' }}>
+              {quickError}
+            </p>
+          )}
         </div>
         <Segmented
           options={['All', 'Overdue', 'Today', 'Upcoming'] as const}
@@ -291,26 +332,25 @@ export function DeadlinesPage() {
 
       <div className="cols a21" style={{ marginTop: 0 }}>
         <Panel style={{ margin: 0 }}>
+          <h3>Active deadlines</h3>
+          {groups.length === 0 && (
+            <p className="text-subtle py-1 text-sm">No deadlines in this view.</p>
+          )}
           {groups.map((group) => (
             <div key={group.heading}>
               <h3 style={group.heading !== groups[0]?.heading ? { marginTop: 20 } : undefined}>
                 {group.heading}
               </h3>
               {group.rows.map((row) => (
-                <div
-                  className="rw c"
-                  key={row.id}
-                  style={row.id === 's3' ? { outline: '1px solid #ffb02e' } : undefined}
-                >
+                <div className="rw c" key={row.id}>
                   <input
                     type="checkbox"
-                    checked={row.deadline ? row.deadline.completed : (checked[row.id] ?? false)}
-                    aria-label={`Mark “${row.title}” as done`}
-                    onChange={(event) => {
-                      setChecked((state) => ({ ...state, [row.id]: event.target.checked }));
-                      if (row.deadline && event.target.checked)
-                        deadlines.update(row.deadline.id, { completed: true });
-                    }}
+                    checked={row.deadline?.completed ?? false}
+                    aria-label={`${row.deadline?.completed ? 'Reopen' : 'Mark'} “${row.title}” as ${row.deadline?.completed ? 'open' : 'done'}`}
+                    onChange={(event) =>
+                      row.deadline &&
+                      deadlines.update(row.deadline.id, { completed: event.target.checked })
+                    }
                   />
                   <button
                     type="button"
@@ -320,12 +360,27 @@ export function DeadlinesPage() {
                   >
                     {row.title} <span className="eb">{row.meta}</span>
                   </button>
-                  {row.id === 's3' && <Icon name="bell" />}
                   {row.chips.map((chip, index) => (
                     <Chip key={`${chip.label}-${index}`} tone={chip.tone}>
                       {chip.label}
                     </Chip>
                   ))}
+                  {row.deadline && (
+                    <Pill
+                      dark
+                      small
+                      onClick={() =>
+                        deadlines.update(row.deadline!.id, { completed: !row.deadline!.completed })
+                      }
+                    >
+                      {row.deadline.completed ? 'Reopen' : 'Complete'}
+                    </Pill>
+                  )}
+                  {row.deadline && (
+                    <IB label={`Delete ${row.title}`} onClick={() => remove(row.deadline)}>
+                      <Icon name="close" />
+                    </IB>
+                  )}
                 </div>
               ))}
             </div>
@@ -342,63 +397,70 @@ export function DeadlinesPage() {
             }
             style={{ marginBottom: 0 }}
           />
-          <label className="f">
-            Title
-            <input
-              value={selected ? editTitle : 'OS assignment 3'}
-              onChange={(event) => setEditTitle(event.target.value)}
-            />
-          </label>
-          <label className="f">
-            Subject
-            <select defaultValue="Operating Systems">
-              <option>Operating Systems</option>
-              <option>DBMS</option>
-            </select>
-          </label>
-          <label className="f">
-            Linked exam
-            <select defaultValue="OS exam · 15 Dec">
-              <option>OS exam · 15 Dec</option>
-              <option>None</option>
-            </select>
-          </label>
-          <label className="f">
-            Due
-            <input defaultValue="7 Dec 2026, 18:00" />
-          </label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <label className="f">
-              Priority
-              <select>
-                <option>High priority</option>
-                <option>Important</option>
-              </select>
-            </label>
-            <label className="f">
-              Reminder
-              <select>
-                <option>1 day before</option>
-                <option>2 hours before</option>
-              </select>
-            </label>
-          </div>
-          <h3 style={{ marginTop: 18 }}>Subtasks</h3>
-          <label className="rw c">
-            <input type="checkbox" defaultChecked />
-            <span className="g1">Q1–Q5</span>
-          </label>
-          <label className="rw c">
-            <input type="checkbox" defaultChecked />
-            <span className="g1">Q6–Q8</span>
-          </label>
-          <label className="rw c">
-            <input type="checkbox" />
-            <span className="g1">Proofread &amp; submit</span>
-          </label>
+          {!selected ? (
+            <p className="text-subtle py-1 text-sm">Select a deadline to edit.</p>
+          ) : (
+            <>
+              <label className="f">
+                Title
+                <input
+                  value={editTitle}
+                  onChange={(event) => {
+                    setEditTitle(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Due date
+                <input
+                  type="date"
+                  value={editDueDate}
+                  onChange={(event) => {
+                    setEditDueDate(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Due time
+                <input
+                  type="text"
+                  placeholder="HH:mm (optional)"
+                  value={editDueTime}
+                  onChange={(event) => {
+                    setEditDueTime(event.target.value);
+                    if (editError) setEditError(null);
+                  }}
+                />
+              </label>
+              <label className="f">
+                Priority
+                <select
+                  value={editPriority}
+                  onChange={(event) => setEditPriority(event.target.value as Priority)}
+                >
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+              <p className="eb" style={{ marginTop: 12 }}>
+                {selected.subject} · {format(parseISO(selected.dueDate), 'd MMM')}
+                {selected.dueTime ? ` · ${selected.dueTime}` : ''} · {selected.priority} priority
+              </p>
+              {editError && (
+                <p role="alert" style={{ color: 'var(--sd-danger)' }}>
+                  {editError}
+                </p>
+              )}
+            </>
+          )}
           <p style={{ marginTop: 18 }}>
-            <Pill onClick={save}>Save</Pill>{' '}
-            <Pill dark onClick={remove}>
+            <Pill onClick={save} disabled={!selected}>
+              Save
+            </Pill>{' '}
+            <Pill dark onClick={() => remove()} disabled={!selected}>
               Delete
             </Pill>
           </p>

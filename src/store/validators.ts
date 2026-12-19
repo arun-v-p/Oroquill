@@ -18,6 +18,7 @@ const isStr = (v: unknown): v is string => typeof v === 'string';
 export function isValidTask(v: unknown): boolean {
   if (!isRecord(v) || !isStr(v.id) || !isStr(v.title) || typeof v.completed !== 'boolean')
     return false;
+  if (v.createdAt !== undefined && !isStr(v.createdAt)) return false;
   if (v.estimatedMinutes !== undefined && !isValidMinutes(v.estimatedMinutes)) return false;
   if (v.actualFocusMinutes !== undefined && !isValidMinutes(v.actualFocusMinutes)) return false;
   if (v.subtasks !== undefined && (!Array.isArray(v.subtasks) || !v.subtasks.every(isValidSubtask)))
@@ -67,6 +68,17 @@ export function isValidExamTimetableEntry(v: unknown): boolean {
 
 export function isValidNote(v: unknown): boolean {
   return isRecord(v) && isStr(v.id) && isStr(v.title);
+}
+
+export function isValidExamNote(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    (v.examId === null || isStr(v.examId)) &&
+    isStr(v.text) &&
+    isStr(v.createdAt) &&
+    isStr(v.updatedAt)
+  );
 }
 
 export function isValidMaterialSubject(v: unknown): boolean {
@@ -159,6 +171,7 @@ export function isValidCalendarEvent(v: unknown): boolean {
   )
     return false;
   if (v.endDate < v.startDate || (v.uid !== undefined && !isStr(v.uid))) return false;
+  if (v.category !== undefined && !isStr(v.category)) return false;
   if (v.allDay) return v.startTime === undefined && v.endTime === undefined;
   return (
     isStr(v.startTime) &&

@@ -61,8 +61,6 @@ describe('Exam Timetable page', () => {
     await screen.findByText('Linear Algebra');
 
     await user.click(screen.getByRole('button', { name: 'Delete Linear Algebra' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete this exam?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(screen.queryByText('Linear Algebra')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Linear Algebra')).toBeInTheDocument();
@@ -80,7 +78,8 @@ describe('Exam Timetable page', () => {
       date: '2030-02-03',
     });
     await submitAdd(user);
-    expect(await screen.findByText(/PHY202/)).toBeInTheDocument();
+    const group = screen.getByRole('region', { name: 'Semester S4' });
+    expect(await within(group).findByText(/PHY202/)).toBeInTheDocument();
     expect(screen.getByText('IV')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Mark Physics II completed' }));
@@ -91,7 +90,7 @@ describe('Exam Timetable page', () => {
     await user.clear(courseCode);
     await user.type(courseCode, 'PHY203');
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
-    expect(await screen.findByText(/PHY203/)).toBeInTheDocument();
+    expect(await within(group).findByText(/PHY203/)).toBeInTheDocument();
     expect(screen.getByText('Completed')).toBeInTheDocument();
   });
 
