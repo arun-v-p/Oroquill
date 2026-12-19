@@ -23,6 +23,8 @@ declare
   rule text;
   val text := doc #>> '{}';
   n numeric;
+  parts text[];
+  labels text[];
 begin
   if doc is null then return false; end if;
   if right(kind,2) = '[]' then
@@ -45,11 +47,11 @@ begin
   if jsonb_typeof(doc) = 'string' then
     case kind
       when 'string' then return true;
-      when 'id','nullableId' then return length(val) <= 200 and val ~ '[^[:space:]]';
+      when 'id','nullableId' then return length(val) <= 200 and length(btrim(val,U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF')) > 0;
       when 'time','dueTime' then
         return (kind='dueTime' and val='') or val ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$';
       when 'date','instant','local' then
-        if left(val,10) !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then return false; end if;
+        if left(val,4)='0000' or left(val,10) !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then return false; end if;
         perform left(val,10)::date;
         return case kind
           when 'date' then length(val)=10
@@ -61,7 +63,17 @@ begin
       when 'status' then return val in ('active','completed','archived');
       when 'fileKind' then return val in ('pdf','md','txt','docx');
       when 'theme' then return val in ('light','dark','system');
-      when 'url' then return val ~* '^https?://[^/@?#[:space:]\\]+([/?#].*)?$';
+      when 'url' then
+        if val collate "C" ~ '[^!-~]|\\' then return false; end if;
+        parts := regexp_match(val collate "C",'^https?://([a-z0-9-]+(?:[.][a-z0-9-]+)*)(?::([0-9]{1,5}))?(?:[/?#].*)?$','i');
+        if parts is null or parts[2]::integer > 65535 then return false; end if;
+        labels := string_to_array(lower(parts[1] collate "C"),'.');
+        if parts[1] ~ '^[0-9.]+$' then
+          return cardinality(labels)=4 and not exists (
+            select from unnest(labels) l where case when l ~ '^(0|[1-9][0-9]{0,2})$' then l::integer>255 else true end);
+        end if;
+        return labels[cardinality(labels)] !~ '^([0-9]+|0x[0-9a-f]*)$' and not exists (
+          select from unnest(labels) l where l like 'xn--%' or l collate "C" !~ '^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$');
       else return false;
     end case;
   end if;
@@ -148,6 +160,7 @@ begin
   end if;
 
   -- S1b provisions one head per enabled account. Serialize even first inserts and retries.
+  if p_scope='focus_sessions' then p_item_id := lower(p_item_id); end if;
   perform h.head from public.f18_heads h where h.user_id = actor for update;
   if not found then
     raise insufficient_privilege using message = 'Record sync unavailable';

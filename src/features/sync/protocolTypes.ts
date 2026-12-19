@@ -1,4 +1,13 @@
-import { instant, object, uuid, validRecord, type Payloads, type Scope } from './protocolPayloads';
+import {
+  id,
+  isScope,
+  instant,
+  object,
+  uuid,
+  validRecord,
+  type Payloads,
+  type Scope,
+} from './protocolPayloads';
 export type { Scope, Payloads } from './protocolPayloads';
 export { isScope } from './protocolPayloads';
 
@@ -70,7 +79,13 @@ export function parseMutation(value: unknown): MutationRequest {
   );
   const base = parseRevision(value.base_revision);
   if (value.scope === 'focus_sessions' && !value.deleted) check(base === '0');
-  return value as MutationRequest;
+  const mutation = value as MutationRequest;
+  return {
+    ...mutation,
+    op_id: mutation.op_id.toLowerCase(),
+    record_id:
+      mutation.scope === 'focus_sessions' ? mutation.record_id.toLowerCase() : mutation.record_id,
+  };
 }
 export function parseReceipt(value: unknown, request?: MutationRequest): MutationReceipt {
   fields(value, ['op_id', 'outcome', 'revision']);
@@ -81,14 +96,14 @@ export function parseReceipt(value: unknown, request?: MutationRequest): Mutatio
   );
   if (value.outcome !== 'conflict') check(revision !== '0');
   if (request) {
-    check(request.op_id === value.op_id);
+    check(request.op_id.toLowerCase() === value.op_id.toLowerCase());
     if (value.outcome === 'applied')
       check(
         compareRevisions(revision, request.base_revision) > 0 &&
           (!request.deleted || request.base_revision !== '0'),
       );
   }
-  return { op_id: value.op_id, outcome: value.outcome, revision };
+  return { op_id: value.op_id.toLowerCase(), outcome: value.outcome, revision };
 }
 export function parsePullRequest(value: unknown): PullRequest {
   fields(value, ['cursor', 'limit']);
@@ -109,7 +124,8 @@ function parseRow(value: unknown): PullRecord {
   check(revision !== '0');
   return {
     scope: value.scope,
-    record_id: value.item_id,
+    record_id:
+      value.scope === 'focus_sessions' ? String(value.item_id).toLowerCase() : value.item_id,
     revision,
     changed_at: value.changed_at,
     deleted_at: value.deleted_at,
@@ -118,7 +134,13 @@ function parseRow(value: unknown): PullRecord {
   } as PullRecord;
 }
 // Decode S0 wire names only here. The cursor follows the last observed row, never a receipt.
-export function parsePullResponse(value: unknown, request: PullRequest): PullResponse {
+export type QuarantinedRow = { scope: string; record_id: string; revision: Revision; raw: unknown };
+export function parsePullResponse(
+  value: unknown,
+  request: PullRequest,
+  quarantine?: QuarantinedRow[],
+  snapshot = false,
+): PullResponse {
   const { cursor, limit } = parsePullRequest(request);
   fields(value, ['head', 'floor', 'next', 'more', 'rows']);
   const head = parseRevision(value.head),
@@ -126,12 +148,41 @@ export function parsePullResponse(value: unknown, request: PullRequest): PullRes
     next = parseRevision(value.next);
   check(compareRevisions(floor, head) <= 0);
   if (cursor !== null)
-    check(compareRevisions(cursor, floor) >= 0 && compareRevisions(cursor, head) <= 0);
+    check(
+      (snapshot || compareRevisions(cursor, floor) >= 0) && compareRevisions(cursor, head) <= 0,
+    );
   check(typeof value.more === 'boolean' && Array.isArray(value.rows) && value.rows.length <= limit);
-  const records = Array.from(value.rows, parseRow);
+  const records: PullRecord[] = [];
+  const rows = Array.from(value.rows, (raw) => {
+    try {
+      const row = parseRow(raw);
+      records.push(row);
+      return row;
+    } catch (error) {
+      if (
+        !quarantine ||
+        !object(raw) ||
+        !isScope(raw.scope) ||
+        !id(raw.item_id) ||
+        raw.deleted_at !== null ||
+        !instant(raw.changed_at) ||
+        !('payload' in raw)
+      )
+        throw error;
+      const rejected = {
+        scope: raw.scope,
+        record_id: raw.scope === 'focus_sessions' ? raw.item_id.toLowerCase() : raw.item_id,
+        revision: parseRevision(raw.revision),
+        raw,
+      };
+      quarantine.push(rejected);
+      return rejected;
+    }
+  });
+
   let previous = cursor ?? parseRevision('0');
   const seen = new Set<string>();
-  for (const row of records) {
+  for (const row of rows) {
     const key = row.scope + ':' + row.record_id;
     check(
       !seen.has(key) &&
@@ -141,14 +192,14 @@ export function parsePullResponse(value: unknown, request: PullRequest): PullRes
     seen.add(key);
     previous = row.revision;
   }
-  check(next === (records.length ? previous : head));
-  check(value.more ? records.length === limit && compareRevisions(next, head) < 0 : next === head);
+  check(next === (rows.length ? previous : head));
+  check(value.more ? rows.length === limit && compareRevisions(next, head) < 0 : next === head);
   return { head, floor, next_cursor: next, has_more: value.more, records };
 }
 export function parseAckRequest(value: unknown): AckRequest {
   fields(value, ['device_id', 'cursor']);
   check(uuid(value.device_id));
-  return { device_id: value.device_id, cursor: parseRevision(value.cursor) };
+  return { device_id: value.device_id.toLowerCase(), cursor: parseRevision(value.cursor) };
 }
 export function parseAckResponse(value: unknown, request: AckRequest): AckResponse {
   fields(value, ['ack_revision']);

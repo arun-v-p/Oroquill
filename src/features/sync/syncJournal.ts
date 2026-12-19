@@ -63,6 +63,7 @@ export type JournalEntry = Schedule & {
   request: MutationRequest;
   attempt_count: number;
   lease_until: number | null;
+  reconciledRevision?: Revision;
 };
 
 function natural(n: unknown): n is number {
@@ -116,6 +117,7 @@ const pending = {
 function validEntry(id: string, raw: unknown): raw is JournalEntry {
   if (!object(raw) || !natural(raw.attempt_count)) return false;
   try {
+    if (raw.reconciledRevision !== undefined) parseRevision(raw.reconciledRevision);
     if (parseMutation(raw.request).op_id !== id) return false;
   } catch {
     return false;
@@ -148,6 +150,7 @@ export class JournalRecoveryError extends Error {}
 
 export function createSyncJournal(storage: JournalStorage, profile: string, device: string) {
   if (!profile.trim() || !uuid(device)) throw new TypeError('Invalid journal identity');
+  device = device.toLowerCase();
   const key = JSON.stringify(['f18', profile, device]);
   function access<T>(change: (state: Snapshot) => T, write = true) {
     return storage.transact(key, (raw) => {
@@ -184,11 +187,12 @@ export function createSyncJournal(storage: JournalStorage, profile: string, devi
     if (!validEntry(id, value)) throw new JournalRecoveryError('Missing or damaged operation');
     return value;
   }
-  function settle(id: string, attempt: number, schedule: Schedule) {
+  function settle(id: string, attempt: number, schedule: Schedule, revision?: Revision) {
     return access((state) => {
       const op = entry(state, id);
       if (op.status !== 'in_flight' || op.attempt_count !== attempt)
         throw new Error('Stale journal attempt');
+      if (revision !== undefined) op.reconciledRevision = parseRevision(revision);
       Object.assign(op, schedule, { lease_until: null });
     });
   }
@@ -212,6 +216,22 @@ export function createSyncJournal(storage: JournalStorage, profile: string, devi
         if (Object.prototype.hasOwnProperty.call(state.entries, copy.op_id))
           throw new Error('Operation ID already journaled');
         state.entries[copy.op_id] = { request: copy, ...pending, attempt_count: 0 };
+      });
+    },
+    checkpoint(cursor: Revision, expected: Revision, completed: string[]) {
+      return access((state) => {
+        if (state.cursor !== expected) throw new JournalRecoveryError('Concurrent cursor change');
+        state.cursor = parseRevision(cursor);
+        for (const id of completed) {
+          const op = state.entries[id];
+          if (
+            validEntry(id, op) &&
+            op.status === 'completed' &&
+            op.reconciledRevision !== undefined &&
+            compareRevisions(cursor, op.reconciledRevision) >= 0
+          )
+            delete state.entries[id];
+        }
       });
     },
     advanceCursor(cursor: string) {
@@ -244,8 +264,13 @@ export function createSyncJournal(storage: JournalStorage, profile: string, devi
         return null;
       });
     },
-    complete(id: string, attempt: number) {
-      return settle(id, attempt, { status: 'completed', next_retry_at: null, last_error: null });
+    complete(id: string, attempt: number, revision?: Revision) {
+      return settle(
+        id.toLowerCase(),
+        attempt,
+        { status: 'completed', next_retry_at: null, last_error: null },
+        revision,
+      );
     },
     async fail(id: string, attempt: number, reason: RetryReason, now: number, jitter = 0) {
       return settle(id, attempt, retrySchedule(reason, attempt, now, jitter));

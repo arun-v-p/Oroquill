@@ -44,6 +44,34 @@ function physicalKey(profileId: StorageProfileId, key: string): string {
     : key;
 }
 
+const restores = new Set<StorageProfileId>();
+const epochs = new Map<StorageProfileId, number>();
+export const persistenceEpoch = (id: StorageProfileId) => epochs.get(id) ?? 0;
+export const restoreKey = (id: StorageProfileId) => 'sd-restore:' + JSON.stringify(id);
+export function restoring(id: StorageProfileId) {
+  return restores.has(id) || backend.getItem(restoreKey(id)) !== null;
+}
+export function suspendPersistence(id: StorageProfileId) {
+  if (restoring(id)) throw new Error('A restore is already in progress.');
+  restores.add(id);
+  epochs.set(id, persistenceEpoch(id) + 1);
+  return () => {
+    restores.delete(id);
+  };
+}
+const flushers = new Set<(profile: StorageProfileId) => void>();
+export function registerFlush(fn: (profile: StorageProfileId) => void) {
+  flushers.add(fn);
+  return () => {
+    flushers.delete(fn);
+  };
+}
+export function flushProfile(id: StorageProfileId) {
+  if (restoring(id)) throw new Error('Restore in progress.');
+  for (const flush of flushers) flush(id);
+}
+let generation = 0;
+export const profileGeneration = () => generation;
 let activeProfileId: StorageProfileId = null;
 
 export function getActiveStorageProfile(): StorageProfileId {
@@ -54,7 +82,11 @@ export function setActiveStorageProfile(profileId: StorageProfileId): void {
   if (profileId !== null && (profileId.length === 0 || profileId.length > 200)) {
     throw new Error('The active StudyDesk profile ID is invalid.');
   }
-  activeProfileId = profileId;
+  if (activeProfileId !== profileId) {
+    if (!restoring(activeProfileId)) flushProfile(activeProfileId);
+    generation++;
+    activeProfileId = profileId;
+  }
 }
 
 export function getProfileStorageKey(
@@ -83,6 +115,8 @@ class ProfileStorage implements SafeStorage {
   }
 
   setItem(key: string, value: string): boolean {
+    if (this.getProfileId === getActiveStorageProfile && restoring(this.getProfileId()))
+      return false;
     return this.backend.setItem(physicalKey(this.getProfileId(), key), value);
   }
 
@@ -170,6 +204,12 @@ class MemoryStorage implements SafeStorage {
   }
 }
 
+// A sticky degradation warning protects cleanup. Explicit restores also
+// need to distinguish a fresh read failure from a prior quota warning.
+let failures = 0;
+export function storageFailureCount() {
+  return failures;
+}
 class DomStorage implements SafeStorage {
   private degraded: string | null = null;
   private fallback: MemoryStorage | null = null;
@@ -191,6 +231,7 @@ class DomStorage implements SafeStorage {
       s.removeItem(probe);
       return s;
     } catch (err) {
+      failures++;
       this.degraded = describe(err);
       return null;
     }
@@ -207,6 +248,7 @@ class DomStorage implements SafeStorage {
     try {
       return s.getItem(key);
     } catch (err) {
+      failures++;
       this.degraded = describe(err);
       return this.memory().getItem(key);
     }
@@ -223,6 +265,7 @@ class DomStorage implements SafeStorage {
       s.setItem(key, value);
       return true;
     } catch (err) {
+      failures++;
       this.degraded = describe(err);
       console.error(`[studydesk] could not persist "${key}"`, err);
       // Keep the app working for this session even though the write was lost.
@@ -241,6 +284,7 @@ class DomStorage implements SafeStorage {
       s.removeItem(key);
       return true;
     } catch (err) {
+      failures++;
       this.degraded = describe(err);
       return false;
     }

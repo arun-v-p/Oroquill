@@ -11,6 +11,9 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  persistenceEpoch,
+  registerFlush,
+  restoring,
   getActiveStorageProfile,
   getProfileStorageKey,
   storageForProfile,
@@ -196,6 +199,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   });
   const setPersistentState = useCallback<React.Dispatch<React.SetStateAction<T>>>(
     (action) => {
+      if (restoring(profileId)) return;
       const next =
         typeof action === 'function' ? (action as (previous: T) => T)(stateRef.current) : action;
       stateRef.current = next;
@@ -207,12 +211,34 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       });
       setStateInternal(next);
     },
-    [profileStorageKey],
+    [profileId, profileStorageKey],
   );
 
   // Debounced write; surfaces quota failures instead of swallowing them.
   useEffect(() => {
+    const epoch = persistenceEpoch(profileId);
+    const unregister = registerFlush((target) => {
+      if (target !== profileId || !pendingRef.current || epoch !== persistenceEpoch(profileId))
+        return;
+      const value = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
+      if (isUnsupportedStorageKey(profileStorageKey) || !profileStorage.setItem(key, value))
+        throw storageFailureError(profileStorage.reason);
+      pendingRef.current = false;
+      inMemoryPersistentValues.set(profileStorageKey, {
+        value,
+        pending: false,
+        owner: registryOwner.current,
+      });
+      announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
+    });
     const id = window.setTimeout(() => {
+      if (
+        epoch !== persistenceEpoch(profileId) ||
+        restoring(profileId) ||
+        getActiveStorageProfile() !== profileId
+      )
+        return;
+
       if (isUnsupportedStorageKey(profileStorageKey)) {
         onErrorRef.current?.(
           new Error('This record uses a newer StudyDesk format; reload with an updated app.'),
@@ -242,7 +268,10 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       });
       announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     }, debounceMs);
-    return () => window.clearTimeout(id);
+    return () => {
+      unregister();
+      window.clearTimeout(id);
+    };
   }, [key, profileId, profileStorage, profileStorageKey, state, debounceMs]);
 
   // Cross-tab sync.
@@ -289,6 +318,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       // A hook must not hydrate from its own write; that creates a write loop.
       if (detail.sourceId === registryOwner.current) return;
       const current = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
+      pendingRef.current = false;
       if (detail.value === current) return;
       if (detail.value === null) {
         const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });

@@ -47,13 +47,17 @@ const nullable =
     v === null || check(v);
 export const uuid = (v: unknown): v is string =>
   string(v) && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(v);
-const id = (v: unknown): v is string =>
-  string(v) && v.trim().length > 0 && Array.from(v).length <= 200;
+export const id = (v: unknown): v is string =>
+  string(v) &&
+  v.trim().length > 0 &&
+  !v.includes('\0') &&
+  !/[\uD800-\uDFFF]/u.test(v) &&
+  Array.from(v).length <= 200;
 const time: Check = (v) => string(v) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(v);
 export const instant = (v: unknown): v is string =>
   string(v) &&
   /^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$/.test(v) &&
-  isResolvableDayKey(v.slice(0, 10)) &&
+  day(v.slice(0, 10)) &&
   Number.isFinite(Date.parse(v));
 const dates = { createdAt: instant, updatedAt: instant };
 const course = {
@@ -64,7 +68,7 @@ const course = {
   room: string,
   note: string,
 };
-const day = isResolvableDayKey;
+const day = (value: unknown) => isResolvableDayKey(value) && !value.startsWith('0000-');
 const preference = {
   displayName: string,
   theme: (v: unknown) => v === 'light' || v === 'dark' || v === 'system',
@@ -92,6 +96,25 @@ export interface Payloads {
   focus_sessions: { completedAt: string; localDay: string; focusSeconds: number };
 }
 export type Scope = keyof Payloads;
+// Shared ASCII wire grammar with matches_v1. Local resources can also use browser-supported international hosts.
+function syncUrl(value: unknown) {
+  if (!string(value) || /[^!-~]|\\/.test(value)) return false;
+  const match = /^https?:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)*)(?::([0-9]{1,5}))?(?:[/?#].*)?$/i.exec(
+    value,
+  );
+  if (!match || Number(match[2] ?? 0) > 65535) return false;
+  const labels = match[1]!.split('.');
+  if (labels.every((label) => /^\d+$/.test(label)))
+    return (
+      labels.length === 4 &&
+      labels.every((label) => String(Number(label)) === label && Number(label) <= 255)
+    );
+  return (
+    labels.every(
+      (label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label) && !/^xn--/i.test(label),
+    ) && !/^(?:\d+|0x[\da-f]*)$/i.test(labels[labels.length - 1]!)
+  );
+}
 const payloads: Record<Scope, Check> = {
   tasks: shape(
     {
@@ -128,7 +151,7 @@ const payloads: Record<Scope, Check> = {
     shape({
       id,
       title: string,
-      examAt: string,
+      examAt: (v) => string(v) && day(v.slice(0, 10)) && time(v.slice(11)),
       subjectIds: list(id),
       materialIds: list(id),
       targetSessionMinutes: natural,
@@ -171,7 +194,7 @@ const payloads: Record<Scope, Check> = {
     shape({
       id,
       title: string,
-      url: string,
+      url: syncUrl,
       description: string,
       subject: string,
       category: string,

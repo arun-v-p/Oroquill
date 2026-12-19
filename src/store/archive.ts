@@ -4,7 +4,7 @@ import { getActiveStorageProfile, type StorageProfileId } from '../lib/safeStora
 export const ARCHIVE_VERSION = 1;
 export const MAX_ARCHIVE_BYTES = 512 * 1024 * 1024;
 const enc = new TextEncoder();
-const dec = new TextDecoder();
+const dec = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 export type ArchiveProgress = {
   phase: 'preparing' | 'reading' | 'writing' | 'validating' | 'complete';
@@ -60,7 +60,7 @@ async function sha(bytes: Uint8Array) {
 }
 
 /** A standard store-only ZIP: no browser-specific serialization is used. */
-function makeZip(entries: Array<{ path: string; bytes: Uint8Array }>) {
+export function makeZip(entries: Array<{ path: string; bytes: Uint8Array }>) {
   const local: Uint8Array[] = [],
     central: Uint8Array[] = [];
   let offset = 0;
@@ -108,6 +108,11 @@ function makeZip(entries: Array<{ path: string; bytes: Uint8Array }>) {
     );
     offset += body.length;
   }
+  if (
+    entries.length > 65535 ||
+    offset + central.reduce((s, b) => s + b.length, 22) > MAX_ARCHIVE_BYTES
+  )
+    throw new Error('Archive exceeds safety limits.');
   const directory = join(central);
   const body = join([
     ...local,
@@ -132,35 +137,98 @@ export function readZip(bytes: Uint8Array) {
       break;
     }
   if (end < 0) throw new Error('The archive is missing its ZIP directory.');
-  const result = new Map<string, Uint8Array<ArrayBuffer>>(),
-    count = v.getUint16(end + 10, true);
-  let at = v.getUint32(end + 16, true);
-  for (let i = 0; i < count; i += 1) {
-    if (at + 46 > bytes.length || v.getUint32(at, true) !== 0x02014b50)
-      throw new Error('The ZIP directory is malformed.');
-    const method = v.getUint16(at + 10, true),
-      size = v.getUint32(at + 24, true),
-      nameLen = v.getUint16(at + 28, true),
-      extra = v.getUint16(at + 30, true),
-      comment = v.getUint16(at + 32, true),
-      local = v.getUint32(at + 42, true),
-      path = dec.decode(bytes.slice(at + 46, at + 46 + nameLen));
-    if (!path || path.includes('..') || result.has(path))
-      throw new Error('The archive contains duplicate or unsafe entry names.');
-    if (method !== 0 || local + 30 > bytes.length || v.getUint32(local, true) !== 0x04034b50)
-      throw new Error('This ZIP uses unsupported compression or is malformed.');
-    const dataAt = local + 30 + v.getUint16(local + 26, true) + v.getUint16(local + 28, true);
-    if (dataAt + size > bytes.length) throw new Error(`Archive entry "${path}" is truncated.`);
-    const content = bytes.slice(dataAt, dataAt + size) as Uint8Array<ArrayBuffer>;
-    if (crc32(content) !== v.getUint32(at + 16, true))
-      throw new Error(`Archive entry "${path}" is corrupt.`);
+  const u = (n: number) => v.getUint16(n, true),
+    d = (n: number) => v.getUint32(n, true);
+  const count = u(end + 10),
+    directory = d(end + 16);
+  if (
+    end + 22 !== bytes.length ||
+    d(end + 4) ||
+    u(end + 8) !== count ||
+    directory + d(end + 12) !== end ||
+    bytes.length > MAX_ARCHIVE_BYTES
+  )
+    throw new Error('Invalid ZIP directory.');
+  const ranges = new Map<string, { start: number; size: number; crc: number }>();
+  let at = directory,
+    next = 0,
+    total = 0;
+  // StudyDesk v1 writes contiguous store-only entries, in directory order.
+  for (let i = 0; i < count; i++) {
+    if (at + 46 > end || d(at) !== 0x02014b50) throw new Error('Malformed ZIP directory.');
+    const length = u(at + 28),
+      size = d(at + 24),
+      local = d(at + 42),
+      crc = d(at + 16),
+      start = local + 30 + length;
+    total += size;
+    if (
+      total > MAX_ARCHIVE_BYTES ||
+      length > 1024 ||
+      at + 46 + length > end ||
+      local !== next ||
+      start + size > directory ||
+      u(at + 8) ||
+      u(at + 10) ||
+      d(at + 20) !== size ||
+      u(at + 30) ||
+      u(at + 32) ||
+      u(at + 34) ||
+      d(local) !== 0x04034b50 ||
+      u(local + 6) ||
+      u(local + 8) ||
+      d(local + 14) !== crc ||
+      d(local + 18) !== size ||
+      d(local + 22) !== size ||
+      u(local + 26) !== length ||
+      u(local + 28)
+    )
+      throw new Error('Inconsistent or overlapping ZIP entries.');
+    const path = dec.decode(bytes.subarray(at + 46, at + 46 + length));
+    if (
+      path !== dec.decode(bytes.subarray(local + 30, start)) ||
+      ranges.has(path) ||
+      !(
+        path === 'manifest.json' ||
+        path === 'data.json' ||
+        /^attachments\/[A-Za-z0-9_.!~*'()%-]+$/.test(path)
+      ) ||
+      path === 'attachments/.' ||
+      path === 'attachments/..'
+    )
+      throw new Error('Duplicate or unsafe ZIP path.');
+    ranges.set(path, { start, size, crc });
+    next = start + size;
+    at += 46 + length;
+  }
+  if (at !== end || next !== directory) throw new Error('Invalid ZIP boundaries.');
+  const result = new Map<string, Uint8Array<ArrayBuffer>>();
+  for (const [path, { start, size, crc }] of ranges) {
+    const content = bytes.slice(start, start + size);
+    if (crc32(content) !== crc) throw new Error('Corrupt ZIP entry.');
     result.set(path, content);
-    at += 46 + nameLen + extra + comment;
   }
   return result;
 }
 const record = (x: unknown): Record<string, unknown> | null =>
   typeof x === 'object' && x !== null && !Array.isArray(x) ? (x as Record<string, unknown>) : null;
+function attachmentPath(id: string) {
+  const path = 'attachments/' + encodeURIComponent(id);
+  if (
+    !id ||
+    id === '.' ||
+    id === '..' ||
+    path.length > 1024 ||
+    /[/\\]/.test(id) ||
+    Array.from(id).some((c) => c.charCodeAt(0) < 32)
+  )
+    throw new Error('Unsafe attachment ID.');
+  return path;
+}
+function sizes(data: Record<string, unknown>) {
+  const files = record(record(data[MATERIALS_KEY])?.data)?.files;
+  return new Map(Array.isArray(files) ? files.map((f) => [f.blobId, f.sizeBytes]) : []);
+}
 export function attachmentIds(data: Record<string, unknown>) {
   const m = record(data[MATERIALS_KEY]),
     inner = record(m?.data),
@@ -181,6 +249,8 @@ export async function createArchive(
   profileId: StorageProfileId = getActiveStorageProfile(),
 ) {
   emit(onProgress, { phase: 'preparing', completed: 0, total: 0, message: 'Preparing backup…' });
+  const expected = sizes(data);
+  let total = 0;
   const ids = attachmentIds(data),
     attachments: ArchiveManifest['attachments'] = [],
     files: Array<{ path: string; bytes: Uint8Array }> = [];
@@ -199,7 +269,10 @@ export async function createArchive(
     const bytes = new Uint8Array(await blob.arrayBuffer());
     if (bytes.length > MAX_MATERIAL_SIZE_BYTES)
       throw new Error('An attachment exceeds the 50 MiB Study Materials limit.');
-    const path = `attachments/${encodeURIComponent(ids[i]!)}`;
+    total += bytes.length;
+    if (total > MAX_ARCHIVE_BYTES || expected.get(ids[i]) !== bytes.length)
+      throw new Error('Attachment size mismatch or archive too large.');
+    const path = attachmentPath(ids[i]!);
     attachments.push({
       blobId: ids[i]!,
       path,
@@ -263,25 +336,28 @@ export async function parseArchive(
     );
   if (
     !Array.isArray(manifest.entries) ||
+    manifest.entries.length !== 1 ||
+    manifest.entries[0]?.path !== 'data.json' ||
     !Array.isArray(manifest.attachments) ||
+    entries.size !== manifest.attachments.length + 2 ||
     payload.app !== 'studydesk'
   )
     throw new Error('The archive manifest is incomplete.');
+  const entry = manifest.entries[0]!;
+  if (dataBytes.length !== entry.size || (await sha(dataBytes)) !== entry.sha256)
+    throw new Error('Integrity check failed for data.json.');
   const seen = new Set<string>();
-  for (const item of manifest.entries) {
-    const content = entries.get(item.path);
-    if (
-      !content ||
-      seen.has(item.path) ||
-      content.length !== item.size ||
-      (await sha(content)) !== item.sha256
-    )
-      throw new Error(`Integrity check failed for ${item.path}.`);
-    seen.add(item.path);
-  }
   const data = validateData(payload.data),
     ids = attachmentIds(data);
-  if (ids.length !== manifest.attachments.length)
+  const expected = sizes(data);
+  const remaining = new Set(ids);
+  if (
+    manifest.recordCounts?.collections !== Object.keys(data).length ||
+    manifest.recordCounts.attachments !== ids.length ||
+    manifest.recordCounts.attachmentBytes !==
+      manifest.attachments.reduce((n, a) => n + a.size, 0) ||
+    ids.length !== manifest.attachments.length
+  )
     throw new Error('Attachment metadata does not match the material records.');
   const blobs: BlobEntry[] = [];
   for (let i = 0; i < manifest.attachments.length; i += 1) {
@@ -299,7 +375,9 @@ export async function parseArchive(
       content.length !== item.size ||
       content.length > MAX_MATERIAL_SIZE_BYTES ||
       (await sha(content)) !== item.sha256 ||
-      !ids.includes(item.blobId)
+      !remaining.delete(item.blobId) ||
+      item.path !== attachmentPath(item.blobId) ||
+      expected.get(item.blobId) !== item.size
     )
       throw new Error(`Integrity check failed for attachment ${item.blobId}.`);
     seen.add(item.path);

@@ -25,7 +25,10 @@ export function announceLocalStorageChange(
 ): void {
   window.dispatchEvent(
     new CustomEvent<LocalStorageChange>(LOCAL_STORAGE_CHANGE, {
-      detail: { ...change, profileId: change.profileId ?? getActiveStorageProfile() },
+      detail: {
+        ...change,
+        profileId: change.profileId === undefined ? getActiveStorageProfile() : change.profileId,
+      },
     }),
   );
 }

@@ -231,8 +231,11 @@ export function isValidRevisionPlan(v: unknown): boolean {
 
 function isValidLocalDateTime(value: unknown): value is string {
   if (!isStr(value)) return false;
+  if (value.startsWith('0000-')) return false;
   const match = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})$/.exec(value);
-  return Boolean(match && isResolvableDayKey(match[1]!) && toMinutes(match[2]!) != null);
+  return Boolean(
+    match && isResolvableDayKey(match[1]!) && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(match[2]!),
+  );
 }
 
 function isValidRevisionSession(v: unknown): boolean {

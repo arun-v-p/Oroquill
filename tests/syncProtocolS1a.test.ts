@@ -1,3 +1,5 @@
+import contracts from '../staging/feature18/contract-fixtures.json';
+import { validRecord } from '../src/features/sync/protocolPayloads';
 import { describe, it, expect } from 'vitest';
 import {
   parseRevision,
@@ -257,4 +259,29 @@ describe('f18_pull_v1 and f18_ack_v1', () => {
     expect(() => parseAckRequest({ ...ack, device_id: 'x' })).toThrow();
     expect(() => parseAckRequest({ ...ack, cursor: 0 })).toThrow();
   });
+});
+
+it.each(contracts)(
+  'validates shared staging fixtures for $scope',
+  ({ scope, key, payload, invalid }) => {
+    expect(validRecord(scope, key, payload, false)).toBe(true);
+    expect(validRecord(scope, key, { ...payload, ...invalid }, false)).toBe(false);
+    expect(validRecord(scope, ' ', payload, false)).toBe(false);
+  },
+);
+it('rejects invalid URL hosts, ports and impossible dates', () => {
+  const resource = contracts.find((row) => row.scope === 'study_resources')!.payload;
+  for (const url of [
+    'https://user@host',
+    'http://host:65536',
+    'https://bad host',
+    'https://999.0.0.1',
+    'http://-host',
+    'https://x/a b',
+  ]) {
+    expect(validRecord('study_resources', 'a', { ...resource, url }, false)).toBe(false);
+  }
+  for (const createdAt of ['0000-02-01T10:00:00Z', '2025-02-29T10:00:00Z']) {
+    expect(validRecord('study_resources', 'a', { ...resource, createdAt }, false)).toBe(false);
+  }
 });

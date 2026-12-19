@@ -35,6 +35,7 @@ as $pull$
 declare
   actor uuid := auth.uid();
   after_rev bigint;
+  snapshot boolean := p_after is null or left(p_after,9)='snapshot:';
   top_rev bigint;
   floor_rev_seen bigint;
   page_rows jsonb;
@@ -47,13 +48,16 @@ begin
   if p_limit is null or p_limit not between 1 and 200 then
     raise invalid_parameter_value using message = 'Limit must be 1 through 200';
   end if;
-  after_rev := f18_private.cursor_v1(p_after);
+  -- NULL starts a snapshot. A continuation below the retention floor still
+  -- reads current versions, with no acknowledgement until reaching the floor.
+  after_rev := case when p_after is null then 0 when snapshot then
+    f18_private.cursor_v1(substr(p_after,10)) else f18_private.cursor_v1(p_after) end;
   select h.head,h.floor_rev into top_rev,floor_rev_seen
     from public.f18_heads h where h.user_id=actor;
   if not found then
     raise insufficient_privilege using message = 'Record sync unavailable';
   end if;
-  if after_rev < floor_rev_seen or after_rev > top_rev then
+  if (not snapshot and after_rev < floor_rev_seen) or after_rev > top_rev then
     raise invalid_parameter_value using message = 'Cursor outside retained range, restart with NULL';
   end if;
 

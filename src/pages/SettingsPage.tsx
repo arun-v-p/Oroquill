@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
+import { useState, useRef, useEffect } from 'react';
 import { useStore } from '../store/AppStore';
 import { useAccountProfile } from '../features/sync/AccountProfile';
+import { useRecordSync } from '../features/sync/SyncProvider';
 import {
   clearAllData,
   downloadBackup,
@@ -32,6 +34,11 @@ export function clearAllFeedback(result: ClearAllResult): {
   message: string;
   tone: 'info' | 'danger';
 } {
+  if (result.syncOk === false)
+    return {
+      message: 'Some local sync data could not be cleared. Reloading anyway.',
+      tone: 'danger',
+    };
   if (result.ok) {
     return { message: 'All local data cleared — reloading', tone: 'info' };
   }
@@ -60,6 +67,7 @@ export function SettingsPage() {
   const exams = useExamTimetable();
   const materials = useMaterials();
   const { profileId } = useAccountProfile();
+  const recordSync = useRecordSync();
   const guestRecords = profileId === null ? 0 : guestProfileRecordCount();
   const [importMode, setImportMode] = useState<'Merge' | 'Replace'>('Merge');
   const [confirmGuestImport, setConfirmGuestImport] = useState(false);
@@ -72,13 +80,28 @@ export function SettingsPage() {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const exportBackup = () => {
+  const exporting = useRef(false);
+  const picker = useRef(0);
+  useEffect(
+    () => () => {
+      picker.current++;
+    },
+    [profileId],
+  );
+  const exportBackup = async () => {
+    if (exporting.current) return;
+    exporting.current = true;
     try {
-      void downloadBackup();
+      await downloadBackup();
       toast({ message: 'Backup downloaded', tone: 'success' });
     } catch (error) {
       console.error(error);
-      toast({ message: 'Export failed — see console', tone: 'danger' });
+      toast({
+        message: error instanceof Error ? 'Export failed — ' + error.message : 'Export failed',
+        tone: 'danger',
+      });
+    } finally {
+      exporting.current = false;
     }
   };
 
@@ -86,9 +109,17 @@ export function SettingsPage() {
     // Capture the mode before the async file picker so a later UI change cannot alter it.
     const mode = importMode === 'Merge' ? 'merge' : 'replace';
     setConfirmRestore(false);
+    const target = getActiveStorageProfile(),
+      generation = profileGeneration(),
+      request = ++picker.current;
+    const current = () =>
+      target === getActiveStorageProfile() &&
+      generation === profileGeneration() &&
+      picker.current === request;
     void pickBackupFile().then((file) => {
-      if (!file) return;
-      void importBackup(file, undefined, mode).then((result) => {
+      if (!file || !current()) return;
+      void importBackup(file, undefined, mode, target, current).then((result) => {
+        if (!current()) return;
         if (!result.ok) {
           toast({ message: result.error, tone: 'danger', duration: 6000 });
           return;
@@ -101,10 +132,22 @@ export function SettingsPage() {
           duration: IMPORT_TOAST_DURATION,
           onUndo: () => {
             if (reloadTimeout != null) window.clearTimeout(reloadTimeout);
-            void restoreSnapshot(result.snapshot).then(() => window.location.reload());
+            if (!current()) return;
+            void restoreSnapshot(result.snapshot)
+              .then(() => {
+                if (current()) window.location.reload();
+              })
+              .catch(() =>
+                toast({
+                  message: 'Could not undo import. Reload to check recovery.',
+                  tone: 'danger',
+                }),
+              );
           },
         });
-        reloadTimeout = window.setTimeout(() => window.location.reload(), IMPORT_TOAST_DURATION);
+        reloadTimeout = window.setTimeout(() => {
+          if (current()) window.location.reload();
+        }, IMPORT_TOAST_DURATION);
       });
     });
   };
@@ -209,8 +252,9 @@ export function SettingsPage() {
           <Panel style={{ margin: 0 }}>
             <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
             <span className="eb">
-              StudyDesk v1 stores this profile locally in this browser. Cloud record sync is
-              disabled in v1; use manual ZIP export/import to back up or move data between devices.
+              {recordSync
+                ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
+                : 'StudyDesk v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
             </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
@@ -341,9 +385,27 @@ export function SettingsPage() {
                   onChange={(event) => updateSettings({ displayName: event.target.value })}
                 />
               </label>
-              <p>
-                <Chip tone="lo">Cloud record sync disabled in v1</Chip>
-              </p>
+              {recordSync ? (
+                <>
+                  <label className="rw c">
+                    <span className="g1">Enable staging record sync</span>
+                    <input
+                      type="checkbox"
+                      checked={recordSync.enabled}
+                      onChange={(event) => recordSync.setEnabled(event.target.checked)}
+                    />
+                  </label>
+                  <p className="eb">
+                    Downloads test records and sends queued test edits for this account. Your
+                    workspace and attachments stay separate.
+                  </p>
+                  {recordSync.message && <p role="status">{recordSync.message}</p>}
+                </>
+              ) : (
+                <p>
+                  <Chip tone="lo">Cloud record sync disabled in v1</Chip>
+                </p>
+              )}
               {guestRecords > 0 && (
                 <div style={{ marginTop: 12 }}>
                   <p className="eb">Previous guest workspace on this browser</p>

@@ -1,3 +1,4 @@
+import { runSync } from '../src/features/sync/syncRunner';
 import { describe, expect, it, vi } from 'vitest';
 import { createSyncReconciler } from '../src/features/sync/syncReconciler';
 import { memoryJournalStorage, type JournalStorage } from '../src/features/sync/syncJournal';
@@ -14,13 +15,13 @@ const last = { ...pullFixture, rows: [live] };
 const ack = (cursor: string) => ok({ ack_revision: cursor });
 
 describe('Feature 18 reconciliation', () => {
-  it('pulls every page from the persisted cursor and acknowledges only committed state', async () => {
+  it('resnapshots every page when the replica is missing and acknowledges only committed state', async () => {
     const storage = memoryJournalStorage();
     const sync = open(storage);
     await sync.journal.advanceCursor('2');
     const observed: unknown[] = [];
     const rpc = vi.fn<RpcCaller>(async (name, args) => {
-      if (name === 'f18_pull_v1') return ok(args.p_after === '2' ? first : last);
+      if (name === 'f18_pull_v1') return ok(args.p_after === null ? first : last);
       const reopened = open(storage);
       observed.push([
         (await reopened.journal.inspect()).cursor,
@@ -30,7 +31,7 @@ describe('Feature 18 reconciliation', () => {
     });
     expect(await sync.pullAll(rpc, { limit: 1 })).toEqual({ cursor: highRevision, pages: 2 });
     expect(rpc.mock.calls).toEqual([
-      ['f18_pull_v1', { p_after: '2', p_limit: 1 }],
+      ['f18_pull_v1', { p_after: null, p_limit: 1 }],
       ['f18_ack_v1', { p_device_id: device, p_cursor: '3' }],
       ['f18_pull_v1', { p_after: '3', p_limit: 1 }],
       ['f18_ack_v1', { p_device_id: device, p_cursor: highRevision }],
@@ -65,7 +66,7 @@ describe('Feature 18 reconciliation', () => {
     expect(rpc).toHaveBeenCalledTimes(2);
   });
 
-  it('rejects a malformed later row before applying even a valid tombstone', async () => {
+  it('quarantines a malformed payload while applying a valid tombstone', async () => {
     const sync = open();
     const original = {
       ...live,
@@ -77,14 +78,16 @@ describe('Feature 18 reconciliation', () => {
       .fn<RpcCaller>()
       .mockResolvedValueOnce(ok({ ...pullFixture, head: '1', next: '1', rows: [original] }))
       .mockResolvedValueOnce(ack('1'))
-      .mockResolvedValueOnce(ok({ ...pullFixture, rows: [tombstone, { ...live, payload: {} }] }));
+      .mockResolvedValueOnce(ok({ ...pullFixture, rows: [tombstone, { ...live, payload: {} }] }))
+      .mockResolvedValueOnce(ack(highRevision));
     await sync.pullAll(rpc);
-    await expect(sync.pullAll(rpc)).rejects.toBeInstanceOf(SyncValidationError);
-    expect((await sync.inspectReplica()).records).toMatchObject([
-      { deleted: false, revision: '1' },
-    ]);
-    expect((await sync.journal.inspect()).cursor).toBe('1');
-    expect(rpc).toHaveBeenCalledTimes(3);
+    await sync.pullAll(rpc);
+    expect(await sync.inspectReplica()).toMatchObject({
+      records: [{ deleted: true, revision: '3' }],
+      quarantine: [{ record_id: 'note-2', revision: highRevision }],
+      checkpoint: highRevision,
+    });
+    expect((await sync.journal.inspect()).cursor).toBe(highRevision);
   });
 
   it('keeps a stale edit recoverable without sending it or reviving a tombstoned identity', async () => {
@@ -174,4 +177,105 @@ describe('Feature 18 reconciliation', () => {
     expect(rpc.mock.calls[3]).toEqual(rpc.mock.calls[1]);
     expect((await sync.inspectReplica()).records).toHaveLength(2);
   });
+});
+
+it('restores inconsistent checkpoints through the floor and retains pending edits', async () => {
+  const rows = new Map<string, unknown>();
+  const sync = open(memoryJournalStorage(rows));
+  const rpc = vi
+    .fn<RpcCaller>()
+    .mockResolvedValueOnce(ok(pullFixture))
+    .mockResolvedValueOnce(ack(highRevision));
+  await sync.pullAll(rpc);
+  Object.assign(rows.get(JSON.stringify(['f18-replica-v1', 'A', device]))!, { checkpoint: '1' });
+  await sync.journal.enqueue(mutationFixtures.update.request);
+  rpc
+    .mockResolvedValueOnce(ok({ ...first, floor: '4' }))
+    .mockResolvedValueOnce(ok({ ...last, floor: '4' }))
+    .mockResolvedValueOnce(ack(highRevision));
+  await sync.pullAll(rpc, { limit: 1 });
+  expect(rpc.mock.calls.slice(2).map((c) => c[1].p_after)).toEqual([null, 'snapshot:3', undefined]);
+  expect((await sync.journal.inspect()).operations[0]?.status).toBe('pending');
+});
+it('refuses mismatched recovery receipts and request bodies before completion', async () => {
+  const rows = new Map<string, unknown>();
+  const sync = open(memoryJournalStorage(rows));
+  const { request, receipt } = mutationFixtures.stale;
+  await sync.journal.enqueue(request);
+  await sync.journal.claim(0, true);
+  const key = JSON.stringify(['f18-replica-v1', 'A', device]);
+  for (const entry of [
+    { request, receipt: { ...receipt, op_id: device } },
+    { request: { ...request, base_revision: '0' }, receipt },
+  ]) {
+    rows.set(key, {
+      records: new Map(),
+      checkpoint: '0',
+      count: 0,
+      quarantine: new Map(),
+      recovery: new Map([[request.op_id, { ...entry, reason: 'receipt' }]]),
+    });
+    await expect(sync.reconcileClaim(vi.fn(), request.op_id, 1)).rejects.toThrow(/recovery/i);
+    expect((await sync.journal.inspect()).operations[0]?.status).toBe('in_flight');
+  }
+});
+it('canonicalizes operation IDs and compacts completed entries after reconciliation', async () => {
+  const sync = open();
+  const op_id = 'ABCDEF01-1234-4567-8901-123456789012';
+  await sync.journal.enqueue({ ...mutationFixtures.insert.request, op_id });
+  const claim = await sync.journal.claim(0, true);
+  expect(claim?.request.op_id).toBe(op_id.toLowerCase());
+  const rpc = vi
+    .fn<RpcCaller>()
+    .mockResolvedValueOnce(ok({ ...mutationFixtures.insert.receipt, op_id }))
+    .mockResolvedValueOnce(ok(pullFixture))
+    .mockResolvedValueOnce(ack(highRevision));
+  await sync.reconcileClaim(rpc, op_id, 1);
+  expect(rpc.mock.calls[0]?.[1].p_op_id).toBe(op_id.toLowerCase());
+  await sync.pullAll(rpc);
+  expect((await sync.journal.inspect()).operations).toHaveLength(0);
+  expect((await sync.inspectReplica()).records[0]?.deleted).toBe(true);
+});
+
+it('schedules a single retry, resumes auth and cancels timers on abort', async () => {
+  vi.useFakeTimers();
+  const controller = new AbortController();
+  try {
+    const sync = open();
+    const { request, receipt } = mutationFixtures.insert;
+    await sync.journal.enqueue(request);
+    let refresh!: () => void;
+    let attempts = 0;
+    const rpc: RpcCaller = async (name) => {
+      if (name === 'f18_pull_v1')
+        return ok(
+          attempts === 3 ? pullFixture : { ...pullFixture, head: '0', next: '0', rows: [] },
+        );
+      if (name === 'f18_ack_v1') return ack(attempts === 3 ? highRevision : '0');
+      attempts++;
+      if (attempts === 1)
+        return { status: 429, retryAfter: '3', error: { message: 'private' }, data: null };
+      if (attempts === 2) return { status: 401, error: {}, data: null };
+      return ok(receipt);
+    };
+    await runSync(sync, rpc, controller.signal, vi.fn(), (fn) => {
+      refresh = fn;
+    });
+    expect((await sync.journal.inspect()).operations[0]).toMatchObject({
+      last_error: 'rate_limit',
+      next_retry_at: Date.now() + 3000,
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect((await sync.journal.inspect()).operations[0]?.last_error).toBe('expired_auth');
+    refresh();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(attempts).toBe(3);
+    expect((await sync.journal.inspect()).operations).toEqual([]);
+    controller.abort();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    controller.abort();
+    vi.useRealTimers();
+  }
 });

@@ -1,3 +1,10 @@
+import { cleanupOrphanMaterialBlobs, validMaterials } from '../src/store/materials';
+import { recoverRestore, exportBackup } from '../src/store/backup';
+import * as backupModule from '../src/store/backup';
+import { restoreKey, suspendPersistence } from '../src/lib/safeStorage';
+import { readZip, makeZip } from '../src/store/archive';
+import { renderHook, act } from '@testing-library/react';
+import { usePersistentState } from '../src/store/usePersistentState';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -125,7 +132,7 @@ const validFile = (id: string, blobId: string, name: string) => ({
   name,
   kind: 'txt',
   mimeType: 'text/plain',
-  sizeBytes: 10,
+  sizeBytes: name === 'local.txt' ? 11 : 13,
   lastModified: 0,
   createdAt: 'now',
   updatedAt: 'now',
@@ -473,4 +480,165 @@ describe('backup import modes', () => {
       expect(readRecords(KEYS.notes)).toEqual([{ id: 'archive', title: 'Archive' }]),
     );
   });
+});
+
+it('refuses orphan deletion on uncertain or suspended metadata', async () => {
+  const store = blobStore({ orphan: new Blob() });
+  mockBlobsForEveryProfile(store);
+  const id = 'orphan-check',
+    s = storageForProfile(id);
+  const data = { subjects: [], folders: [], files: [] };
+  for (const value of [
+    null,
+    '{',
+    JSON.stringify({ v: 2, data }),
+    JSON.stringify({ v: 1, data: { ...data, files: [{}] } }),
+  ]) {
+    if (value) s.setItem(MATERIALS_KEY, value);
+    expect(await cleanupOrphanMaterialBlobs(id)).toBe(0);
+  }
+  s.setItem(MATERIALS_KEY, JSON.stringify({ v: 1, data }));
+  const resume = suspendPersistence(id);
+  expect(await cleanupOrphanMaterialBlobs(id)).toBe(0);
+  resume();
+  expect(await cleanupOrphanMaterialBlobs(id)).toBe(1);
+});
+it('recovers original metadata before resuming writes and cancels stale imports', async () => {
+  const id = 'interrupted',
+    s = storageForProfile(id);
+  s.setItem(
+    restoreKey(id),
+    JSON.stringify({
+      profileId: id,
+      version: 1,
+      original: { [KEYS.notes]: '[]' },
+      staged: ['fresh'],
+    }),
+  );
+  s.setItem(KEYS.notes, 'partial');
+  recoverRestore(id);
+  expect(s.getItem(KEYS.notes)).toBe('[]');
+  expect(s.getItem(restoreKey(id))).toBeNull();
+  expect((await importBackup(jsonBackup({ [KEYS.notes]: [] }), undefined, 'replace', id)).ok).toBe(
+    false,
+  );
+});
+it('flushes edits synchronously for export and transition', () => {
+  setActiveStorageProfile('flush');
+  const { result } = renderHook(() =>
+    usePersistentState({ key: KEYS.notes, fallback: [] as string[] }),
+  );
+  act(() => result.current[1](['latest']));
+  expect(exportBackup().data[KEYS.notes]).toMatchObject({ data: ['latest'] });
+  act(() => result.current[1](['next']));
+  setActiveStorageProfile(null);
+  expect(storageForProfile('flush').getItem(KEYS.notes)).toContain('next');
+});
+it('waits for one export and surfaces rejected downloads', async () => {
+  let fail!: (error: Error) => void;
+  const download = vi.spyOn(backupModule, 'downloadBackup').mockImplementation(
+    () =>
+      new Promise((_, reject) => {
+        fail = reject;
+      }),
+  );
+  render(
+    <MemoryRouter>
+      <AccountProfileProvider>
+        <AppStoreProvider>
+          <SettingsPage />
+        </AppStoreProvider>
+      </AccountProfileProvider>
+    </MemoryRouter>,
+  );
+  const button = await screen.findByRole('button', { name: 'Export backup' });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(download).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText('Backup downloaded')).toBeNull();
+  fail(new Error('missing bytes'));
+  expect(await screen.findByText(/Export failed.*missing bytes/)).toBeTruthy();
+});
+it('rejects cyclic, orphaned, duplicate and cross-subject folders', () => {
+  const a = { ...validSubject('a', 'A'), subjectId: 's', parentFolderId: 'b' };
+  const b = { ...a, id: 'b', parentFolderId: null };
+  for (const folders of [
+    [a],
+    [a, a, b],
+    [a, { ...b, parentFolderId: 'a' }],
+    [a, { ...b, subjectId: 't' }],
+  ]) {
+    expect(
+      validMaterials({
+        subjects: [validSubject('s', 'S'), validSubject('t', 'T')],
+        folders,
+        files: [],
+      }),
+    ).toBe(false);
+  }
+});
+it('rejects undeclared files, missing hashes and inconsistent ZIP offsets before writes', async () => {
+  const bytes = new Uint8Array(await (await zipBackup({ [KEYS.notes]: [] })).arrayBuffer());
+  const entries = readZip(bytes);
+  const rebuild = async () =>
+    fileFromBytes(
+      new Uint8Array(
+        await makeZip([...entries].map(([path, bytes]) => ({ path, bytes }))).arrayBuffer(),
+      ),
+    );
+  entries.set('attachments/extra', new Uint8Array());
+  expect((await importBackup(await rebuild())).ok).toBe(false);
+  entries.delete('attachments/extra');
+  const manifest = JSON.parse(new TextDecoder().decode(entries.get('manifest.json')));
+  entries.set(
+    'manifest.json',
+    new TextEncoder().encode(JSON.stringify({ ...manifest, entries: [] })),
+  );
+  expect((await importBackup(await rebuild())).ok).toBe(false);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(view.getUint32(bytes.length - 6, true) + 42, 1, true);
+  expect(() => readZip(bytes)).toThrow();
+});
+
+it('binds every manifest ID, path and byte size before staging a replacement', async () => {
+  const id = 'exact-attachments';
+  setActiveStorageProfile(id);
+  const source = blobStore({ a: new Blob(['archive bytes']), b: new Blob(['archive bytes']) });
+  mockBlobsForEveryProfile(source);
+  const meta = {
+    v: 1,
+    data: {
+      subjects: [validSubject('s1', 'S')],
+      folders: [],
+      files: [validFile('1', 'a', 'a.txt'), validFile('2', 'b', 'b.txt')],
+    },
+  };
+  const file = await zipBackup({ [MATERIALS_KEY]: meta });
+  const entries = readZip(new Uint8Array(await file.arrayBuffer()));
+  const raw = new TextDecoder().decode(entries.get('manifest.json'));
+  const local = blobStore({ original: new Blob(['old']) });
+  mockBlobsForEveryProfile(local);
+  const storage = storageForProfile(id);
+  storage.setItem(KEYS.notes, '[]');
+  for (const patch of [{ blobId: 'a' }, { path: 'attachments/a' }, { size: 8 }]) {
+    const manifest = JSON.parse(raw);
+    Object.assign(manifest.attachments[1], patch);
+    entries.set('manifest.json', new TextEncoder().encode(JSON.stringify(manifest)));
+    const bad = await makeZip([...entries].map(([path, bytes]) => ({ path, bytes }))).arrayBuffer();
+    expect((await importBackup(fileFromBytes(new Uint8Array(bad)))).ok).toBe(false);
+  }
+  expect(local.put).not.toHaveBeenCalled();
+  local.put.mockImplementationOnce(async (key) => {
+    expect(storage.getItem(restoreKey(id))).toContain('original');
+    expect(storage.getItem(KEYS.notes)).toBe('[]');
+    local.store.set(key, new Blob(['archive bytes']));
+    setActiveStorageProfile('another');
+    return key;
+  });
+  const result = await importBackup(file);
+  expect(local.put).toHaveBeenCalledOnce();
+  expect(result.ok).toBe(false);
+  expect(storage.getItem(KEYS.notes)).toBe('[]');
+  expect(storage.getItem(restoreKey(id))).toBeNull();
+  expect(local.store.has('original')).toBe(true);
 });

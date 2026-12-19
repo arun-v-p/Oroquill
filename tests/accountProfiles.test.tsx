@@ -114,7 +114,14 @@ describe('account-local profiles', () => {
     for (const profileId of ['account-a', 'account-b']) {
       storageForProfile(profileId).setItem(
         MATERIALS_KEY,
-        JSON.stringify({ v: 1, data: { subjects: [], folders: [], files: [] } }),
+        JSON.stringify({
+          v: 1,
+          data: {
+            subjects: [{ id: 'subject-a', name: 'A', createdAt: 'now', updatedAt: 'now' }],
+            folders: [],
+            files: [],
+          },
+        }),
       );
     }
 
