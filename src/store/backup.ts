@@ -27,6 +27,7 @@ import { announceLocalStorageChange } from '../lib/localChanges';
 import {
   isValidCalendarEvent,
   isValidDeadline,
+  isValidExamNote,
   isValidExamTimetableEntry,
   isValidMaterialFile,
   isValidMaterialFolder,
@@ -128,6 +129,7 @@ const RECORD_VALIDATORS: Record<string, (value: unknown) => boolean> = {
   [KEYS.planner]: isValidPlannerEntry,
   [KEYS.revisionPlans]: isValidRevisionPlan,
   [KEYS.calendarEvents]: isValidCalendarEvent,
+  [KEYS.examNotes]: isValidExamNote,
   [KEYS.semesterTemplates]: isValidSemesterTemplate,
   [KEYS.studyResources]: isValidStudyResource,
   [EXAM_TIMETABLE_KEY]: isValidExamTimetableEntry,

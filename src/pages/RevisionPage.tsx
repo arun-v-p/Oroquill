@@ -1,15 +1,40 @@
 import { format, parseISO } from 'date-fns';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import { ConfirmDialog } from '../components/ui/Modal';
 import { useStore } from '../store/AppStore';
 import { createId } from '../lib/id';
 import { dayKey, isResolvableDayKey } from '../lib/dates';
 import {
+  addRevisionSession,
   completeRevisionSession,
+  editRevisionPlan,
   editRevisionSession,
+  findRevisionOverlaps,
+  findRevisionSessionConflicts,
   removeRevisionSession,
+  revisionSessionOverlapKey,
+  type RevisionSessionRef,
 } from '../features/revision/plan';
+import { RevisionDateTimePicker } from '../features/revision/RevisionDateTimePicker';
 import { Add, Chip, Panel, Pill, Progress, STUDY_NAV, SectionNav } from '../reference/Reference';
 import type { RevisionPlan, RevisionSession } from '../types';
+
+function overlapWarningText(conflict: RevisionSessionRef): string {
+  return `Overlaps with '${conflict.planTitle}' (${conflict.startTime}–${conflict.endTime})`;
+}
+
+function OverlapWarnings({ conflicts }: { conflicts: RevisionSessionRef[] }) {
+  if (conflicts.length === 0) return null;
+  return (
+    <div className="revision-overlap-warnings" role="status">
+      {conflicts.map((conflict) => (
+        <p className="revision-overlap-warning" key={`${conflict.planId}:${conflict.sessionId}`}>
+          {overlapWarningText(conflict)}
+        </p>
+      ))}
+    </div>
+  );
+}
 
 /** Displays only revision plans already persisted in this account's store. */
 export function RevisionPage() {
@@ -24,10 +49,51 @@ export function RevisionPage() {
   const [editing, setEditing] = useState<{ plan: RevisionPlan; session: RevisionSession } | null>(
     null,
   );
+  const [rescheduleDate, setRescheduleDate] = useState('');
+  const [rescheduleTime, setRescheduleTime] = useState('');
+  const [rescheduleMinutes, setRescheduleMinutes] = useState('');
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [editPlanTitle, setEditPlanTitle] = useState('');
+  const [editPlanExamAt, setEditPlanExamAt] = useState('');
+  const [planEditError, setPlanEditError] = useState<string | null>(null);
+  const [deletePlanId, setDeletePlanId] = useState<string | null>(null);
+  const [addSessionPlanId, setAddSessionPlanId] = useState<string | null>(null);
+  const [newSessionDate, setNewSessionDate] = useState('');
+  const [newSessionTime, setNewSessionTime] = useState('10:00');
+  const [newSessionMinutes, setNewSessionMinutes] = useState('45');
+  const [addSessionError, setAddSessionError] = useState<string | null>(null);
   const plans = revisionPlans.items;
   const sessions = plans.flatMap((plan) => plan.sessions);
   const done = sessions.filter((session) => session.completed).length;
   const percent = sessions.length === 0 ? 0 : Math.round((done / sessions.length) * 100);
+  const deletePlanTarget = deletePlanId
+    ? (plans.find((plan) => plan.id === deletePlanId) ?? null)
+    : null;
+  const overlappingSessionKeys = useMemo(() => {
+    const keys = new Set<string>();
+    for (const pair of findRevisionOverlaps(plans)) {
+      keys.add(revisionSessionOverlapKey(pair.a.planId, pair.a.sessionId));
+      keys.add(revisionSessionOverlapKey(pair.b.planId, pair.b.sessionId));
+    }
+    return keys;
+  }, [plans]);
+  const addSessionConflicts = addSessionPlanId
+    ? findRevisionSessionConflicts(plans, {
+        scheduledDate: newSessionDate,
+        scheduledTime: newSessionTime,
+        durationMinutes: Number(newSessionMinutes),
+      })
+    : [];
+  const rescheduleConflicts = editing
+    ? findRevisionSessionConflicts(plans, {
+        scheduledDate: rescheduleDate,
+        scheduledTime: rescheduleTime,
+        durationMinutes: Number(rescheduleMinutes),
+        excludePlanId: editing.plan.id,
+        excludeSessionId: editing.session.id,
+      })
+    : [];
+
   const addPlan = () => {
     const minutes = Number(duration);
     if (!title.trim()) return setError('Plan title is required.');
@@ -36,7 +102,7 @@ export function RevisionPage() {
     if (!isResolvableDayKey(sessionDate) || !/^\d{2}:\d{2}$/.test(sessionTime))
       return setError('Pick a valid session date and time.');
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 480)
-      return setError('Session duration must be 5–480 minutes.');
+      return setError('Session duration must be 5-480 minutes.');
     const now = new Date().toISOString();
     const plan: RevisionPlan = {
       id: createId(),
@@ -69,17 +135,120 @@ export function RevisionPage() {
     setAdding(false);
     toast({ message: 'Revision plan created', tone: 'success' });
   };
-  const updateSession = (
-    plan: RevisionPlan,
-    session: RevisionSession,
-    patch: Partial<Pick<RevisionSession, 'scheduledDate' | 'scheduledTime' | 'durationMinutes'>>,
-  ) => {
-    const result = editRevisionSession(plan, session.id, patch, dayKey(new Date()));
-    if (!result.ok) return setError(`Could not reschedule: ${result.reason.replace('-', ' ')}.`);
-    revisionPlans.update(plan.id, result.plan);
+
+  const openReschedule = (plan: RevisionPlan, session: RevisionSession) => {
+    setEditing({ plan, session });
+    setRescheduleDate(session.scheduledDate);
+    setRescheduleTime(session.scheduledTime);
+    setRescheduleMinutes(String(session.durationMinutes));
+    setError(null);
+  };
+
+  const updateSession = () => {
+    if (!editing) return;
+    const currentPlan = plans.find((plan) => plan.id === editing.plan.id) ?? editing.plan;
+    const result = editRevisionSession(
+      currentPlan,
+      editing.session.id,
+      {
+        scheduledDate: rescheduleDate,
+        scheduledTime: rescheduleTime,
+        durationMinutes: Number(rescheduleMinutes),
+      },
+      dayKey(new Date()),
+    );
+    if (!result.ok) return setError(`Could not reschedule: ${result.reason.replace(/-/g, ' ')}.`);
+    revisionPlans.update(currentPlan.id, result.plan);
     setEditing(null);
     setError(null);
     toast({ message: 'Revision session updated', tone: 'success' });
+  };
+
+  const openEditPlan = (plan: RevisionPlan) => {
+    setEditingPlanId(plan.id);
+    setEditPlanTitle(plan.title);
+    setEditPlanExamAt(plan.examAt);
+    setPlanEditError(null);
+  };
+
+  const savePlanEdit = () => {
+    if (!editingPlanId) return;
+    const currentPlan = plans.find((plan) => plan.id === editingPlanId);
+    if (!currentPlan) {
+      setPlanEditError('This revision plan no longer exists.');
+      return;
+    }
+    const result = editRevisionPlan(currentPlan, {
+      title: editPlanTitle,
+      examAt: editPlanExamAt,
+    });
+    if (!result.ok) {
+      setPlanEditError(
+        result.reason === 'invalid-title'
+          ? 'Plan title is required.'
+          : 'Pick a valid exam date and time.',
+      );
+      return;
+    }
+    revisionPlans.update(currentPlan.id, result.plan);
+    setEditingPlanId(null);
+    setPlanEditError(null);
+    toast({ message: 'Revision plan updated', tone: 'success' });
+  };
+
+  const deletePlan = () => {
+    if (!deletePlanTarget) return;
+    const planId = deletePlanTarget.id;
+    revisionPlans.remove(planId);
+    if (editingPlanId === planId) {
+      setEditingPlanId(null);
+      setPlanEditError(null);
+    }
+    if (addSessionPlanId === planId) {
+      setAddSessionPlanId(null);
+      setAddSessionError(null);
+    }
+    if (editing?.plan.id === planId) {
+      setEditing(null);
+      setError(null);
+    }
+    setDeletePlanId(null);
+    toast({ message: 'Revision plan deleted', tone: 'danger' });
+  };
+
+  const openAddSession = (plan: RevisionPlan) => {
+    setAddSessionPlanId(plan.id);
+    setNewSessionDate(dayKey(new Date()));
+    setNewSessionTime('10:00');
+    setNewSessionMinutes(
+      String(
+        plan.targetSessionMinutes >= 5 && plan.targetSessionMinutes <= 480
+          ? plan.targetSessionMinutes
+          : 45,
+      ),
+    );
+    setAddSessionError(null);
+  };
+
+  const saveNewSession = (plan: RevisionPlan) => {
+    const currentPlan = plans.find((candidate) => candidate.id === plan.id) ?? plan;
+    const result = addRevisionSession(
+      currentPlan,
+      {
+        scheduledDate: newSessionDate,
+        scheduledTime: newSessionTime,
+        durationMinutes: Number(newSessionMinutes),
+      },
+      dayKey(new Date()),
+    );
+    if (!result.ok) {
+      setAddSessionError(`Could not add session: ${result.reason.replace(/-/g, ' ')}.`);
+      return;
+    }
+    revisionPlans.update(currentPlan.id, result.plan);
+    setAddSessionPlanId(null);
+    setAddSessionError(null);
+    toast({ message: 'Revision session added', tone: 'success' });
   };
 
   return (
@@ -148,6 +317,15 @@ export function RevisionPage() {
                 onChange={(event) => setDuration(event.target.value)}
               />
             </label>
+            <RevisionDateTimePicker
+              labelPrefix="Revision session"
+              date={sessionDate}
+              time={sessionTime}
+              onChange={({ date, time }) => {
+                setSessionDate(date);
+                setSessionTime(time);
+              }}
+            />
           </div>
           {error && (
             <p role="alert" style={{ color: 'var(--sd-danger)' }}>
@@ -167,10 +345,84 @@ export function RevisionPage() {
           <Panel style={{ margin: 0 }}>
             {plans.map((plan) => (
               <section key={plan.id} aria-label={plan.title}>
-                <h3>{plan.title}</h3>
+                <div className="th">
+                  <h3 style={{ margin: 0 }}>{plan.title}</h3>
+                  <Pill
+                    dark
+                    small
+                    style={{ marginLeft: 'auto' }}
+                    onClick={() => openEditPlan(plan)}
+                  >
+                    Edit
+                  </Pill>
+                </div>
                 <p className="eb" style={{ marginTop: 4 }}>
                   Exam {format(parseISO(plan.examAt), 'd MMM, HH:mm')} · {plan.status}
                 </p>
+                {editingPlanId === plan.id && (
+                  <aside
+                    className="dw"
+                    role="dialog"
+                    aria-label={`Edit plan ${plan.title}`}
+                    style={{ marginTop: 8 }}
+                  >
+                    <label className="f">
+                      Plan title
+                      <input
+                        aria-label="Edit plan title"
+                        value={editPlanTitle}
+                        onChange={(event) => {
+                          setEditPlanTitle(event.target.value);
+                          if (planEditError) setPlanEditError(null);
+                        }}
+                      />
+                    </label>
+                    <label className="f">
+                      Exam at
+                      <input
+                        aria-label="Edit exam date and time"
+                        type="datetime-local"
+                        value={editPlanExamAt}
+                        onChange={(event) => {
+                          setEditPlanExamAt(event.target.value);
+                          if (planEditError) setPlanEditError(null);
+                        }}
+                      />
+                    </label>
+                    {planEditError && (
+                      <p role="alert" style={{ color: 'var(--sd-danger)' }}>
+                        {planEditError}
+                      </p>
+                    )}
+                    <p
+                      style={{
+                        marginTop: 12,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        gap: 8,
+                      }}
+                    >
+                      <Pill onClick={savePlanEdit}>Save plan</Pill>
+                      <Pill
+                        dark
+                        onClick={() => {
+                          setEditingPlanId(null);
+                          setPlanEditError(null);
+                        }}
+                      >
+                        Cancel
+                      </Pill>
+                      <Pill
+                        dark
+                        className="revision-delete-plan"
+                        onClick={() => setDeletePlanId(plan.id)}
+                      >
+                        Delete plan
+                      </Pill>
+                    </p>
+                  </aside>
+                )}
                 {plan.sessions.length === 0 ? (
                   <p className="text-subtle py-1 text-sm">No sessions in this plan.</p>
                 ) : (
@@ -182,6 +434,13 @@ export function RevisionPage() {
                           {session.scheduledTime} · {session.durationMinutes}m
                         </small>
                       </span>
+                      {overlappingSessionKeys.has(
+                        revisionSessionOverlapKey(plan.id, session.id),
+                      ) && (
+                        <Chip tone="am" className="overlap-badge">
+                          Overlap
+                        </Chip>
+                      )}
                       <Chip tone={session.completed ? 'im' : 'am'}>
                         {session.completed ? 'Completed' : 'Scheduled'}
                       </Chip>
@@ -197,14 +456,7 @@ export function RevisionPage() {
                       >
                         {session.completed ? 'Undo' : 'Complete'}
                       </Pill>
-                      <Pill
-                        dark
-                        small
-                        onClick={() => {
-                          setEditing({ plan, session });
-                          setError(null);
-                        }}
-                      >
+                      <Pill dark small onClick={() => openReschedule(plan, session)}>
                         Reschedule
                       </Pill>
                       <button
@@ -222,10 +474,94 @@ export function RevisionPage() {
                           });
                         }}
                       >
-                        ×
+                        x
                       </button>
                     </div>
                   ))
+                )}
+
+                {addSessionPlanId === plan.id ? (
+                  <div
+                    className="dw"
+                    role="group"
+                    aria-label={`Add session to ${plan.title}`}
+                    style={{ marginTop: 10 }}
+                  >
+                    <div className="rdt-form-row">
+                      <label className="f">
+                        Session date
+                        <input
+                          aria-label="New session date"
+                          type="date"
+                          value={newSessionDate}
+                          onChange={(event) => {
+                            setNewSessionDate(event.target.value);
+                            if (addSessionError) setAddSessionError(null);
+                          }}
+                        />
+                      </label>
+                      <label className="f">
+                        Session time
+                        <input
+                          aria-label="New session time"
+                          type="time"
+                          value={newSessionTime}
+                          onChange={(event) => {
+                            setNewSessionTime(event.target.value);
+                            if (addSessionError) setAddSessionError(null);
+                          }}
+                        />
+                      </label>
+                      <label className="f">
+                        Minutes
+                        <input
+                          aria-label="New session minutes"
+                          type="number"
+                          min="5"
+                          max="480"
+                          value={newSessionMinutes}
+                          onChange={(event) => {
+                            setNewSessionMinutes(event.target.value);
+                            if (addSessionError) setAddSessionError(null);
+                          }}
+                        />
+                      </label>
+                      <RevisionDateTimePicker
+                        labelPrefix="New session"
+                        date={newSessionDate}
+                        time={newSessionTime}
+                        onChange={({ date, time }) => {
+                          setNewSessionDate(date);
+                          setNewSessionTime(time);
+                          if (addSessionError) setAddSessionError(null);
+                        }}
+                      />
+                    </div>
+                    <OverlapWarnings conflicts={addSessionConflicts} />
+                    {addSessionError && (
+                      <p role="alert" style={{ color: 'var(--sd-danger)' }}>
+                        {addSessionError}
+                      </p>
+                    )}
+                    <p style={{ marginTop: 12 }}>
+                      <Pill onClick={() => saveNewSession(plan)}>Save session</Pill>{' '}
+                      <Pill
+                        dark
+                        onClick={() => {
+                          setAddSessionPlanId(null);
+                          setAddSessionError(null);
+                        }}
+                      >
+                        Cancel
+                      </Pill>
+                    </p>
+                  </div>
+                ) : (
+                  <p style={{ marginTop: 8 }}>
+                    <Pill dark small onClick={() => openAddSession(plan)}>
+                      + Add session
+                    </Pill>
+                  </p>
                 )}
               </section>
             ))}
@@ -247,63 +583,86 @@ export function RevisionPage() {
           aria-label="Reschedule revision session"
           style={{ marginTop: 16 }}
         >
-          <label className="f">
-            Date
-            <input
-              aria-label="Reschedule date"
-              type="date"
-              defaultValue={editing.session.scheduledDate}
-              id="revision-reschedule-date"
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+              gap: 12,
+            }}
+          >
+            <label className="f" style={{ margin: 0 }}>
+              Date
+              <input
+                aria-label="Reschedule date"
+                type="date"
+                value={rescheduleDate}
+                onChange={(event) => setRescheduleDate(event.target.value)}
+              />
+            </label>
+            <label className="f" style={{ margin: 0 }}>
+              Time
+              <input
+                aria-label="Reschedule time"
+                type="time"
+                value={rescheduleTime}
+                onChange={(event) => setRescheduleTime(event.target.value)}
+              />
+            </label>
+            <label className="f" style={{ margin: 0 }}>
+              Minutes
+              <input
+                aria-label="Reschedule minutes"
+                type="number"
+                min="5"
+                max="480"
+                value={rescheduleMinutes}
+                onChange={(event) => setRescheduleMinutes(event.target.value)}
+              />
+            </label>
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <RevisionDateTimePicker
+              labelPrefix="Reschedule"
+              date={rescheduleDate}
+              time={rescheduleTime}
+              onChange={({ date, time }) => {
+                setRescheduleDate(date);
+                setRescheduleTime(time);
+                if (error) setError(null);
+              }}
             />
-          </label>
-          <label className="f">
-            Time
-            <input
-              aria-label="Reschedule time"
-              type="time"
-              defaultValue={editing.session.scheduledTime}
-              id="revision-reschedule-time"
-            />
-          </label>
-          <label className="f">
-            Minutes
-            <input
-              aria-label="Reschedule minutes"
-              type="number"
-              min="5"
-              max="480"
-              defaultValue={editing.session.durationMinutes}
-              id="revision-reschedule-minutes"
-            />
-          </label>
+          </div>
+          <OverlapWarnings conflicts={rescheduleConflicts} />
           {error && (
             <p role="alert" style={{ color: 'var(--sd-danger)' }}>
               {error}
             </p>
           )}
+          <Pill onClick={updateSession}>Save session</Pill>{' '}
           <Pill
-            onClick={() =>
-              updateSession(editing.plan, editing.session, {
-                scheduledDate: (
-                  document.getElementById('revision-reschedule-date') as HTMLInputElement
-                ).value,
-                scheduledTime: (
-                  document.getElementById('revision-reschedule-time') as HTMLInputElement
-                ).value,
-                durationMinutes: Number(
-                  (document.getElementById('revision-reschedule-minutes') as HTMLInputElement)
-                    .value,
-                ),
-              })
-            }
+            dark
+            onClick={() => {
+              setEditing(null);
+              setError(null);
+            }}
           >
-            Save session
-          </Pill>{' '}
-          <Pill dark onClick={() => setEditing(null)}>
             Cancel
           </Pill>
         </aside>
       )}
+      <ConfirmDialog
+        open={Boolean(deletePlanTarget)}
+        title={
+          deletePlanTarget
+            ? `Delete plan '${deletePlanTarget.title}' and its sessions?`
+            : 'Delete revision plan?'
+        }
+        description="This removes the plan and all of its sessions from this account's local data."
+        confirmLabel="Delete plan"
+        undoHint={false}
+        onConfirm={deletePlan}
+        onCancel={() => setDeletePlanId(null)}
+      />
     </>
   );
 }

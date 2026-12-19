@@ -110,6 +110,7 @@ export function IcsTransfer() {
           allDay: event.allDay,
           ...(event.startTime ? { startTime: event.startTime } : {}),
           ...(event.endTime ? { endTime: event.endTime } : {}),
+          ...(event.categories ? { category: event.categories } : {}),
           createdAt: now,
           updatedAt: now,
         });

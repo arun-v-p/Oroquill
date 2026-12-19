@@ -1,5 +1,6 @@
 import { addDays, format } from 'date-fns';
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { examCountdownDays, ExamTimetablePage } from '../src/pages/ExamTimetablePage';
 import { AppStoreProvider } from '../src/store/AppStore';
@@ -85,5 +86,33 @@ describe('Exam timetable past-date consistency', () => {
     expect(screen.getByText('No upcoming exams')).toBeInTheDocument();
     const pastRow = screen.getByText('Old paper').closest('.rw') as HTMLElement;
     expect(within(pastRow).getByText('Past')).toBeInTheDocument();
+  });
+
+  it('deletes an exam immediately, updates metrics, and offers Undo', async () => {
+    const user = userEvent.setup();
+    const upcoming = format(addDays(new Date(), 4), 'yyyy-MM-dd');
+    persistExams([
+      exam('first', 'First paper', upcoming),
+      exam('second', 'Second paper', format(addDays(new Date(), 6), 'yyyy-MM-dd')),
+    ]);
+    renderPage();
+
+    await user.click(screen.getByRole('button', { name: 'Delete First paper' }));
+
+    expect(screen.queryByText('First paper')).not.toBeInTheDocument();
+    expect(within(metricCard('Scheduled exams')).getByText('1')).toBeInTheDocument();
+    expect(screen.getByText(/Next: Second paper/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('First paper')).toBeInTheDocument();
+  });
+
+  it('marks both next-exam clocks as animated and styles the completed metric card', () => {
+    const upcoming = format(addDays(new Date(), 4), 'yyyy-MM-dd');
+    persistExams([exam('upcoming', 'Upcoming paper', upcoming, false)]);
+    renderPage();
+
+    expect(document.querySelectorAll('.exam-running-clock')).toHaveLength(2);
+    expect(document.querySelectorAll('.exam-running-clock .exam-clock-hand')).toHaveLength(2);
+    expect(metricCard('Completed exams')).toHaveClass('exam-completed-card');
   });
 });

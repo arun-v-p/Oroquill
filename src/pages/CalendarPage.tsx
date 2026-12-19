@@ -14,12 +14,14 @@ import { FileUp } from 'lucide-react';
 import { IcsTransfer } from '../features/ics/IcsTransfer';
 import { TemplateImportModal } from '../features/semester/SemesterTemplatesPanel';
 import { createHolidayPresetTemplate } from '../features/templates/universalTemplate';
+import { createId } from '../lib/id';
 import { useStore } from '../store/AppStore';
 import { useExamTimetable } from '../store/examTimetable';
 import { dayKey, isResolvableDayKey } from '../lib/dates';
 import { deadlineStatus } from '../lib/status';
 import {
   CATEGORIES,
+  type CalendarBreakRange,
   type CalendarEvent,
   type Category,
   type PlannerEntry,
@@ -86,6 +88,31 @@ export function calendarHolidayKind(event: CalendarEvent): CalendarHolidayKind |
   }`;
   if (/transfer[_ -]?workday/i.test(descriptor)) return 'transfer_workday';
   if (/holiday/i.test(descriptor)) return 'public_holiday';
+  return null;
+}
+
+/** A holiday only suppresses recurring classes when it covers the whole day. */
+export function isFullDayHoliday(event: CalendarEvent): boolean {
+  if (calendarHolidayKind(event) !== 'public_holiday') return false;
+  if (event.allDay) return true;
+  if (!event.startTime) return true;
+  return event.startTime === '00:00' && (!event.endTime || event.endTime === '23:59');
+}
+
+/** True for the 2nd and 4th Saturday of a month (local date). */
+export function isSecondOrFourthSaturday(date: Date): boolean {
+  if (date.getDay() !== 6) return false;
+  const occurrence = Math.ceil(date.getDate() / 7);
+  return occurrence === 2 || occurrence === 4;
+}
+
+function breakRangeForDay(
+  key: string,
+  ranges: readonly CalendarBreakRange[],
+): CalendarBreakRange | null {
+  for (const range of ranges) {
+    if (range.startDate <= key && key <= range.endDate) return range;
+  }
   return null;
 }
 
@@ -207,6 +234,105 @@ export function CalendarPage() {
   }));
   const [formError, setFormError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<PlannerEntry | null>(null);
+  const [breakEditorOpen, setBreakEditorOpen] = useState(false);
+  const [editingBreakId, setEditingBreakId] = useState<string | null>(null);
+  const [breakTitle, setBreakTitle] = useState('');
+  const [breakStart, setBreakStart] = useState('');
+  const [breakEnd, setBreakEnd] = useState('');
+  const [breakError, setBreakError] = useState<string | null>(null);
+
+  const breakRanges = useMemo<CalendarBreakRange[]>(() => {
+    const raw = settings.calendarBreaks;
+    if (!Array.isArray(raw)) return [];
+    return raw.filter(
+      (range): range is CalendarBreakRange =>
+        Boolean(range) &&
+        typeof range === 'object' &&
+        typeof range.id === 'string' &&
+        typeof range.title === 'string' &&
+        isResolvableDayKey(range.startDate) &&
+        isResolvableDayKey(range.endDate) &&
+        range.startDate <= range.endDate,
+    );
+  }, [settings.calendarBreaks]);
+  const secondFourthSaturdayOff = settings.secondFourthSaturdayOff === true;
+
+  const openBreakEditor = () => {
+    setEditingBreakId(null);
+    setBreakTitle('');
+    setBreakStart(selected);
+    setBreakEnd(selected);
+    setBreakError(null);
+    setBreakEditorOpen(true);
+  };
+
+  const startEditBreak = (range: CalendarBreakRange) => {
+    setEditingBreakId(range.id);
+    setBreakTitle(range.title);
+    setBreakStart(range.startDate);
+    setBreakEnd(range.endDate);
+    setBreakError(null);
+    setBreakEditorOpen(true);
+  };
+
+  const closeBreakEditor = () => {
+    setBreakEditorOpen(false);
+    setEditingBreakId(null);
+    setBreakError(null);
+  };
+
+  const resetBreakForm = () => {
+    setEditingBreakId(null);
+    setBreakTitle('');
+    setBreakStart(selected);
+    setBreakEnd(selected);
+    setBreakError(null);
+  };
+
+  const submitBreak = () => {
+    const title = breakTitle.trim();
+    if (!title) {
+      setBreakError('Break title is required.');
+      return;
+    }
+    if (!isResolvableDayKey(breakStart) || !isResolvableDayKey(breakEnd)) {
+      setBreakError('Pick valid start and end dates.');
+      return;
+    }
+    if (breakStart > breakEnd) {
+      setBreakError('Break start date must be on or before its end date.');
+      return;
+    }
+    const nextRange: CalendarBreakRange = {
+      id: editingBreakId ?? createId(),
+      title,
+      startDate: breakStart,
+      endDate: breakEnd,
+    };
+    const nextRanges = editingBreakId
+      ? breakRanges.map((range) => (range.id === editingBreakId ? nextRange : range))
+      : [...breakRanges, nextRange];
+    updateSettings({ calendarBreaks: nextRanges });
+    toast({
+      message: editingBreakId ? 'Break range updated' : 'Break range added',
+      tone: 'success',
+    });
+    setBreakEditorOpen(false);
+    setEditingBreakId(null);
+    setBreakError(null);
+  };
+
+  const removeBreak = (range: CalendarBreakRange) => {
+    const previous = breakRanges;
+    updateSettings({ calendarBreaks: previous.filter((item) => item.id !== range.id) });
+    if (editingBreakId === range.id) resetBreakForm();
+    toast({
+      message: `Deleted break "${range.title}"`,
+      tone: 'danger',
+      undoLabel: 'Undo',
+      onUndo: () => updateSettings({ calendarBreaks: previous }),
+    });
+  };
 
   useEffect(() => {
     if (editingId && !planner.items.some((entry) => entry.id === editingId)) {
@@ -412,6 +538,18 @@ export function CalendarPage() {
       if (!Number.isInteger(entry.day) || entry.day < 0 || entry.day > 6) continue;
       classesByWeekday.set(entry.day, [...(classesByWeekday.get(entry.day) ?? []), entry]);
     }
+    const holidayByDay = new Map<string, CalendarEvent>();
+    for (const event of calendarEvents.items) {
+      if (!isFullDayHoliday(event)) continue;
+      if (!isResolvableDayKey(event.startDate) || !isResolvableDayKey(event.endDate)) continue;
+      const start = parseISO(event.startDate);
+      const end = parseISO(event.endDate);
+      const span = Math.max(0, differenceInCalendarDays(end, start));
+      for (let offset = 0; offset <= span; offset += 1) {
+        const key = dayKey(addDays(start, offset));
+        if (!holidayByDay.has(key)) holidayByDay.set(key, event);
+      }
+    }
     const classDates = new Map<string, Date>();
     for (const date of days) classDates.set(dayKey(date), date);
     const agendaStart = parseISO(selected);
@@ -420,11 +558,29 @@ export function CalendarPage() {
       classDates.set(dayKey(date), date);
     }
     for (const date of classDates.values()) {
+      const key = dayKey(date);
       const classes = [...(classesByWeekday.get(date.getDay()) ?? [])].sort((a, b) =>
         a.startTime.localeCompare(b.startTime),
       );
+      if (classes.length === 0) continue;
+      const breakRange = breakRangeForDay(key, breakRanges);
+      const holiday = holidayByDay.get(key);
+      const offSaturday = secondFourthSaturdayOff && isSecondOrFourthSaturday(date);
+      const noClassReason =
+        breakRange?.title ?? holiday?.title ?? (offSaturday ? '2nd & 4th Sat off' : null);
+      if (noClassReason) {
+        push(key, {
+          id: `no-classes-${key}`,
+          title: `No classes · ${noClassReason}`,
+          detail: 'Recurring classes paused',
+          tone: 'lo',
+          layer: 'Classes',
+          section: 'Classes',
+        });
+        continue;
+      }
       for (const entry of classes) {
-        push(dayKey(date), {
+        push(key, {
           id: `class-${entry.id}`,
           title: entry.subject,
           detail: `${entry.startTime}-${entry.endTime}${entry.room ? ` · ${entry.room}` : ''}`,
@@ -447,6 +603,8 @@ export function CalendarPage() {
     timetable.items,
     days,
     selected,
+    breakRanges,
+    secondFourthSaturdayOff,
   ]);
 
   const selectedEvents = (eventsByDay.get(selected) ?? []).filter((event) =>
@@ -623,10 +781,147 @@ export function CalendarPage() {
             label="Start Day"
           />
         </div>
+        <button
+          type="button"
+          className="pill d s cal-breaks-toggle"
+          aria-expanded={breakEditorOpen}
+          onClick={() => {
+            if (breakEditorOpen) closeBreakEditor();
+            else openBreakEditor();
+          }}
+        >
+          Break ranges{breakRanges.length > 0 ? ` (${breakRanges.length})` : ''}
+        </button>
+        <label className="cp cal-off-sat-toggle">
+          <input
+            type="checkbox"
+            aria-label="2nd & 4th Sat off"
+            checked={secondFourthSaturdayOff}
+            onChange={(event) => updateSettings({ secondFourthSaturdayOff: event.target.checked })}
+          />
+          2nd &amp; 4th Sat off
+        </label>
         <Pill small dark className="cal-today" onClick={goToToday}>
           Today
         </Pill>
       </div>
+
+      {breakEditorOpen && (
+        <aside
+          className="dw cal-breaks-panel"
+          role="dialog"
+          aria-label="Break ranges"
+          style={{ marginBottom: 16 }}
+        >
+          <SectionHead
+            title="Break ranges"
+            action={
+              <IB
+                label="Close break ranges"
+                onClick={closeBreakEditor}
+                style={{ marginLeft: 'auto' }}
+              >
+                <Icon name="close" />
+              </IB>
+            }
+            style={{ marginBottom: 12 }}
+          />
+          <p className="eb" style={{ marginBottom: 8 }}>
+            Recurring classes are hidden on break dates.
+          </p>
+          {breakRanges.length > 0 ? (
+            <ul className="cal-break-list" aria-label="Saved break ranges">
+              {breakRanges.map((range) => (
+                <li className="rw cal-break-row" key={range.id}>
+                  <span className="g1">
+                    {range.title}
+                    <small>
+                      {format(parseISO(range.startDate), 'd MMM yyyy')} –{' '}
+                      {format(parseISO(range.endDate), 'd MMM yyyy')}
+                    </small>
+                  </span>
+                  <Pill
+                    dark
+                    small
+                    aria-label={`Edit break ${range.title}`}
+                    onClick={() => startEditBreak(range)}
+                  >
+                    Edit
+                  </Pill>
+                  <button
+                    type="button"
+                    className="ib"
+                    aria-label={`Delete break ${range.title}`}
+                    onClick={() => removeBreak(range)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-subtle py-1 text-sm">No break ranges yet.</p>
+          )}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))',
+              gap: 12,
+              marginTop: 12,
+            }}
+          >
+            <label className="f" style={{ margin: 0 }}>
+              Break title
+              <input
+                aria-label="Break title"
+                placeholder="Christmas Vacation"
+                value={breakTitle}
+                onChange={(event) => {
+                  setBreakTitle(event.target.value);
+                  if (breakError) setBreakError(null);
+                }}
+              />
+            </label>
+            <label className="f" style={{ margin: 0 }}>
+              Start date
+              <input
+                type="date"
+                aria-label="Break start date"
+                value={breakStart}
+                onChange={(event) => {
+                  setBreakStart(event.target.value);
+                  if (breakError) setBreakError(null);
+                }}
+              />
+            </label>
+            <label className="f" style={{ margin: 0 }}>
+              End date
+              <input
+                type="date"
+                aria-label="Break end date"
+                value={breakEnd}
+                onChange={(event) => {
+                  setBreakEnd(event.target.value);
+                  if (breakError) setBreakError(null);
+                }}
+              />
+            </label>
+          </div>
+          {breakError && (
+            <p role="alert" style={{ marginTop: 8, color: 'var(--sd-danger)' }}>
+              {breakError}
+            </p>
+          )}
+          <p style={{ marginTop: 12 }}>
+            <Pill onClick={submitBreak}>{editingBreakId ? 'Save break' : 'Add break'}</Pill>{' '}
+            {editingBreakId && (
+              <Pill dark onClick={resetBreakForm}>
+                Cancel edit
+              </Pill>
+            )}
+          </p>
+        </aside>
+      )}
 
       {importOpen && (
         <aside className="dw" style={{ marginBottom: 16 }}>
@@ -929,6 +1224,8 @@ export function CalendarPage() {
                   .filter((entry) => entry.items.length > 0);
                 const isPublicHoliday = activeLayers.some((entry) => entry.publicHoliday);
                 const isTransferWorkday = activeLayers.some((entry) => entry.transferWorkday);
+                const isOffSaturday = secondFourthSaturdayOff && isSecondOrFourthSaturday(date);
+                const breakRange = breakRangeForDay(key, breakRanges);
                 const activeCount = shown.length;
                 const itemLabel = activeCount
                   ? `, ${activeCount} item${activeCount === 1 ? '' : 's'}`
@@ -941,6 +1238,8 @@ export function CalendarPage() {
                   date.getDay() === 0 ? 'sun' : '',
                   isPublicHoliday ? 'holiday' : '',
                   isTransferWorkday ? 'transfer-workday' : '',
+                  isOffSaturday ? 'off-sat' : '',
+                  breakRange ? 'break' : '',
                   real.some((event) => event.section === 'Completed deadlines') ? 'h' : '',
                 ]
                   .filter(Boolean)
@@ -971,6 +1270,11 @@ export function CalendarPage() {
                     {isTransferWorkday && (
                       <span className="cal-workday" aria-hidden="true">
                         Workday
+                      </span>
+                    )}
+                    {isOffSaturday && (
+                      <span className="cal-off-sat-badge" aria-hidden="true">
+                        Off
                       </span>
                     )}
                     {activeLayers.length > 0 && (

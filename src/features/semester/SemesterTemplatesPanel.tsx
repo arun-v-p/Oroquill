@@ -266,7 +266,7 @@ export function TemplateImportModal({
           id: createId(),
           subject: row.title,
           courseCode: row.item.shortCode ?? '',
-          semester: '',
+          semester: row.item.semester ?? 'Unassigned',
           date: row.item.date,
           startTime: row.item.startTime,
           endTime: row.item.endTime,

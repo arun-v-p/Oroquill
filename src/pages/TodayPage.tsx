@@ -28,6 +28,9 @@ import {
 import type { ResolvedTheme } from '../hooks/useTheme';
 import type { Task, TaskSubtask } from '../types';
 
+const GOAL_RING_RADIUS = 15;
+const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS;
+
 /**
  * The shell only renders this page after the account profile is ready, and
  * collections are read synchronously from validated local storage. An empty
@@ -122,6 +125,8 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
   }).length;
   const total = openTasks.length + completedToday;
   const percent = total === 0 ? 0 : Math.round((completedToday / total) * 100);
+  const allGoalsDone = total > 0 && completedToday === total;
+  const goalRingOffset = GOAL_RING_CIRCUMFERENCE * (1 - (total === 0 ? 0 : completedToday / total));
   const focusMinutes = normalizedTasks.reduce(
     (sum, task) => sum + (task.actualFocusMinutes ?? 0),
     0,
@@ -319,11 +324,36 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         </div>
         <span className="vr" />
         <div className="note">
-          <span className="ic">
-            <Icon name="check" />
+          <span
+            className={[
+              'ic',
+              'today-ring',
+              total === 0 ? 'is-idle' : '',
+              allGoalsDone ? 'is-complete' : '',
+            ]
+              .filter(Boolean)
+              .join(' ')}
+            data-progress={percent}
+            aria-hidden="true"
+          >
+            <svg className="today-ring-svg" viewBox="0 0 44 44" focusable="false">
+              <circle className="today-ring-track" cx="22" cy="22" r={GOAL_RING_RADIUS} />
+              <circle
+                className="today-ring-progress"
+                cx="22"
+                cy="22"
+                r={GOAL_RING_RADIUS}
+                strokeDasharray={GOAL_RING_CIRCUMFERENCE}
+                strokeDashoffset={goalRingOffset}
+                transform="rotate(-90 22 22)"
+              />
+              {allGoalsDone && (
+                <path className="today-ring-check" d="M14 22.5l5 5 11-12" pathLength={100} />
+              )}
+            </svg>
           </span>
           <div>
-            {total > 0 && completedToday === total ? (
+            {allGoalsDone ? (
               <>
                 <b>
                   {isViewingToday ? 'All done for today' : `All done for ${format(today, 'd MMM')}`}

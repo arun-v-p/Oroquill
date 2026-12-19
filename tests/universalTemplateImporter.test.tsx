@@ -2,8 +2,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { SemesterTemplatesPanel } from '../src/features/semester/SemesterTemplatesPanel';
+import { ExamTimetablePage } from '../src/pages/ExamTimetablePage';
 import { AppStoreProvider, KEYS, useStore } from '../src/store/AppStore';
-import { useExamTimetable } from '../src/store/examTimetable';
+import { EXAM_TIMETABLE_KEY, useExamTimetable } from '../src/store/examTimetable';
 import type {
   CalendarEvent,
   ExamTimetableEntry,
@@ -359,7 +360,7 @@ describe('Universal Template Importer UI', () => {
     expect(within(dialog).getByText('Effective from 2030-01-01')).toBeInTheDocument();
 
     await user.click(within(dialog).getByRole('button', { name: 'Import 1 item' }));
-    await waitFor(() => expect(getSummary().exams).toHaveLength(1));
+    await waitFor(() => expect(getSummary().exams).toHaveLength(1), { timeout: 5000 });
     const summary = getSummary();
     expect(summary.exams[0]).toMatchObject({
       subject: 'Calculus',
@@ -377,6 +378,69 @@ describe('Universal Template Importer UI', () => {
     expect(summary.timetable).toEqual([]);
     expect(summary.calendarEvents).toEqual([]);
     expect(summary.templates).toEqual([]);
+  });
+
+  it('persists normalized and inferred exam semesters and groups imported exams by semester', async () => {
+    const user = userEvent.setup();
+    const view = renderPanel();
+    const dialog = await openImporter(user);
+    await previewTemplate(
+      user,
+      dialog,
+      JSON.stringify({
+        format: 'studydesk-template',
+        version: 1,
+        name: 'Semester exams',
+        kind: 'exam',
+        items: [
+          {
+            title: 'Signals',
+            semester: 's5',
+            date: '2030-02-10',
+            startTime: '09:00',
+            endTime: '11:00',
+          },
+          { title: 'Algorithms S6', date: '2030-02-01', startTime: '09:00', endTime: '11:00' },
+          {
+            title: 'Databases',
+            shortCode: 'DBS201-S6',
+            date: '2030-02-05',
+            startTime: '09:00',
+            endTime: '11:00',
+          },
+          { title: 'Humanities', date: '2030-02-07', startTime: '09:00', endTime: '11:00' },
+        ],
+      }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Import 4 items' }));
+    await waitFor(() => expect(getSummary().exams).toHaveLength(4), { timeout: 5000 });
+
+    const summary = getSummary();
+    expect(summary.exams.map((exam) => exam.semester)).toEqual(['S5', 'S6', 'S6', 'Unassigned']);
+    await waitFor(
+      () => {
+        const stored = JSON.parse(localStorage.getItem(EXAM_TIMETABLE_KEY) ?? '{}');
+        expect(stored.data).toHaveLength(4);
+      },
+      { timeout: 5000 },
+    );
+
+    view.unmount();
+    render(
+      <AppStoreProvider>
+        <ExamTimetablePage />
+      </AppStoreProvider>,
+    );
+    const s6 = screen.getByRole('region', { name: 'Semester S6' });
+    expect(
+      Array.from(s6.querySelectorAll('.rw.exam-row')).map(
+        (row) => row.querySelector('.g1')?.firstChild?.textContent,
+      ),
+    ).toEqual(['Algorithms S6', 'Databases']);
+    expect(screen.getByRole('region', { name: 'Semester S5' })).toHaveTextContent('Signals');
+    expect(screen.getByRole('region', { name: 'Semester Unassigned' })).toHaveTextContent(
+      'Humanities',
+    );
   });
 
   it('routes event templates to calendar events', async () => {

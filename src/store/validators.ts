@@ -70,6 +70,17 @@ export function isValidNote(v: unknown): boolean {
   return isRecord(v) && isStr(v.id) && isStr(v.title);
 }
 
+export function isValidExamNote(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    (v.examId === null || isStr(v.examId)) &&
+    isStr(v.text) &&
+    isStr(v.createdAt) &&
+    isStr(v.updatedAt)
+  );
+}
+
 export function isValidMaterialSubject(v: unknown): boolean {
   return isRecord(v) && isStr(v.id) && isStr(v.name) && isStr(v.createdAt) && isStr(v.updatedAt);
 }
@@ -160,6 +171,7 @@ export function isValidCalendarEvent(v: unknown): boolean {
   )
     return false;
   if (v.endDate < v.startDate || (v.uid !== undefined && !isStr(v.uid))) return false;
+  if (v.category !== undefined && !isStr(v.category)) return false;
   if (v.allDay) return v.startTime === undefined && v.endTime === undefined;
   return (
     isStr(v.startTime) &&

@@ -12,6 +12,8 @@ import {
   parseTemplateCsv,
   parseTemplateJson,
   parseTemplateText,
+  inferExamSemester,
+  normalizeExamSemester,
   resolveCsvColumnMapping,
   templateItemDuplicateKey,
   validateUniversalTemplate,
@@ -121,6 +123,71 @@ describe('universal template JSON parsing and validation', () => {
     expect(event.items[0]?.date).toBe('2030-01-10');
   });
 
+  it('normalizes and infers exam semesters and falls back to Unassigned', () => {
+    expect(normalizeExamSemester('s5')).toBe('S5');
+    expect(normalizeExamSemester('Sem 5')).toBe('S5');
+    expect(normalizeExamSemester('Semester 5')).toBe('S5');
+    expect(normalizeExamSemester('IV')).toBe('S4');
+    expect(inferExamSemester('Physics Sem 4', '')).toBe('S4');
+    expect(inferExamSemester('Algorithms', 'CSE301-S6')).toBe('S6');
+    expect(inferExamSemester('Humanities', 'HUM101')).toBe('Unassigned');
+
+    const parsed = parseTemplateJson(
+      JSON.stringify({
+        format: 'studydesk-template',
+        version: 1,
+        name: 'Semester exams',
+        kind: 'exam',
+        items: [
+          {
+            title: 'Signals',
+            semester: 's5',
+            date: '2030-01-02',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+          {
+            title: 'Networks',
+            semester: 'Sem 5',
+            date: '2030-01-03',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+          {
+            title: 'Control',
+            semester: 'Semester 5',
+            date: '2030-01-04',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+          { title: 'Data Structures S6', date: '2030-01-05', startTime: '09:00', endTime: '10:00' },
+          {
+            title: 'Electronics',
+            shortCode: 'ECE201-S6',
+            date: '2030-01-06',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+          {
+            title: 'Humanities',
+            shortCode: 'HUM101',
+            date: '2030-01-07',
+            startTime: '09:00',
+            endTime: '10:00',
+          },
+        ],
+      }),
+    );
+    expect(parsed.items.map((item) => item.semester)).toEqual([
+      'S5',
+      'S5',
+      'S5',
+      'S6',
+      'S6',
+      'Unassigned',
+    ]);
+  });
+
   it('rejects malformed JSON, wrong envelopes, empty payloads and oversized payloads', () => {
     expect(() => parseTemplateJson('')).toThrow(/paste or choose/i);
     expect(() => parseTemplateJson('{bad')).toThrow(/could not be parsed/i);
@@ -217,6 +284,9 @@ describe('universal template JSON parsing and validation', () => {
     );
     expect(() => validateUniversalTemplate({ ...dated({}), defaultRoom: 42 })).toThrow(
       /defaultRoom must be text/i,
+    );
+    expect(() => validateUniversalTemplate(dated({ semester: 5 }))).toThrow(
+      /semester must be text/i,
     );
   });
 
@@ -327,6 +397,28 @@ describe('universal template CSV parsing', () => {
     );
     expect(event.kind).toBe('event');
     expect(event.items[0]).toMatchObject({ title: 'Study, review', date: '2030-01-10' });
+  });
+
+  it('maps and normalizes exam semesters in CSV rows with inference fallback', () => {
+    const examCsv = [
+      'kind,title,code,semester,date,start,end',
+      'exam,Signals,SIG301,s5,2030-02-03,09:00,10:00',
+      'exam,Networks,NET201,Sem 5,2030-02-04,09:00,10:00',
+      'exam,Control Systems,CTR301,Semester 5,2030-02-05,09:00,10:00',
+      'exam,Algorithms S6,,,2030-02-06,09:00,10:00',
+      'exam,Electronics,ECE201-S8,,2030-02-07,09:00,10:00',
+      'exam,Humanities,HUM101,,2030-02-08,09:00,10:00',
+    ].join('\n');
+    const exam = parseTemplateCsv(examCsv, { name: 'Exam CSV' });
+    expect(exam.kind).toBe('exam');
+    expect(exam.items.map((item) => item.semester)).toEqual([
+      'S5',
+      'S5',
+      'S5',
+      'S6',
+      'S8',
+      'Unassigned',
+    ]);
   });
 
   it('supports manual column mapping and reports malformed CSV', () => {

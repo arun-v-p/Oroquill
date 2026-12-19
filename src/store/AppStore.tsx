@@ -18,6 +18,7 @@ import { useCollection, usePersistentState } from './usePersistentState';
 import {
   isValidCalendarEvent,
   isValidDeadline,
+  isValidExamNote,
   isValidNote,
   isValidPlannerEntry,
   isValidRevisionPlan,
@@ -31,6 +32,7 @@ import {
   DEFAULT_SETTINGS,
   type CalendarEvent,
   type Deadline,
+  type ExamNote,
   type Note,
   type PlannerEntry,
   type RevisionPlan,
@@ -51,6 +53,7 @@ export const KEYS = {
   planner: 'studydesk.planner',
   revisionPlans: 'studydesk.revisionPlans',
   calendarEvents: 'studydesk.calendarEvents',
+  examNotes: 'studydesk.examNotes',
   semesterTemplates: 'studydesk.semesterTemplates',
   studyResources: 'studydesk.studyResources',
   settings: 'studydesk.settings',
@@ -74,6 +77,7 @@ interface StoreValue {
   planner: Collection<PlannerEntry>;
   revisionPlans: Collection<RevisionPlan>;
   calendarEvents: Collection<CalendarEvent>;
+  examNotes: Collection<ExamNote>;
   semesterTemplates: Collection<SemesterTemplate>;
   studyResources: Collection<StudyResource>;
   settings: Settings;
@@ -155,6 +159,12 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     validateItem: isValidCalendarEvent,
     onError: onStorageError,
   });
+  const examNotes = useCollection<ExamNote>({
+    key: KEYS.examNotes,
+    fallback: [],
+    validateItem: isValidExamNote,
+    onError: onStorageError,
+  });
   const semesterTemplates = useCollection<SemesterTemplate>({
     key: KEYS.semesterTemplates,
     fallback: [],
@@ -228,6 +238,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       planner,
       revisionPlans,
       calendarEvents,
+      examNotes,
       semesterTemplates,
       studyResources,
       settings,
@@ -249,6 +260,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       planner,
       revisionPlans,
       calendarEvents,
+      examNotes,
       semesterTemplates,
       studyResources,
       settings,

@@ -28,6 +28,8 @@ export type TemplateKind = 'academic_weekly' | 'exam' | 'event';
 export interface ParsedScheduleItem {
   title: string;
   shortCode?: string;
+  /** Normalized exam semester (`S1`–`S8` or `Unassigned`) for exam items. */
+  semester?: string;
   /** 0 = Sunday … 6 = Saturday. Required for academic_weekly items. */
   dayOfWeek?: number;
   /** Local yyyy-MM-dd. Required for exam/event items. */
@@ -70,6 +72,54 @@ export function isTemplateKind(value: unknown): value is TemplateKind {
 }
 
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const EXAM_SEMESTER_NUMERALS: Record<string, number> = {
+  I: 1,
+  II: 2,
+  III: 3,
+  IV: 4,
+  V: 5,
+  VI: 6,
+  VII: 7,
+  VIII: 8,
+};
+
+/** Normalizes explicit exam semester labels (`s5`, `Sem 5`, `Semester 5` → `S5`). */
+export function normalizeExamSemester(raw: string | undefined): string {
+  const value = (raw ?? '').trim();
+  if (!value) return '';
+  if (value.toLocaleLowerCase() === 'unassigned') return 'Unassigned';
+  const numeric = /^(?:s(?:em(?:ester)?)?[\s._-]*)?([1-8])$/i.exec(value);
+  if (numeric) return `S${Number(numeric[1])}`;
+  const numeral = value.replace(/[.\s_-]+$/g, '').toUpperCase();
+  const numeralNumber = EXAM_SEMESTER_NUMERALS[numeral];
+  if (numeralNumber != null) return `S${numeralNumber}`;
+  const prefixedNumeral =
+    /^(?:semester|sem|s)[\s._-]*([ivx]+)\.?$/i.exec(value)?.[1]?.toUpperCase() ?? '';
+  const prefixedNumeralNumber = EXAM_SEMESTER_NUMERALS[prefixedNumeral];
+  if (prefixedNumeralNumber != null) return `S${prefixedNumeralNumber}`;
+  return value;
+}
+
+/** Infers an exam semester from the title, then the course code, else Unassigned. */
+export function inferExamSemester(title: string, courseCode?: string): string {
+  for (const text of [title, courseCode ?? '']) {
+    const named = /\bSem(?:ester)?[\s._-]*([1-8])\b/i.exec(text);
+    if (named) return `S${named[1]}`;
+    const short = /\bS([1-8])\b/i.exec(text);
+    if (short) return `S${short[1]}`;
+  }
+  return 'Unassigned';
+}
+
+export function resolveExamSemester(
+  explicit: string | undefined,
+  title: string,
+  courseCode?: string,
+): string {
+  const normalized = normalizeExamSemester(explicit);
+  return normalized || inferExamSemester(title, courseCode);
+}
 
 function assertTextSize(text: string): void {
   if (typeof text !== 'string') throw new TemplateValidationError('Template content must be text.');
@@ -197,6 +247,21 @@ function validateItem(raw: unknown, kind: TemplateKind, index: number): ParsedSc
   }
   if (raw.dayOfWeek !== undefined && raw.dayOfWeek !== null) {
     throw new TemplateValidationError(`${label} is a dated item and must not include dayOfWeek.`);
+  }
+  if (kind === 'exam') {
+    const explicitSemester = optionalText(raw.semester, `${label} semester`, MAX_SHORT_CODE_LENGTH);
+    return {
+      title,
+      ...(shortCode ? { shortCode } : {}),
+      date: raw.date,
+      startTime,
+      endTime,
+      ...(room ? { room } : {}),
+      ...(notes ? { notes } : {}),
+      ...(isElectiveChoice ? { isElectiveChoice } : {}),
+      ...(options ? { options } : {}),
+      semester: resolveExamSemester(explicitSemester, title, shortCode),
+    };
   }
   return {
     title,
@@ -381,6 +446,7 @@ export function parseTemplateJson(text: string): UniversalTemplate {
 export interface CsvColumnMapping {
   title?: string;
   shortCode?: string;
+  semester?: string;
   dayOfWeek?: string;
   date?: string;
   startTime?: string;
@@ -407,6 +473,7 @@ type CsvField = keyof CsvColumnMapping;
 const CSV_ALIASES: Record<CsvField, readonly string[]> = {
   title: ['title', 'subject', 'class', 'course', 'name'],
   shortCode: ['shortcode', 'code', 'coursecode', 'subjectcode'],
+  semester: ['semester', 'sem', 'term'],
   dayOfWeek: ['dayofweek', 'day', 'weekday'],
   date: ['date', 'examdate', 'eventdate'],
   startTime: ['starttime', 'start', 'from', 'begin'],
@@ -649,7 +716,11 @@ export function parseTemplateCsv(text: string, options: CsvParseOptions = {}): U
       }
       return { ...base, dayOfWeek };
     }
-    return { ...base, date: valueOf(row, 'date') };
+    return {
+      ...base,
+      date: valueOf(row, 'date'),
+      ...(kind === 'exam' ? { semester: valueOf(row, 'semester').trim() } : {}),
+    };
   });
 
   return validateUniversalTemplate({
@@ -837,11 +908,12 @@ export function createHolidayPresetTemplate(): UniversalTemplate {
 export const AI_TEMPLATE_PROMPT = `Convert the attached timetable image or PDF into StudyDesk template JSON. Return JSON only, with no markdown.
 
 Schema:
-{"format":"studydesk-template","version":1,"name":"Template name","kind":"academic_weekly | exam | event","effectiveFrom":"YYYY-MM-DD","defaultRoom":"Room","items":[{"title":"Subject or event","shortCode":"CODE","dayOfWeek":0,"date":"YYYY-MM-DD","startTime":"09:00","endTime":"10:00","room":"Room","notes":"Details","isElectiveChoice":false,"options":["Option A","Option B"]}]}
+{"format":"studydesk-template","version":1,"name":"Template name","kind":"academic_weekly | exam | event","effectiveFrom":"YYYY-MM-DD","defaultRoom":"Room","items":[{"title":"Subject or event","shortCode":"CODE","semester":"S5","dayOfWeek":0,"date":"YYYY-MM-DD","startTime":"09:00","endTime":"10:00","room":"Room","notes":"Details","isElectiveChoice":false,"options":["Option A","Option B"]}]}
 
 Rules:
 - Use kind "academic_weekly" for weekly classes: set dayOfWeek (0=Sunday, 1=Monday ... 6=Saturday) and omit date.
 - Use kind "exam" for exam dates and "event" for other dated events: set date as YYYY-MM-DD and omit dayOfWeek.
+- For exam items, include semester like "S1" through "S8" when visible; omit it when unknown.
 - Use 24-hour HH:mm startTime and endTime for every item; endTime must be later than startTime.
 - For elective slots, set isElectiveChoice true, give the slot title/times, and list the available subjects in options.
 - Include every class, exam or event visible; do not invent missing ones.`;
