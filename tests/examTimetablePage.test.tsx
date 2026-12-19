@@ -61,8 +61,6 @@ describe('Exam Timetable page', () => {
     await screen.findByText('Linear Algebra');
 
     await user.click(screen.getByRole('button', { name: 'Delete Linear Algebra' }));
-    const dialog = screen.getByRole('dialog', { name: 'Delete this exam?' });
-    await user.click(within(dialog).getByRole('button', { name: 'Delete' }));
     expect(screen.queryByText('Linear Algebra')).not.toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('Linear Algebra')).toBeInTheDocument();

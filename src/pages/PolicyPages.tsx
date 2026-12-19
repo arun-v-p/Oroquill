@@ -295,32 +295,29 @@ export function TermsOfServicePage() {
           The Settings &quot;Clear all data&quot; action attempts to clear StudyDesk data from the
           active local profile, but does not guarantee complete removal of all local data. It does
           not sign you out or clear Supabase&apos;s persisted authentication session, close your
-          account, or erase cloud copies.
+          account, or remove backups you have exported.
         </p>
       </PolicySection>
 
-      <PolicySection title="Cloud synchronization limits">
+      <PolicySection title="Cloud record sync in v1">
         <p>
-          Sync is optional and depends on a correctly configured Supabase project, network access,
-          and service availability. Initial upload or restore requires your choice in Settings. Sync
-          covers supported planner records and Study Materials metadata, not attachment bytes.
-          Uploads, restores, and later changes can fail, be delayed, or require recovery. Sync is
-          not a substitute for a complete backup, and the application does not promise that every
-          device will always contain identical or complete data.
+          Cloud record sync is disabled in StudyDesk v1. After sign-in, records are stored in this
+          browser in a profile isolated for that account, and attachments remain in that browser's
+          IndexedDB profile.
         </p>
         <p>
-          Deleting an individually synced record can leave a cloud deletion marker. There is no
-          user-facing operation to delete the account or all cloud data.
+          Use Settings to manually export a complete ZIP backup and import it on another device. ZIP
+          backups—not cloud record sync—are the supported way to back up or move StudyDesk data
+          between devices.
         </p>
       </PolicySection>
 
       <PolicySection title="Third-party services">
         <p>
-          GitHub Pages hosts the application. Supabase provides required authentication and optional
-          database and realtime synchronization; Google provides authentication when you choose
-          Google sign-in. These services are subject to their own terms, policies, and availability.
-          StudyDesk does not control third-party services or external sites you choose to open from
-          your records.
+          GitHub Pages hosts the application. Supabase provides required authentication; Google
+          provides authentication when you choose Google sign-in. These services are subject to
+          their own terms, policies, and availability. StudyDesk does not control third-party
+          services or external sites you choose to open from your records.
         </p>
       </PolicySection>
 

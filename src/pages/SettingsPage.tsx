@@ -208,7 +208,10 @@ export function SettingsPage() {
         <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
           <Panel style={{ margin: 0 }}>
             <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
-            <span className="eb">Your data lives on this device. Back up regularly.</span>
+            <span className="eb">
+              StudyDesk v1 stores this profile locally in this browser. Cloud record sync is
+              disabled in v1; use manual ZIP export/import to back up or move data between devices.
+            </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
               <Pill dark onClick={() => setConfirmRestore(true)}>
@@ -339,7 +342,7 @@ export function SettingsPage() {
                 />
               </label>
               <p>
-                <Chip tone="lo">Cloud sync optional · off</Chip>
+                <Chip tone="lo">Cloud record sync disabled in v1</Chip>
               </p>
               {guestRecords > 0 && (
                 <div style={{ marginTop: 12 }}>
