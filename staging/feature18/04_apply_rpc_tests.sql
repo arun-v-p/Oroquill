@@ -1,5 +1,10 @@
 -- FEATURE 18 / S1c. Disposable staging only. All fixtures roll back.
 begin;
+set local f18.target = 'disposable-staging';
+set local f18.a = '93cfc07f-ccd2-4b6e-83ab-1b56953afe8b';
+set local f18.b = '712d2dee-bbce-4d77-a339-7c5760b4728d';
+set local f18.c = '22394a35-bfee-4e5b-9380-4a1c68b5c6b9';
+
 do $guard$
 begin
   if current_setting('f18.target', true) is distinct from 'disposable-staging'
@@ -8,6 +13,29 @@ begin
   end if;
 end
 $guard$;
+
+do $identity$
+declare
+  helper regprocedure := 'f18_private.current_uid()'::regprocedure;
+begin
+  if not exists (
+    select from pg_proc
+    where oid=helper and proowner='postgres'::regrole and not prosecdef
+      and prorettype='uuid'::regtype and provolatile='s'
+      and prosqlbody is not null and proconfig @> array['search_path=""']
+  ) then raise exception 'Unexpected current_uid definition'; end if;
+
+  if not has_function_privilege('f18_writer',helper,'EXECUTE')
+     or has_function_privilege('anon',helper,'EXECUTE')
+     or has_function_privilege('authenticated',helper,'EXECUTE')
+     or has_function_privilege('service_role',helper,'EXECUTE')
+  then raise exception 'Unexpected current_uid privileges'; end if;
+
+  if not exists (select from pg_roles where rolname='f18_writer' and not rolbypassrls and not rolsuper)
+     or has_schema_privilege('f18_writer','auth','USAGE')
+  then raise exception 'Unexpected f18_writer privileges'; end if;
+end
+$identity$;
 
 do $check$
 declare

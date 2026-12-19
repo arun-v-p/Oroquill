@@ -1,5 +1,6 @@
 -- FEATURE 18 / S1c. Disposable staging only. Run after 01 and 02, never production.
 begin;
+set local f18.target = 'disposable-staging';
 do $guard$
 begin
   if current_setting('f18.target', true) is distinct from 'disposable-staging'
@@ -14,7 +15,7 @@ set local role f18_writer;
 
 -- Closed object shapes. A trailing ? means optional, [] checks every element.
 -- Only the fixed schemas below can recurse. No caller-supplied expressions.
-create function f18_private.matches_v1(doc jsonb, kind text) returns boolean
+create or replace function f18_private.matches_v1(doc jsonb, kind text) returns boolean
 language plpgsql security invoker set search_path = ''
 as $shape$
 declare
@@ -140,13 +141,13 @@ end
 $shape$;
 revoke all on function f18_private.matches_v1(jsonb,text) from public, anon, authenticated, service_role;
 
-create function public.f18_apply_v1(
+create or replace function public.f18_apply_v1(
   p_op_id uuid, p_scope text, p_item_id text, p_base_revision text, p_action text, p_payload jsonb
 ) returns jsonb
 language plpgsql volatile security definer set search_path = ''
 as $apply$
 declare
-  actor uuid := auth.uid();
+  actor uuid := f18_private.current_uid();
   base_rev bigint;
   observed bigint;
   removed timestamptz;

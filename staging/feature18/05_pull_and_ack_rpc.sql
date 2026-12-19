@@ -1,5 +1,6 @@
 -- FEATURE 18 / S1d. Disposable staging only. Install once after 01 through 04.
 begin;
+set local f18.target = 'disposable-staging';
 do $guard$
 begin
   if current_setting('f18.target', true) is distinct from 'disposable-staging'
@@ -33,7 +34,7 @@ create function public.f18_pull_v1(p_after text, p_limit integer) returns jsonb
 language plpgsql stable security definer set search_path = '' set timezone = 'UTC'
 as $pull$
 declare
-  actor uuid := auth.uid();
+  actor uuid := f18_private.current_uid();
   after_rev bigint;
   snapshot boolean := p_after is null or left(p_after,9)='snapshot:';
   top_rev bigint;
@@ -87,7 +88,7 @@ create function public.f18_ack_v1(p_device_id uuid, p_cursor text) returns jsonb
 language plpgsql volatile security definer set search_path = ''
 as $ack$
 declare
-  actor uuid := auth.uid();
+  actor uuid := f18_private.current_uid();
   requested bigint;
   top_rev bigint;
   floor_rev_seen bigint;

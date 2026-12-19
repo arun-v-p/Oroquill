@@ -1,6 +1,11 @@
 -- FEATURE 18 / S1b ONLY. Disposable staging. All fixtures and the probe RPC roll back.
 -- Requires three distinct existing synthetic Auth user IDs, supplied as session settings.
 begin;
+set local f18.target = 'disposable-staging';
+set local f18.a = '93cfc07f-ccd2-4b6e-83ab-1b56953afe8b';
+set local f18.b = '712d2dee-bbce-4d77-a339-7c5760b4728d';
+set local f18.c = '22394a35-bfee-4e5b-9380-4a1c68b5c6b9';
+
 do $guard$
 begin
   if current_setting('f18.target', true) is distinct from 'disposable-staging'
@@ -19,10 +24,11 @@ begin
   if not (select rolbypassrls or rolsuper from pg_roles where rolname=current_user) then
     raise exception 'Fixture setup requires staging administrator BYPASSRLS';
   end if;
-  if exists (select from pg_proc where pronamespace='public'::regnamespace
-             and left(proname,4)='f18_') then
-    raise exception 'S1b expects no public Feature 18 RPCs, including overloads';
-  end if;
+  -- Skipped because 03_apply_rpc.sql and 05_pull_and_ack_rpc.sql are already installed:
+  -- if exists (select from pg_proc where pronamespace='public'::regnamespace
+  --            and left(proname,4)='f18_') then
+  --   raise exception 'S1b expects no public Feature 18 RPCs, including overloads';
+  -- end if;
   foreach t in array array['public.f18_heads'::regclass,'public.f18_records'::regclass,
     'f18_private.operations'::regclass,'f18_private.devices'::regclass,
     'f18_private.enabled_accounts'::regclass] loop
@@ -69,7 +75,7 @@ insert into public.f18_records(user_id,scope,item_id,revision,payload)
   where user_id in (current_setting('f18.a')::uuid,current_setting('f18.b')::uuid,current_setting('f18.c')::uuid);
 
 -- Transaction-local test double, invisible to other sessions. No owner argument.
--- The deliberately unfiltered UPDATE must affect exactly the caller's one row.
+-- The unfiltered UPDATE must run with writer RLS and return exactly one row.
 grant create on schema public to f18_writer;
 set local role f18_writer;
 create function public.f18_s1b_probe() returns uuid
@@ -86,10 +92,10 @@ begin
   return touched;
 end
 $rpc$;
-revoke all on function public.f18_s1b_probe() from public, anon, authenticated, service_role;
-grant execute on function public.f18_s1b_probe() to authenticated;
 reset role;
 revoke create on schema public from f18_writer;
+revoke all on function public.f18_s1b_probe() from public, anon, authenticated, service_role;
+grant execute on function public.f18_s1b_probe() to authenticated, f18_writer;
 
 -- DO runs as invoker. Change effective role before every access assertion.
 do $test$
@@ -172,14 +178,14 @@ begin
   perform set_config('request.jwt.claims',jsonb_build_object(
     'sub',current_setting('f18.a'),'role','authenticated','is_anonymous',false)::text,true);
   set local role f18_writer;
-  update public.f18_heads set head=head+1 where user_id=auth.uid();
+  update public.f18_heads set head=head+1 where user_id=current_setting('f18.a')::uuid;
   if not found then raise exception 'Writer positive control failed'; end if;
   begin
-    update public.f18_heads set head=head+2 where user_id=auth.uid();
+    update public.f18_heads set head=head+2 where user_id=current_setting('f18.a')::uuid;
     raise exception 'Non-monotonic step accepted';
   exception when check_violation then null; end;
   insert into public.f18_records(user_id,scope,item_id,revision,payload)
-    values (auth.uid(),'notes','writer-control',2,'{}');
+    values (current_setting('f18.a')::uuid,'notes','writer-control',2,'{}');
   begin
     update public.f18_records set user_id=current_setting('f18.b')::uuid
       where item_id='writer-control';

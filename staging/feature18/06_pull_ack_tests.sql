@@ -9,6 +9,29 @@ begin
 end
 $guard$;
 
+do $identity$
+declare
+  helper regprocedure := 'f18_private.current_uid()'::regprocedure;
+begin
+  if not exists (
+    select from pg_proc
+    where oid=helper and proowner='postgres'::regrole and not prosecdef
+      and prorettype='uuid'::regtype and provolatile='s'
+      and prosqlbody is not null and proconfig @> array['search_path=""']
+  ) then raise exception 'Unexpected current_uid definition'; end if;
+
+  if not has_function_privilege('f18_writer',helper,'EXECUTE')
+     or has_function_privilege('anon',helper,'EXECUTE')
+     or has_function_privilege('authenticated',helper,'EXECUTE')
+     or has_function_privilege('service_role',helper,'EXECUTE')
+  then raise exception 'Unexpected current_uid privileges'; end if;
+
+  if not exists (select from pg_roles where rolname='f18_writer' and not rolbypassrls and not rolsuper)
+     or has_schema_privilege('f18_writer','auth','USAGE')
+  then raise exception 'Unexpected f18_writer privileges'; end if;
+end
+$identity$;
+
 do $permissions$
 declare
   rpc regprocedure;

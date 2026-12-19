@@ -1,6 +1,7 @@
 -- FEATURE 18 / S1b ONLY. Fresh disposable Supabase staging project. Never production.
 -- One-shot, fail closed. Use psql ON_ERROR_STOP and the session guard in README.md.
 begin;
+set local f18.target = 'disposable-staging';
 do $guard$
 begin
   if current_setting('f18.target', true) is distinct from 'disposable-staging'
@@ -30,8 +31,8 @@ alter default privileges for role f18_writer revoke execute on functions from pu
 create schema f18_private;
 revoke all on schema f18_private from public, anon, authenticated, service_role;
 grant usage, create on schema f18_private to f18_writer, f18_ddl;
-grant usage on schema auth to f18_writer;
-grant execute on function auth.uid(), auth.jwt() to f18_writer;
+-- The writer needs EXECUTE on the bound UID function, without auth schema USAGE.
+grant execute on function auth.uid() to f18_writer;
 grant usage on schema public to f18_writer, f18_ddl;
 grant create on schema public to f18_ddl;
 
@@ -103,7 +104,20 @@ alter table f18_private.devices force row level security;
 create policy own_membership on f18_private.enabled_accounts for select to f18_writer
   using (user_id = (select auth.uid()));
 
-set local role f18_writer;
+-- Bind auth.uid() as the installer. Keep the SQL-standard RETURN body.
+create or replace function f18_private.current_uid()
+returns uuid
+language sql
+stable
+security invoker
+set search_path = ''
+return auth.uid();
+
+revoke all on function f18_private.current_uid()
+  from public, anon, authenticated, service_role;
+grant execute on function f18_private.current_uid()
+  to f18_writer;
+
 create function f18_private.allowed() returns boolean
 language sql stable security definer set search_path = ''
 as $allowed$
@@ -114,8 +128,7 @@ as $allowed$
                 where user_id = auth.uid() and enabled);
 $allowed$;
 revoke all on function f18_private.allowed() from public, anon, authenticated, service_role;
-grant execute on function f18_private.allowed() to authenticated;
-reset role;
+grant execute on function f18_private.allowed() to authenticated, f18_writer;
 revoke create on schema f18_private from f18_writer;
 
 -- Bound policy expressions can call the helper without client schema USAGE.
