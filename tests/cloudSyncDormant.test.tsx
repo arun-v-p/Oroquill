@@ -25,9 +25,22 @@ vi.mock('../src/lib/supabase', () => ({
 
 describe('cloud record sync stays dormant in v1', () => {
   beforeEach(() => {
-    cloudSyncConstructor.mockClear();
     localStorage.clear();
     window.history.replaceState({}, '', '/settings');
+  });
+
+  it('explains browser profiles and manual transfers on the Privacy Policy route', async () => {
+    window.history.replaceState({}, '', '/privacy');
+    render(<App />);
+    const policy = await screen.findByRole('article');
+    expect(policy).toHaveTextContent(/locally in this browser/i);
+    expect(policy).toHaveTextContent(/each signed-in account has a separate profile/i);
+    expect(policy).toHaveTextContent(/cloud record sync is disabled in v1/i);
+    expect(policy).toHaveTextContent(/manual ZIP export\/import in Settings/i);
+    expect(policy).not.toHaveTextContent(
+      /optional (?:cloud )?(?:record )?sync|sync\w* (?:is optional|automatically|after setup)|automatic (?:cloud )?sync|enable cloud sync|once initialized/i,
+    );
+    expect(cloudSyncConstructor).not.toHaveBeenCalled();
   });
 
   it('does not construct cloud sync and states the local-first ZIP backup policy', async () => {

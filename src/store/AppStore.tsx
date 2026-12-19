@@ -15,6 +15,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useCollection, usePersistentState } from './usePersistentState';
+import { ExamTimetableContext, useExamTimetableStore } from './examTimetable';
 import {
   isValidCalendarEvent,
   isValidDeadline,
@@ -116,6 +117,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
     setStorageError(text);
   }, []);
 
+  const exams = useExamTimetableStore(onStorageError);
   const tasks = useCollection<Task>({
     key: KEYS.tasks,
     fallback: [],
@@ -277,7 +279,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
 
   return (
     <StoreContext.Provider value={value}>
-      {children}
+      <ExamTimetableContext.Provider value={exams}>{children}</ExamTimetableContext.Provider>
       <ToastHost controller={toastCtl} />
     </StoreContext.Provider>
   );

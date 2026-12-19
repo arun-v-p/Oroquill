@@ -1,7 +1,7 @@
 import { addDays, format } from 'date-fns';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { examCountdownDays, ExamTimetablePage } from '../src/pages/ExamTimetablePage';
 import { AppStoreProvider } from '../src/store/AppStore';
 import { EXAM_TIMETABLE_KEY } from '../src/store/examTimetable';
@@ -104,6 +104,31 @@ describe('Exam timetable past-date consistency', () => {
     expect(screen.getByText(/Next: Second paper/)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Undo' }));
     expect(await screen.findByText('First paper')).toBeInTheDocument();
+  });
+
+  it('persists a deletion made before the importer mount write would fire', () => {
+    vi.useFakeTimers();
+    try {
+      const date = format(addDays(new Date(), 4), 'yyyy-MM-dd');
+      persistExams([exam('first', 'First paper', date), exam('second', 'Second paper', date)]);
+      const view = renderPage();
+      act(() => {
+        vi.advanceTimersByTime(50);
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Delete First paper' }));
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(JSON.parse(localStorage.getItem(EXAM_TIMETABLE_KEY) ?? '{}').data).toEqual([
+        expect.objectContaining({ id: 'second' }),
+      ]);
+      view.unmount();
+      renderPage();
+      expect(screen.queryByText('First paper')).not.toBeInTheDocument();
+      expect(screen.getByText('Second paper')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('marks both next-exam clocks as animated and styles the completed metric card', () => {
