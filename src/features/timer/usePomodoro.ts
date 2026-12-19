@@ -25,7 +25,9 @@
  * Sessions persist and are bucketed by local date.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { storage } from '../../lib/safeStorage';
+import { isValidTimerStats } from '../../store/validators';
+import { migrateStoredValue } from '../../store/usePersistentState';
+import { storage, storageFailureCount } from '../../lib/safeStorage';
 import { announceLocalStorageChange } from '../../lib/localChanges';
 
 export type TimerMode = 'focus' | 'shortBreak' | 'longBreak';
@@ -62,21 +64,23 @@ const localDay = (d = new Date()): string => {
   return `${y}-${m}-${day}`;
 };
 
-function loadPersisted(): TimerPersist {
+function readStats() {
+  const before = storageFailureCount();
+  const raw = storage.getItem(TIMER_STORAGE_KEY);
+  if (storageFailureCount() !== before) throw new Error('Cannot read timer storage.');
+  if (raw === null) return null;
+  const parsed = migrateStoredValue(JSON.parse(raw));
+  if (!isValidTimerStats(parsed)) throw new Error('Invalid timer statistics.');
+  return parsed;
+}
+
+function loadPersisted() {
   const empty: TimerPersist = { day: localDay(), completed: 0, focusSeconds: 0 };
   try {
-    const raw = storage.getItem(TIMER_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<TimerPersist>;
-    // Auto-reset when the stored day is not today.
-    if (parsed.day !== localDay()) return empty;
-    return {
-      day: parsed.day ?? localDay(),
-      completed: Number(parsed.completed) || 0,
-      focusSeconds: Number(parsed.focusSeconds) || 0,
-    };
+    const parsed = readStats();
+    return { stats: parsed?.day === empty.day ? { ...empty, ...parsed } : empty, readable: true };
   } catch {
-    return empty;
+    return { stats: empty, readable: false };
   }
 }
 
@@ -92,7 +96,8 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
   const [mode, setMode] = useState<TimerMode>('focus');
   const [isRunning, setIsRunning] = useState(false);
   const [remaining, setRemaining] = useState(secs.focus);
-  const [stats, setStats] = useState<TimerPersist>(loadPersisted);
+  const [initial] = useState(loadPersisted);
+  const [stats, setStats] = useState<TimerPersist>(initial.stats);
 
   /** Absolute end timestamp. `null` when paused/idle. */
   const endsAtRef = useRef<number | null>(null);
@@ -101,12 +106,20 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
 
   /* --- persist stats --- */
   useEffect(() => {
+    if (!initial.readable) return;
+    try {
+      readStats();
+    } catch (error) {
+      console.warn('[studydesk] leaving timer storage untouched', error);
+      return;
+    }
     const value = JSON.stringify(stats);
     if (!storage.setItem(TIMER_STORAGE_KEY, value)) {
       console.warn('[studydesk] timer stats not persisted:', storage.reason);
+      return;
     }
     announceLocalStorageChange({ key: TIMER_STORAGE_KEY, value });
-  }, [stats]);
+  }, [stats, initial.readable]);
 
   /* --- single interval, only while running --- */
   useEffect(() => {

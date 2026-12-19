@@ -15,10 +15,48 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 
 const isStr = (v: unknown): v is string => typeof v === 'string';
 
+export function isValidSettings(v: unknown): boolean {
+  return (
+    isRecord(v) &&
+    (v.displayName === undefined || isStr(v.displayName)) &&
+    (v.theme === undefined || v.theme === 'light' || v.theme === 'dark' || v.theme === 'system') &&
+    (v.weekStartsOn === undefined || v.weekStartsOn === 0 || v.weekStartsOn === 1) &&
+    (v.secondFourthSaturdayOff === undefined || typeof v.secondFourthSaturdayOff === 'boolean') &&
+    (v.calendarBreaks === undefined ||
+      (Array.isArray(v.calendarBreaks) &&
+        v.calendarBreaks.every(
+          (b) =>
+            isRecord(b) &&
+            isStr(b.id) &&
+            isStr(b.title) &&
+            isResolvableDayKey(b.startDate) &&
+            isResolvableDayKey(b.endDate) &&
+            b.startDate <= b.endDate,
+        )))
+  );
+}
+
+export function isValidTimerStats(
+  v: unknown,
+): v is { day: string; completed?: number; focusSeconds?: number } {
+  return (
+    isRecord(v) &&
+    isResolvableDayKey(v.day) &&
+    [v.completed, v.focusSeconds].every(
+      (n) => n === undefined || (typeof n === 'number' && Number.isSafeInteger(n) && n >= 0),
+    )
+  );
+}
+
+function optionalStrings(row: Record<string, unknown>, ...keys: string[]) {
+  return keys.every((key) => row[key] === undefined || isStr(row[key]));
+}
+
 export function isValidTask(v: unknown): boolean {
   if (!isRecord(v) || !isStr(v.id) || !isStr(v.title) || typeof v.completed !== 'boolean')
     return false;
-  if (v.createdAt !== undefined && !isStr(v.createdAt)) return false;
+  if (!optionalStrings(v, 'createdAt', 'completedAt')) return false;
+  if (v.dueDate !== undefined && !isResolvableDayKey(v.dueDate)) return false;
   if (v.estimatedMinutes !== undefined && !isValidMinutes(v.estimatedMinutes)) return false;
   if (v.actualFocusMinutes !== undefined && !isValidMinutes(v.actualFocusMinutes)) return false;
   if (v.subtasks !== undefined && (!Array.isArray(v.subtasks) || !v.subtasks.every(isValidSubtask)))
@@ -40,21 +78,28 @@ export function isValidDeadline(v: unknown): boolean {
     isRecord(v) &&
     isStr(v.id) &&
     isStr(v.title) &&
+    optionalStrings(v, 'subject', 'description', 'createdAt') &&
+    (v.completed === undefined || typeof v.completed === 'boolean') &&
+    (v.dueTime === undefined ||
+      v.dueTime === '' ||
+      (isStr(v.dueTime) && toMinutes(v.dueTime) != null)) &&
     isResolvableDayKey(v.dueDate) &&
     (v.priority === undefined || PRIORITIES.includes(v.priority as never))
   );
 }
 
 export function isValidTimetableEntry(v: unknown): boolean {
-  if (!isRecord(v) || !isStr(v.id) || !isStr(v.subject)) return false;
-  if (typeof v.day !== 'number' || v.day < 0 || v.day > 6) return false;
+  if (!isRecord(v) || !isStr(v.id) || !isStr(v.subject) || !optionalStrings(v, 'room', 'note'))
+    return false;
+  if (typeof v.day !== 'number' || !Number.isInteger(v.day) || v.day < 0 || v.day > 6) return false;
   if (!isStr(v.startTime) || toMinutes(v.startTime) == null) return false;
   if (!isStr(v.endTime) || toMinutes(v.endTime) == null) return false;
   return true;
 }
 
 export function isValidExamTimetableEntry(v: unknown): boolean {
-  if (!isRecord(v) || !isStr(v.id) || !isStr(v.subject)) return false;
+  if (!isRecord(v) || !isStr(v.id) || !isStr(v.subject) || !optionalStrings(v, 'room', 'note'))
+    return false;
   if (v.courseCode !== undefined && !isStr(v.courseCode)) return false;
   if (v.semester !== undefined && !isStr(v.semester)) return false;
   if (v.completed !== undefined && typeof v.completed !== 'boolean') return false;
@@ -67,7 +112,14 @@ export function isValidExamTimetableEntry(v: unknown): boolean {
 }
 
 export function isValidNote(v: unknown): boolean {
-  return isRecord(v) && isStr(v.id) && isStr(v.title);
+  return (
+    isRecord(v) &&
+    isStr(v.id) &&
+    isStr(v.title) &&
+    optionalStrings(v, 'content', 'createdAt', 'updatedAt') &&
+    (v.pinned === undefined || typeof v.pinned === 'boolean') &&
+    (v.tags === undefined || (Array.isArray(v.tags) && v.tags.every(isStr)))
+  );
 }
 
 export function isValidExamNote(v: unknown): boolean {
@@ -152,6 +204,7 @@ export function isValidPlannerEntry(v: unknown): boolean {
     isStr(v.id) &&
     isStr(v.title) &&
     isResolvableDayKey(v.date) &&
+    optionalStrings(v, 'description') &&
     (v.category === undefined || CATEGORIES.includes(v.category as never))
   );
 }
@@ -191,6 +244,7 @@ export function isValidSemesterTemplate(v: unknown): boolean {
       (entry) =>
         isRecord(entry) &&
         typeof entry.day === 'number' &&
+        Number.isInteger(entry.day) &&
         entry.day >= 0 &&
         entry.day <= 6 &&
         isStr(entry.startTime) &&
@@ -221,7 +275,8 @@ export function isValidRevisionPlan(v: unknown): boolean {
     (v.targetSessionMinutes as number) > 480 ||
     !Array.isArray(v.sessions) ||
     !v.sessions.every(isValidRevisionSession) ||
-    !['active', 'completed', 'archived'].includes(String(v.status)) ||
+    !isStr(v.status) ||
+    !['active', 'completed', 'archived'].includes(v.status) ||
     !isStr(v.createdAt) ||
     !isStr(v.updatedAt)
   )

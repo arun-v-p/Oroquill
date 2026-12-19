@@ -17,7 +17,8 @@ import {
   getActiveStorageProfile,
   getProfileStorageKey,
   storageForProfile,
-  storageFailureError,
+  lastStorageError,
+  storageFailureCount,
 } from '../lib/safeStorage';
 import {
   announceLocalStorageChange,
@@ -49,8 +50,12 @@ interface Envelope<T> {
 const isRecord = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const isEnvelope = (v: unknown): v is Envelope<unknown> =>
-  isRecord(v) && typeof v.v === 'number' && 'data' in v;
+export function isEnvelope(v: unknown): v is Envelope<unknown> {
+  if (!isRecord(v) || (!('v' in v) && !('data' in v))) return false;
+  if (typeof v.v !== 'number' || !Number.isInteger(v.v) || v.v < 1 || !('data' in v))
+    throw new Error('Invalid StudyDesk storage envelope.');
+  return true;
+}
 
 export class UnsupportedEnvelopeVersionError extends Error {
   constructor(readonly version: number) {
@@ -113,7 +118,9 @@ function hydrate<T>(
     const clean = parsed.filter(validateItem);
     return { value: clean as T, dropped: parsed.length - clean.length };
   }
-  if (isRecord(parsed) && isRecord(fallback)) {
+  if (isRecord(fallback)) {
+    if (!isRecord(parsed) || (validateItem && !validateItem(parsed)))
+      return { value: fallback, dropped: -1 };
     return { value: { ...fallback, ...parsed } as T, dropped: 0 };
   }
   return { value: parsed as T, dropped: 0 };
@@ -128,7 +135,9 @@ export function readStorage<T>(
 ): { value: T; dropped: number } {
   const { validateItem, migrations = [] } = opts;
   try {
+    const before = storageFailureCount();
     const raw = profileStorage.getItem(key);
+    if (storageFailureCount() !== before) return { value: fallback, dropped: -1 };
     if (raw == null) return { value: fallback, dropped: 0 };
 
     const parsed: unknown = migrate(JSON.parse(raw), migrations);
@@ -164,12 +173,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
 
   const pendingRef = useRef(false);
   const registryOwner = useRef(Symbol());
-  /**
-   * Value received from another hook/tab. The write effect skips echoing it
-   * back, so a hydrated consumer cannot overwrite a newer local edit while the
-   * other consumer's debounced write is still in flight.
-   */
-  const skipWriteValueRef = useRef<string | null>(null);
+  const writeOnMount = useRef(false);
   const onErrorRef = useRef(opts.onError);
   onErrorRef.current = opts.onError;
   const migrationsRef = useRef(migrations);
@@ -186,6 +190,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       { validateItem, migrations },
       profileStorage,
     );
+    writeOnMount.current = dropped === 0;
     if (dropped > 0) console.warn(`[studydesk] dropped ${dropped} invalid record(s) from "${key}"`);
     return value;
   });
@@ -217,56 +222,44 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   // Debounced write; surfaces quota failures instead of swallowing them.
   useEffect(() => {
     const epoch = persistenceEpoch(profileId);
-    const unregister = registerFlush((target) => {
-      if (target !== profileId || !pendingRef.current || epoch !== persistenceEpoch(profileId))
-        return;
+    const persist = () => {
+      if (epoch !== persistenceEpoch(profileId) || restoring(profileId)) return;
+      if (isUnsupportedStorageKey(profileStorageKey))
+        throw new Error('This record uses a newer StudyDesk format. Reload with an updated app.');
+      // A different tab can write before its storage event is delivered.
+      const before = storageFailureCount();
+      const raw = profileStorage.getItem(key);
+      if (storageFailureCount() !== before) throw lastStorageError();
+      if (raw !== null) {
+        const current = hydrate(
+          migrate(JSON.parse(raw), migrationsRef.current),
+          fallbackRef.current,
+          validateRef.current,
+        );
+        if (current.dropped !== 0) throw new Error('Stored data needs recovery before saving.');
+      }
       const value = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
-      if (isUnsupportedStorageKey(profileStorageKey) || !profileStorage.setItem(key, value))
-        throw storageFailureError(profileStorage.reason);
+      if (!profileStorage.setItem(key, value)) throw lastStorageError();
       pendingRef.current = false;
+      writeOnMount.current = false;
       inMemoryPersistentValues.set(profileStorageKey, {
         value,
         pending: false,
         owner: registryOwner.current,
       });
       announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
+    };
+    const unregister = registerFlush((target) => {
+      if (target === profileId && pendingRef.current) persist();
     });
     const id = window.setTimeout(() => {
-      if (
-        epoch !== persistenceEpoch(profileId) ||
-        restoring(profileId) ||
-        getActiveStorageProfile() !== profileId
-      )
+      if ((!pendingRef.current && !writeOnMount.current) || getActiveStorageProfile() !== profileId)
         return;
-
-      if (isUnsupportedStorageKey(profileStorageKey)) {
-        onErrorRef.current?.(
-          new Error('This record uses a newer StudyDesk format; reload with an updated app.'),
-        );
-        return;
+      try {
+        persist();
+      } catch (error) {
+        onErrorRef.current?.(error);
       }
-      const envelope: Envelope<T> = { v: SCHEMA_VERSION, data: state };
-      const value = JSON.stringify(envelope);
-      if (skipWriteValueRef.current === value) {
-        skipWriteValueRef.current = null;
-        return;
-      }
-      skipWriteValueRef.current = null;
-      // `storage.setItem` never throws; it reports failure so a quota or blocked
-      // context surfaces to the user instead of silently losing the write.
-      // A failed write must NOT be announced: other consumers would hydrate to
-      // data that was never persisted.
-      if (!profileStorage.setItem(key, value)) {
-        onErrorRef.current?.(storageFailureError(profileStorage.reason));
-        return;
-      }
-      pendingRef.current = false;
-      inMemoryPersistentValues.set(profileStorageKey, {
-        value,
-        pending: false,
-        owner: registryOwner.current,
-      });
-      announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     }, debounceMs);
     return () => {
       unregister();
@@ -274,79 +267,46 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
     };
   }, [key, profileId, profileStorage, profileStorageKey, state, debounceMs]);
 
-  // Cross-tab sync.
+  // Native and same-document events must accept the same data before
+  // consuming pending edits. A null storage value means explicit deletion.
   useEffect(() => {
-    const onStorage = (e: StorageEvent) => {
-      if (e.key !== profileStorageKey) return;
-      const current = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
-      if (e.newValue === null) {
-        const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
-        if (current !== empty) {
-          stateRef.current = fallbackRef.current;
-          skipWriteValueRef.current = empty;
-          setStateInternal(fallbackRef.current);
-        }
-        return;
-      }
-      if (e.newValue === current) return;
+    const receive = (raw: string | null) => {
       try {
-        const parsed = migrate(JSON.parse(e.newValue), migrationsRef.current);
-        const incoming = hydrate(parsed, fallbackRef.current, validateRef.current);
-        if (incoming.dropped > 0)
-          console.warn(`[studydesk] dropped ${incoming.dropped} invalid record(s) from "${key}"`);
+        const incoming =
+          raw === null
+            ? { value: fallbackRef.current, dropped: 0 }
+            : hydrate(
+                migrate(JSON.parse(raw), migrationsRef.current),
+                fallbackRef.current,
+                validateRef.current,
+              );
+        if (incoming.dropped < 0 || (incoming.dropped && pendingRef.current)) return;
+        writeOnMount.current = false;
+        pendingRef.current = false;
         stateRef.current = incoming.value;
-        skipWriteValueRef.current = JSON.stringify({ v: SCHEMA_VERSION, data: incoming.value });
         setStateInternal(incoming.value);
       } catch (err) {
-        if (err instanceof UnsupportedEnvelopeVersionError) {
-          blockUnsupportedKey(profileStorageKey);
-          console.warn(`[studydesk] "${key}" uses a newer format; leaving it untouched`);
-        }
-        /* ignore a malformed write from another tab */
+        if (err instanceof UnsupportedEnvelopeVersionError) blockUnsupportedKey(profileStorageKey);
       }
     };
-    window.addEventListener('storage', onStorage);
-    return () => window.removeEventListener('storage', onStorage);
-  }, [key, profileStorageKey]);
-
-  // Same-document notifications are needed because the native `storage` event
-  // fires only in *other* tabs. Cloud sync writes use this path too.
-  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === profileStorageKey) receive(event.newValue);
+    };
     const onLocalChange = (event: Event) => {
       const detail = (event as CustomEvent<LocalStorageChange>).detail;
-      if (!detail || detail.key !== key || detail.profileId !== profileId) return;
-      // A hook must not hydrate from its own write; that creates a write loop.
-      if (detail.sourceId === registryOwner.current) return;
-      const current = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
-      pendingRef.current = false;
-      if (detail.value === current) return;
-      if (detail.value === null) {
-        const empty = JSON.stringify({ v: SCHEMA_VERSION, data: fallbackRef.current });
-        if (current !== empty) {
-          stateRef.current = fallbackRef.current;
-          skipWriteValueRef.current = empty;
-          setStateInternal(fallbackRef.current);
-        }
-        return;
-      }
-      try {
-        const parsed = migrate(JSON.parse(detail.value), migrationsRef.current);
-        const incoming = hydrate(parsed, fallbackRef.current, validateRef.current);
-        if (incoming.dropped > 0)
-          console.warn(`[studydesk] dropped ${incoming.dropped} invalid record(s) from "${key}"`);
-        stateRef.current = incoming.value;
-        skipWriteValueRef.current = JSON.stringify({ v: SCHEMA_VERSION, data: incoming.value });
-        setStateInternal(incoming.value);
-      } catch (err) {
-        if (err instanceof UnsupportedEnvelopeVersionError) {
-          blockUnsupportedKey(profileStorageKey);
-          console.warn(`[studydesk] "${key}" uses a newer format; leaving it untouched`);
-        }
-        /* Ignore malformed local writes just as we do cross-tab writes. */
-      }
+      if (
+        detail?.key === key &&
+        detail.profileId === profileId &&
+        detail.sourceId !== registryOwner.current
+      )
+        receive(detail.value);
     };
+    window.addEventListener('storage', onStorage);
     window.addEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
-    return () => window.removeEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
+    };
   }, [key, profileId, profileStorageKey]);
 
   useEffect(

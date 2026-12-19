@@ -244,13 +244,14 @@ export const materialBlobs = {
  */
 export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!globalThis.indexedDB) {
-      // No IndexedDB means no attachment database can exist to delete.
-      resolve(true);
-      return;
-    }
     try {
-      const request = globalThis.indexedDB.deleteDatabase(databaseName(profileId));
+      const db = globalThis.indexedDB;
+      if (!db) {
+        // No IndexedDB means no attachment database can exist to delete.
+        resolve(true);
+        return;
+      }
+      const request = db.deleteDatabase(databaseName(profileId));
       request.onsuccess = () => resolve(true);
       request.onerror = () => {
         console.error('[studydesk] could not clear material storage', request.error);

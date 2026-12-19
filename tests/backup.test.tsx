@@ -139,18 +139,35 @@ describe('backup data integrity', () => {
     const accountStorage = storageForProfile('account-a');
     guestStorage.setItem(
       KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ id: 'collision', title: 'Guest' }, { id: 'guest-only' }] }),
+      JSON.stringify({
+        v: 2,
+        data: [validTask('collision', 'Guest'), validTask('guest-only', 'Other')],
+      }),
     );
     accountStorage.setItem(
       KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ id: 'collision', title: 'Account' }] }),
+      JSON.stringify({ v: 2, data: [validTask('collision', 'Account')] }),
     );
     const guestMaterials = {
       v: 1,
       data: {
-        subjects: [],
+        subjects: [{ id: 's', name: 'Math', createdAt: 'now', updatedAt: 'now' }],
         folders: [],
-        files: [{ id: 'guest-file', blobId: 'guest-blob', name: 'handout.txt' }],
+        files: [
+          {
+            id: 'guest-file',
+            blobId: 'guest-blob',
+            name: 'handout.txt',
+            subjectId: 's',
+            folderId: null,
+            kind: 'txt',
+            mimeType: 'text/plain',
+            sizeBytes: 7,
+            lastModified: 0,
+            createdAt: 'now',
+            updatedAt: 'now',
+          },
+        ],
       },
     };
     guestStorage.setItem(MATERIALS_KEY, JSON.stringify(guestMaterials));
@@ -184,7 +201,10 @@ describe('backup data integrity', () => {
     const result = await importGuestProfileIntoActive();
 
     const mergedTasks = JSON.parse(accountStorage.getItem(KEYS.tasks)!).data;
-    expect(mergedTasks).toEqual([{ id: 'collision', title: 'Account' }, { id: 'guest-only' }]);
+    expect(mergedTasks).toEqual([
+      validTask('collision', 'Account'),
+      validTask('guest-only', 'Other'),
+    ]);
     const mergedMaterials = JSON.parse(accountStorage.getItem(MATERIALS_KEY)!);
     expect(mergedMaterials.data.files).toHaveLength(1);
     expect(mergedMaterials.data.files[0].id).toBe('guest-file');

@@ -126,8 +126,8 @@ export function SettingsPage() {
         }
         let reloadTimeout: number | undefined;
         toast({
-          message: `${result.mode === 'merge' ? 'Merged' : 'Imported'} ${result.keys} collection(s) — reloading`,
-          tone: 'success',
+          message: `${result.mode === 'merge' ? 'Merged' : 'Imported'} ${result.keys} collection(s) — reloading${result.warning ? ' · ' + result.warning : ''}`,
+          tone: result.warning ? 'warning' : 'success',
           undoLabel: 'Undo import',
           duration: IMPORT_TOAST_DURATION,
           onUndo: () => {

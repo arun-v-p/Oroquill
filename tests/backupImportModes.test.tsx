@@ -231,7 +231,7 @@ describe('backup import modes', () => {
     const localMaterials = {
       v: 1,
       data: {
-        subjects: [],
+        subjects: [validSubject('s1', 'Local subject')],
         folders: [],
         files: [validFile('local-file', 'shared-blob', 'local.txt')],
       },
@@ -642,3 +642,65 @@ it('binds every manifest ID, path and byte size before staging a replacement', a
   expect(storage.getItem(restoreKey(id))).toBeNull();
   expect(local.store.has('original')).toBe(true);
 });
+
+it('F17-T05 reports staged attachment cleanup failure after rollback', async () => {
+  const source = blobStore({ incoming: new Blob(['archive bytes']) });
+  mockBlobsForEveryProfile(source);
+  const archive = await zipBackup({
+    [MATERIALS_KEY]: {
+      v: 1,
+      data: {
+        subjects: [validSubject('s1', 'S')],
+        folders: [],
+        files: [validFile('f', 'incoming', 'incoming.txt')],
+      },
+    },
+  });
+  const target = blobStore();
+  mockBlobsForEveryProfile(target);
+  target.delete.mockRejectedValueOnce(new Error('blocked'));
+  const result = await importBackup(archive, (p) => {
+    if (p.phase === 'writing') throw new Error('cancelled');
+  });
+  expect(result).toMatchObject({
+    ok: false,
+    error: expect.stringMatching(/rollback also failed.*staged attachments.*cancelled/i),
+  });
+  expect(target.delete).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem(MATERIALS_KEY)).toBeNull();
+});
+
+it('F17-T06 retains committed data and warns about old attachment cleanup', async () => {
+  const archive = await zipBackup({ [KEYS.notes]: [validNote('n', 'New')] });
+  const target = blobStore({ old: new Blob(['old']) });
+  mockBlobsForEveryProfile(target);
+  target.delete.mockRejectedValueOnce(new Error('blocked'));
+  const result = await importBackup(archive);
+  expect(result).toMatchObject({ ok: true, warning: expect.stringMatching(/old attachments/) });
+  expect(localStorage.getItem(KEYS.notes)).toContain('New');
+});
+
+it.each([true, false])(
+  'F17-T10 refuses incomplete Undo snapshot, attachment listed %s',
+  async (listed) => {
+    const archive = await zipBackup({ [KEYS.notes]: [] });
+    const target = blobStore();
+    if (listed) target.listIds.mockResolvedValueOnce(['missing']);
+    mockBlobsForEveryProfile(target);
+    const original = JSON.stringify({
+      v: 1,
+      data: {
+        subjects: [validSubject('s1', 'S')],
+        folders: [],
+        files: [validFile('f', 'missing', 'local.txt')],
+      },
+    });
+    localStorage.setItem(MATERIALS_KEY, original);
+    expect(await importBackup(archive)).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/Undo snapshot/),
+    });
+    expect(localStorage.getItem(MATERIALS_KEY)).toBe(original);
+    expect(target.delete).not.toHaveBeenCalled();
+  },
+);

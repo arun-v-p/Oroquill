@@ -211,6 +211,7 @@ export function storageFailureCount() {
   return failures;
 }
 class DomStorage implements SafeStorage {
+  failure?: Error;
   private degraded: string | null = null;
   private fallback: MemoryStorage | null = null;
 
@@ -232,7 +233,8 @@ class DomStorage implements SafeStorage {
       return s;
     } catch (err) {
       failures++;
-      this.degraded = describe(err);
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return null;
     }
   }
@@ -243,13 +245,13 @@ class DomStorage implements SafeStorage {
   }
 
   getItem(key: string): string | null {
-    const s = this.store;
-    if (!s) return this.memory().getItem(key);
     try {
-      return s.getItem(key);
+      // Full storage can still be read. A write probe here can hide real data.
+      return window.localStorage.getItem(key);
     } catch (err) {
       failures++;
-      this.degraded = describe(err);
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return this.memory().getItem(key);
     }
   }
@@ -266,7 +268,8 @@ class DomStorage implements SafeStorage {
       return true;
     } catch (err) {
       failures++;
-      this.degraded = describe(err);
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       console.error(`[studydesk] could not persist "${key}"`, err);
       // Keep the app working for this session even though the write was lost.
       this.memory().setItem(key, value);
@@ -285,7 +288,8 @@ class DomStorage implements SafeStorage {
       return true;
     } catch (err) {
       failures++;
-      this.degraded = describe(err);
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return false;
     }
   }
@@ -319,35 +323,27 @@ class DomStorage implements SafeStorage {
   }
 }
 
-function describe(err: unknown): string {
-  if (err instanceof DOMException) {
-    if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-      return 'Browser storage is full.';
-    }
-    if (err.name === 'SecurityError') {
-      return 'Browser storage is blocked in this context.';
-    }
-  }
-  return 'Browser storage is unavailable.';
-}
-
-/**
- * Converts a storage failure reason into an error whose `name` preserves the
- * quota distinction. `safeStorage.setItem` reports failures by returning
- * `false` instead of throwing, so consumers need a typed error to show the
- * correct message.
- */
-export function storageFailureError(reason: string | null): Error {
-  const message = reason ?? 'Browser storage is unavailable.';
-  const error = new Error(message);
-  error.name = message.startsWith('Browser storage is full.')
-    ? 'QuotaExceededError'
-    : 'StorageWriteError';
+export function storageFailureError(cause: unknown): Error {
+  const name = cause instanceof DOMException ? cause.name : '';
+  const quota = name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED';
+  const error = new Error(
+    quota
+      ? 'Browser storage is full.'
+      : name === 'SecurityError'
+        ? 'Browser storage is blocked in this context.'
+        : 'Browser storage is unavailable.',
+  );
+  Object.assign(error, { cause });
+  error.name = quota ? 'QuotaExceededError' : 'StorageWriteError';
   return error;
 }
 
-/** Probe once, then reuse — probing on every call is wasteful. */
-const backend: SafeStorage = new DomStorage();
+const backend = new DomStorage();
+
+export function lastStorageError(): Error {
+  return backend.failure ?? storageFailureError(null);
+}
+
 const fixedProfileStores = new Map<string, SafeStorage>();
 
 /** Storage for a specific profile, useful for safe cross-profile transfers. */
