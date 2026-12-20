@@ -113,8 +113,9 @@ copy, or upload guest data.
 
 Users may explicitly confirm a guest-data merge from Settings. The merge retains guest data and
 preserves account records on ID conflicts. Backups, restores, and clear-data operations are limited
-to the currently active profile. Cloud sync includes planner records and material metadata, but
-attachment bytes remain local and should be transferred with a complete ZIP backup.
+to the currently active profile. Cloud record sync is disabled in v1. Signing in on another
+device does not transfer your records or attachments. Use Settings to export a complete ZIP
+backup and import it on the other device.
 
 ---
 
@@ -198,10 +199,9 @@ Stated plainly so nothing is a surprise at handoff.
   is not part of the service-worker cache. Updates wait for user confirmation.
 - **No analytics or error reporting.** `ErrorBoundary` has an `onError` prop
   ready for a Sentry DSN; nothing is wired.
-- **Cloud sync is limited.** With Supabase configured, supported planner
-  records and Study Materials metadata sync across devices. Attachment bytes
-  remain local and must be transferred with a complete ZIP backup; cloud sync
-  is not a full-device backup.
+- **Browser-local records.** Supabase handles sign-in. Planner records, material metadata and
+  attachments stay in this browser. Make manual ZIP backups in Settings before clearing browser
+  data or switching devices.
 - **No E2E suite.** Unit and integration tests cover the logic and rendering.
   Playwright flows were recommended in the audit but are not included here.
 - **Screenshots absent** (see §4).

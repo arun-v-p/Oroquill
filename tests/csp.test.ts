@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { buildCspPolicy, computeInlineScriptHashes } from '../scripts/csp-policy.mjs';
@@ -161,4 +162,21 @@ it('T16 rejects duplicate policies, extra sources, missing directives and late m
     pageWithPolicy(policy).repeat(2),
   ])
     expect(verifyCspHtml(html)).not.toEqual([]);
+});
+
+describe('B6 public descriptions', () => {
+  it.each([
+    ['T07', 'name="description"'],
+    ['T08', 'property="og:description"'],
+    ['T09', 'name="twitter:description"'],
+  ])('%s states the v1 storage policy in %s', (_, attribute) => {
+    const doc = new DOMParser().parseFromString(readFileSync('index.html', 'utf8'), 'text/html');
+    const tags = doc.head.querySelectorAll<HTMLMetaElement>('meta[' + attribute + ']');
+    expect(tags).toHaveLength(1);
+    const description = tags[0]!.content;
+    expect(description).toMatch(/records stay in this browser/i);
+    expect(description).toMatch(/cloud record sync is disabled in v1/i);
+    expect(description).toMatch(/manual ZIP backups/i);
+    expect(description).not.toMatch(/optional|automatically/i);
+  });
 });

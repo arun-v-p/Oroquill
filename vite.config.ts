@@ -90,13 +90,13 @@ function policyRouteEntries(base: string, siteUrl: string): Plugin {
       path: 'privacy',
       title: 'StudyDesk | Privacy Policy',
       description:
-        'StudyDesk Privacy Policy: required Supabase authentication, local-first browser storage, optional cloud sync, backups, and deletion limitations.',
+        'StudyDesk Privacy Policy covers account access, records stored in this browser and manual ZIP backups. Cloud record sync is disabled in v1.',
     },
     {
       path: 'terms',
       title: 'StudyDesk | Terms of Service',
       description:
-        'Terms of Service for StudyDesk, including permitted use, local storage, backups, cloud sync, third-party services, and limitations.',
+        'StudyDesk Terms of Service cover account use, records stored in this browser and your responsibility for manual ZIP backups. Cloud record sync is disabled in v1.',
     },
   ];
 
@@ -119,7 +119,7 @@ function policyRouteEntries(base: string, siteUrl: string): Plugin {
             (_match, prefix, suffix) => `${prefix}${canonical}${suffix}`,
           )
           .replace(
-            /(<meta\s+name="description"\s+content=")[^"]*(")/,
+            /(<meta\s+(?:property="og:description"|name="(?:twitter:)?description")\s+content=")[^"]*(")/g,
             (_match, prefix, suffix) => `${prefix}${page.description}${suffix}`,
           )
           .replace(

@@ -56,7 +56,7 @@ persisted Supabase session.**
 | **Semester templates**  | Reusable named weekly-timetable snapshots with preview and selective application                                                                          |
 | **Installable PWA**     | Standalone install, offline app shell, and explicit user-controlled app updates                                                                           |
 | **Search**              | `⌘K` palette across every entity and page                                                                                                                 |
-| **Local-first**         | Validated, versioned storage with cross-tab sync, JSON export/import, and a storage meter                                                                 |
+| **Local-first**         | Validated, versioned browser storage, updates across tabs in the same browser, manual ZIP backups and a storage meter                                     |
 
 ### Revision scheduling rules
 

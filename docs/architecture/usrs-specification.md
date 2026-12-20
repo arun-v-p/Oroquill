@@ -1,5 +1,10 @@
 # Unified Storage & Recovery System (USRS) — Architecture Specification
 
+> **StudyDesk v1 status (2026-12-20)**
+> This design assumes an earlier structured-data sync model.
+> Cloud record sync is disabled in v1. Records stay in this browser. Use manual ZIP backups
+> for transfers. Feature 18 is limited to isolated staging tests.
+
 **StudyDesk Product Evolution initiative — Stage 4 (Design) deliverable**
 Date: 2026-11-19 (first draft 2026-11-17; decisions recorded 2026-11-18;
 revision 2 resolves review issues R1–R6 and clarifications C1–C4, §16;

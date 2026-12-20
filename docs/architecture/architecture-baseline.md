@@ -1,5 +1,10 @@
 # Verified Current-System Architecture Baseline
 
+> **StudyDesk v1 status (2026-12-20)**
+> The cloud sync implementation described below is historical.
+> Cloud record sync is disabled in v1. Records stay in this browser. Use manual ZIP backups
+> for transfers. Feature 18 is limited to isolated staging tests.
+
 **StudyDesk Product Evolution initiative — Stage 1 (Understand) deliverable**
 Verified 2026-11-17 by direct code inspection. No separate product master brief
 is included in this repository; the repository implementation is the source of
