@@ -1,8 +1,8 @@
 import { SearchTarget } from '../components/SearchPalette';
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { FileUp } from 'lucide-react';
-import { ConfirmDialog } from '../components/ui/Modal';
+import { InlineDialog, ConfirmDialog } from '../components/ui/Modal';
 import { useExamTimetable } from '../store/examTimetable';
 import { createId } from '../lib/id';
 import { useNow } from '../hooks/useNow';
@@ -203,7 +203,6 @@ export function ExamTimetablePage() {
   const [noteError, setNoteError] = useState<string | null>(null);
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editNoteDraft, setEditNoteDraft] = useState('');
-  const editSubjectRef = useRef<HTMLInputElement>(null);
 
   const realExams = useMemo(() => {
     const sorted = [...exams.items].sort(chronological);
@@ -241,19 +240,6 @@ export function ExamTimetablePage() {
   const nextExamDetail = nextExam
     ? `${formatNextExamName(nextExam)} · ${formatNextExamWhen(nextExam)}`
     : null;
-
-  useEffect(() => {
-    if (!editing) return;
-    editSubjectRef.current?.focus();
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setEditing(null);
-        setEditError(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [editing]);
 
   const selectExamForNotes = (examId: string | null) => {
     setSelectedExamId(examId);
@@ -478,7 +464,13 @@ export function ExamTimetablePage() {
 
       {adding && (
         <div className="dw" style={{ marginBottom: 16 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit,minmax(min(100%, 12rem),1fr))',
+              gap: 12,
+            }}
+          >
             <label className="f" style={{ margin: 0 }}>
               Subject
               <input
@@ -669,12 +661,15 @@ export function ExamTimetablePage() {
                       </button>
                     </div>
                     {editing?.id === exam.id && (
-                      <aside className="dw exam-inline-editor" role="dialog" aria-label="Edit exam">
+                      <InlineDialog
+                        className="dw exam-inline-editor"
+                        onDismiss={closeEditExam}
+                        aria-label="Edit exam"
+                      >
                         <div className="exam-edit-grid">
                           <label className="f" style={{ margin: 0 }}>
                             Subject
                             <input
-                              ref={editSubjectRef}
                               aria-label="Subject"
                               value={editDraft.subject}
                               onChange={(event) => {
@@ -730,7 +725,7 @@ export function ExamTimetablePage() {
                             Cancel
                           </Pill>
                         </div>
-                      </aside>
+                      </InlineDialog>
                     )}
                   </Fragment>
                 ))}

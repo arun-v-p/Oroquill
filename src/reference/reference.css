@@ -103,7 +103,7 @@
   flex: none;
 }
 
-.me button {
+.me > button {
   border: 0;
   background: none;
   color: inherit;
@@ -124,7 +124,7 @@
   white-space: nowrap;
 }
 
-.me button svg {
+.me > button svg {
   width: 16px;
   height: 16px;
   flex: none;
@@ -141,7 +141,10 @@
   z-index: 80;
   top: calc(100% + 8px);
   right: 0;
-  width: min(280px, calc(100vw - 24px));
+  width: min(280px, calc(100vw - 64px));
+  max-height: 65dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
   max-width: calc(100vw - 24px);
   box-sizing: border-box;
   white-space: normal;
@@ -724,8 +727,7 @@
   background: var(--sd-sunken);
 }
 .rdt-day.outside {
-  color: var(--sd-subtle);
-  opacity: 0.65;
+  color: var(--sd-muted);
 }
 .rdt-day.on {
   background: var(--sd-accent);
@@ -2185,4 +2187,229 @@
     padding: 8px 6px;
     font-size: 0.8125rem;
   }
+}
+
+/* Maintain readable text over the brightest part of Glass gradients. */
+:root:not([data-theme='light']) .win .pill:not(.d),
+:root:not([data-theme='light']) .win .sg button.on {
+  background-image: linear-gradient(180deg, #656e81, #4d5568);
+}
+:root:not([data-theme='light']) .gl:is(.m1, .m2) > :is(.ct, .nt, .val, .eb) {
+  width: fit-content;
+  background: rgba(6, 6, 7, 0.72);
+  box-shadow: 0 0 0 4px rgba(6, 6, 7, 0.72);
+  border-radius: 6px;
+  color: var(--sd-fg);
+}
+.win .cal .d.o {
+  opacity: 1;
+  color: var(--sd-muted);
+}
+.win .tile.on {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 3px var(--sd-accent),
+    inset 0 0 0 5px var(--sd-surface);
+}
+.win .tile.on:focus-visible {
+  outline: 2px solid var(--sd-ring);
+}
+.win .tile {
+  height: auto;
+  min-height: 84px;
+  overflow-wrap: anywhere;
+}
+.win input:is([type='radio'], [type='checkbox']) {
+  width: 1.5rem;
+  height: 1.5rem;
+  flex: none;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--sd-accent);
+}
+
+.me > button {
+  min-height: 28px;
+}
+.me-popover a {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+}
+.top nav a:focus-visible,
+.sub a:focus-visible {
+  outline-offset: -2px;
+}
+
+.top nav {
+  position: relative;
+  min-width: 0;
+}
+.win :is(.hero, .dr, .rw, .wh, .f, .dw, .pn, .sg) > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.win :is(.hero, .rw, .dw, .pn, .gl) {
+  overflow-wrap: anywhere;
+}
+.win :is(input, select, textarea, fieldset) {
+  min-width: 0;
+  max-width: 100%;
+}
+.timer-stage .ring {
+  width: min(270px, 100%);
+  height: auto;
+  aspect-ratio: 1;
+  min-width: 0;
+}
+.timer-stage .ring b {
+  width: 86%;
+  height: 86%;
+  font-size: clamp(38px, 12vw, 58px);
+}
+.timer-stage .eb {
+  margin-inline: auto;
+}
+.cal-week .d {
+  height: 100%;
+}
+.win .cal-week-ev {
+  flex-wrap: wrap;
+}
+.win .cal-week-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.rdt-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 960px) {
+  .cal.cal-week {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+  }
+  .cal.cal-week .d {
+    min-height: 110px;
+  }
+  .rdt-popover {
+    position: relative;
+    width: min(100%, 264px);
+    margin-top: 6px;
+  }
+  .rdt-form-row .rdt-field {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 520px) {
+  .top {
+    flex-wrap: wrap;
+  }
+  .top nav {
+    flex-basis: 100%;
+    order: 1;
+  }
+  .top nav a {
+    padding-inline: 8px;
+  }
+  .top .me {
+    margin-left: auto;
+    max-width: 70%;
+  }
+  .win .pn,
+  .win .dw {
+    padding: 14px;
+  }
+  .cal .wd {
+    padding: 0;
+    text-align: center;
+  }
+  .cal:not(.cal-week) .d {
+    padding: 4px 1px;
+    text-align: center;
+    border-radius: 10px;
+  }
+  .win .rdt-popover {
+    padding: 8px;
+  }
+  .rdt-grid {
+    gap: 2px;
+  }
+  .gl .nt {
+    bottom: 74px;
+  }
+}
+:root:not([data-theme='light']) .gl:is(.m1, .m2) > :is(.exam-metric-sub, .exam-next-detail) {
+  background: rgba(6, 6, 7, 0.72);
+  color: var(--sd-fg);
+}
+:root[data-theme='light'] .gl .exam-metric-sub {
+  color: var(--sd-fg);
+}
+
+.skip-main {
+  position: absolute;
+  left: 1rem;
+  top: -10rem;
+}
+.skip-main:focus {
+  position: fixed;
+  top: 1rem;
+  z-index: 90;
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+  padding: 10px;
+}
+.cal [role='row'],
+.rdt-grid [role='row'] {
+  grid-column: 1/-1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: inherit;
+  min-width: 0;
+}
+.rdt-day {
+  width: 100%;
+}
+.modal-panel [role='combobox'] {
+  padding-left: 2.25rem;
+}
+.modal-panel [role='option'] {
+  cursor: pointer;
+}
+
+/* Unlayered button resets take precedence over the utility layer. */
+.app .btn--primary {
+  color: var(--sd-accent-fg);
+}
+.app .btn--danger {
+  color: var(--sd-accent-fg);
+}
+.app .btn--danger:hover {
+  filter: none;
+}
+.win .card > .flex:has(.section-title),
+.win .card .section-title ~ .flex {
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+}
+.win .card .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.calendar-layout .rw {
+  flex-wrap: wrap;
+  border-radius: 18px;
+}
+.calendar-layout .rw .g1 {
+  flex: 1 1 9rem;
+}
+.calendar-layout .rw .g1 > small {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the quick-entry field usable beside a wrapping filter group. */
+.win .dr > div:has(> input[aria-label='Quick add']) {
+  min-width: min(100%, 16rem);
 }

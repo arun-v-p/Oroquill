@@ -1,7 +1,7 @@
 import { SearchTarget } from '../components/SearchPalette';
 import { format, parseISO } from 'date-fns';
 import { useMemo, useState } from 'react';
-import { ConfirmDialog } from '../components/ui/Modal';
+import { InlineDialog, ConfirmDialog } from '../components/ui/Modal';
 import { useStore } from '../store/AppStore';
 import { createId } from '../lib/id';
 import { inspectMetadata } from '../store/materials';
@@ -416,9 +416,12 @@ export function RevisionPage() {
                   Exam {format(parseISO(plan.examAt), 'd MMM, HH:mm')} · {plan.status}
                 </p>
                 {editingPlanId === plan.id && (
-                  <aside
+                  <InlineDialog
                     className="dw"
-                    role="dialog"
+                    onDismiss={() => {
+                      setEditingPlanId(null);
+                      setPlanEditError(null);
+                    }}
                     aria-label={`Edit plan ${plan.title}`}
                     style={{ marginTop: 8 }}
                   >
@@ -477,7 +480,7 @@ export function RevisionPage() {
                         Delete plan
                       </Pill>
                     </p>
-                  </aside>
+                  </InlineDialog>
                 )}
                 {plan.sessions.length === 0 ? (
                   <p className="text-subtle py-1 text-sm">No sessions in this plan.</p>
@@ -653,9 +656,12 @@ export function RevisionPage() {
         </div>
       )}
       {editing && (
-        <aside
+        <InlineDialog
           className="dw"
-          role="dialog"
+          onDismiss={() => {
+            setEditing(null);
+            setError(null);
+          }}
           aria-label="Reschedule revision session"
           style={{ marginTop: 16 }}
         >
@@ -724,7 +730,7 @@ export function RevisionPage() {
           >
             Cancel
           </Pill>
-        </aside>
+        </InlineDialog>
       )}
       <ConfirmDialog
         open={Boolean(deletePlanTarget)}

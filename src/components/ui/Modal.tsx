@@ -1,7 +1,49 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import {
+  useLayoutEffect,
+  type ComponentPropsWithoutRef,
+  useId,
+  useRef,
+  type ReactNode,
+} from 'react';
 import { X } from 'lucide-react';
 import { IconButton } from './IconButton';
 
+/** Inline editors are non-modal. Leave the rest of the page in the tab order. */
+export function InlineDialog({
+  onDismiss,
+  ...props
+}: ComponentPropsWithoutRef<'aside'> & { onDismiss: () => void }) {
+  const ref = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    const prior = document.activeElement;
+    const input = node?.querySelector<HTMLElement>('input:not(:disabled),textarea,select');
+    (input ?? node)?.focus();
+    return () => {
+      if (prior instanceof HTMLElement && node?.contains(document.activeElement)) prior.focus();
+    };
+  }, []);
+  return (
+    // Handle Escape bubbling from editor fields without a global listener.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
+    <aside
+      {...props}
+      ref={ref}
+      role="dialog"
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (event.key === 'Escape') {
+          event.stopPropagation();
+          event.preventDefault();
+          onDismiss();
+        }
+      }}
+    />
+  );
+}
+
+const panels: HTMLElement[] = [];
+let originalOverflow = '';
 const FOCUSABLE =
   'a[href], button:not([disabled]), textarea, input, select, [tabindex]:not([tabindex="-1"])';
 
@@ -34,47 +76,52 @@ export function Modal({
   const descId = useId();
   onCloseRef.current = onClose;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const node = panelRef.current;
+    if (!node) return;
+    panels.push(node);
     restoreTo.current = document.activeElement as HTMLElement | null;
 
     const focusables = () =>
       Array.from(node?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
-        (el) => el.offsetParent !== null,
+        (el) =>
+          el.tabIndex >= 0 &&
+          !el.matches(':disabled') &&
+          !el.closest('[hidden],[inert]') &&
+          getComputedStyle(el).visibility !== 'hidden' &&
+          getComputedStyle(el).display !== 'none',
       );
-    // Defer so the panel is laid out before we measure it.
-    const raf = requestAnimationFrame(() => focusables()[0]?.focus());
-
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
+    (node.querySelector<HTMLElement>('[role=combobox]') ?? focusables()[0])?.focus();
+    const onKey = (event: KeyboardEvent) => {
+      if (panels[panels.length - 1] !== node) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
         onCloseRef.current();
         return;
       }
-      if (e.key !== 'Tab') return;
+      if (event.key !== 'Tab') return;
       const items = focusables();
-      if (items.length === 0) return;
-      const first = items[0]!;
-      const last = items[items.length - 1]!;
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+      const first = items[0],
+        last = items[items.length - 1];
+      if (
+        !node.contains(document.activeElement) ||
+        (event.shiftKey ? document.activeElement === first : document.activeElement === last)
+      ) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
       }
     };
-
     document.addEventListener('keydown', onKey, true);
-    const prevOverflow = document.body.style.overflow;
+    if (panels.length === 1) originalOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-
     return () => {
-      cancelAnimationFrame(raf);
       document.removeEventListener('keydown', onKey, true);
-      document.body.style.overflow = prevOverflow;
-      restoreTo.current?.focus();
+      const active = panels[panels.length - 1] === node;
+      panels.splice(panels.indexOf(node), 1);
+      if (!panels.length) document.body.style.overflow = originalOverflow;
+      if (active) restoreTo.current?.focus();
     };
   }, [open]);
 

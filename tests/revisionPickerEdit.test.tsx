@@ -372,3 +372,32 @@ describe('B3 scheduling', () => {
     expect(screen.getByRole('region', { name: 'Changed' })).toHaveTextContent('10:00');
   });
 });
+
+it('B4 T34 T40 moves by week, cancels the draft and restores focus on OK or Escape', async () => {
+  const user = userEvent.setup();
+  const values: string[] = [];
+  render(
+    <RevisionDateTimePicker
+      labelPrefix="Test"
+      date="2030-12-10"
+      time="09:00"
+      onChange={({ date }) => values.push(date)}
+    />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Open Test picker' });
+  await user.click(trigger);
+  expect(screen.getByRole('button', { name: 'Select 10 December 2030' })).toHaveFocus();
+  await user.keyboard('{ArrowDown} ');
+  expect(screen.getByRole('button', { name: 'Select 17 December 2030' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  expect(values).toHaveLength(0);
+  await user.click(trigger);
+  await user.keyboard('{ArrowRight} ');
+  await user.click(screen.getByRole('button', { name: 'OK' }));
+  expect(values).toEqual(['2030-12-11']);
+  expect(trigger).toHaveFocus();
+});

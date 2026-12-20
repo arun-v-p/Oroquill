@@ -59,6 +59,7 @@ describe('Calendar Week and Agenda views', () => {
     expect(screen.getByRole('checkbox', { name: 'Classes layer' })).toBeInTheDocument();
 
     const week = screen.getByRole('list', { name: 'Week view' });
+    expect(within(week).getAllByRole('listitem')).toHaveLength(7);
     const todayColumn = within(week).getByRole('button', {
       name: new RegExp(`^${format(today, 'EEEE d MMMM')}, Today`),
     });
@@ -133,4 +134,23 @@ describe('Calendar Week and Agenda views', () => {
     expect(within(laterSection).getByText('15:00–16:00 · Library')).toBeInTheDocument();
     expect(within(laterSection).getByText('Events')).toBeInTheDocument();
   });
+});
+
+it('B4 T32 T39 moves focus across complete weeks and selects on activation', async () => {
+  const user = userEvent.setup();
+  renderCalendar();
+  const grid = within(screen.getByRole('grid'));
+  const rows = grid.getAllByRole('row');
+  expect(grid.getAllByRole('columnheader')).toHaveLength(7);
+  for (const row of rows.slice(1)) expect(within(row).getAllByRole('gridcell')).toHaveLength(7);
+  const days = grid.getAllByRole('gridcell');
+  expect(days.filter((d) => d.tabIndex === 0)).toHaveLength(1);
+  days[0]!.focus();
+  await user.keyboard('{ArrowRight}{ArrowDown}');
+  expect(days[8]).toHaveFocus();
+  await user.keyboard('{End}');
+  expect(days[13]).toHaveFocus();
+  await user.keyboard('{ArrowUp}{ArrowLeft}{Home} ');
+  expect(days[0]).toHaveAttribute('aria-selected', 'true');
+  expect(days.filter((d) => d.tabIndex === 0)).toEqual([days[0]]);
 });

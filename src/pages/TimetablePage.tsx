@@ -87,9 +87,12 @@ function StoredTimetable({
           ))}
         </ul>
       )}
-      <div className="timetable-scroll">
+      {/* Horizontal scrolling must be reachable without a pointer. */}
+      {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+      <div className="timetable-scroll" role="region" aria-label="Weekly schedule" tabIndex={0}>
         <div
           className="timetable-grid"
+          role="group"
           aria-label="Weekly class timetable"
           style={
             {
@@ -144,6 +147,7 @@ function StoredTimetable({
               >
                 {nowLine != null && isToday && (
                   <span
+                    role="img"
                     aria-label="Current time"
                     className="timetable-now"
                     style={{ top: nowLine }}
@@ -216,7 +220,7 @@ function ClassList({
   const days = Array.from(new Set(sorted.map((entry) => entry.day)));
 
   return (
-    <div className="timetable-list" aria-label="Classes by day">
+    <div className="timetable-list" role="group" aria-label="Classes by day">
       {days.map((dayIndex) => {
         const isToday = dayIndex === todayIndex;
         const dayEntries = sorted.filter((entry) => entry.day === dayIndex);

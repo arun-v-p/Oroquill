@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useRef, useMemo, useState } from 'react';
 import {
   addMonths,
   eachDayOfInterval,
@@ -13,7 +13,7 @@ import {
   subMonths,
 } from 'date-fns';
 import { dayKey, isResolvableDayKey } from '../../lib/dates';
-import { Pill } from '../../reference/Reference';
+import { DayGrid, Pill } from '../../reference/Reference';
 
 const PICKER_WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
 
@@ -35,6 +35,8 @@ export function RevisionDateTimePicker({
   time,
   onChange,
 }: RevisionDateTimePickerProps) {
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [viewMonth, setViewMonth] = useState(() =>
     startOfMonth(isResolvableDayKey(date) ? parseISO(date) : new Date()),
@@ -48,6 +50,28 @@ export function RevisionDateTimePicker({
     return eachDayOfInterval({ start, end });
   }, [viewMonth]);
 
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.querySelector<HTMLElement>('.rdt-day[tabindex="0"]')?.focus();
+    const outside = (event: Event) => {
+      if (
+        event.target instanceof Node &&
+        !panel.current?.contains(event.target) &&
+        !trigger.current?.contains(event.target)
+      )
+        setOpen(false);
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('focusin', outside);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [open]);
+  const close = () => {
+    setOpen(false);
+    trigger.current?.focus();
+  };
   const openPicker = () => {
     const base = isResolvableDayKey(date) ? parseISO(date) : new Date();
     setViewMonth(startOfMonth(base));
@@ -58,7 +82,7 @@ export function RevisionDateTimePicker({
 
   const commit = () => {
     onChange({ date: draftDate, time: draftTime });
-    setOpen(false);
+    close();
   };
 
   const clear = () => {
@@ -84,6 +108,7 @@ export function RevisionDateTimePicker({
     <div className="rdt-field">
       <button
         type="button"
+        ref={trigger}
         className="pill d s rdt-trigger"
         aria-label={`Open ${labelPrefix} picker`}
         aria-haspopup="dialog"
@@ -93,7 +118,17 @@ export function RevisionDateTimePicker({
         {displayValue}
       </button>
       {open && (
+        // Escape belongs to this dialog even when a child field has focus.
+        // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions
         <div
+          ref={panel}
+          onKeyDown={(event) => {
+            if (event.key === 'Escape') {
+              event.stopPropagation();
+              event.preventDefault();
+              close();
+            }
+          }}
           className="rdt-popover"
           role="dialog"
           aria-label={`${labelPrefix} date and time picker`}
@@ -117,35 +152,47 @@ export function RevisionDateTimePicker({
               ›
             </button>
           </div>
-          <div className="rdt-grid" role="grid" aria-label="Picker days">
-            {PICKER_WEEKDAYS.map((weekday) => (
-              <span className="rdt-weekday" key={weekday} aria-hidden="true">
+          <DayGrid
+            className="rdt-grid"
+            key={viewMonth.getTime()}
+            initialIndex={days.findIndex(
+              (day) => dayKey(day) === (draftDate || dayKey(new Date())),
+            )}
+            label="Picker days"
+            headings={PICKER_WEEKDAYS.map((weekday) => (
+              <span className="rdt-weekday" key={weekday} role="columnheader">
                 {weekday}
               </span>
             ))}
-            {days.map((day) => {
-              const key = dayKey(day);
-              const selected = isResolvableDayKey(draftDate) && isSameDay(day, parseISO(draftDate));
-              return (
-                <button
-                  type="button"
-                  key={key}
-                  className={[
-                    'rdt-day',
-                    isSameMonth(day, viewMonth) ? '' : 'outside',
-                    selected ? 'on' : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' ')}
-                  aria-label={`Select ${format(day, 'd MMMM yyyy')}`}
-                  aria-pressed={selected}
-                  onClick={() => setDraftDate(key)}
-                >
-                  {format(day, 'd')}
-                </button>
-              );
-            })}
-          </div>
+          >
+            {(focus) =>
+              days.map((day, index) => {
+                const key = dayKey(day);
+                const selected =
+                  isResolvableDayKey(draftDate) && isSameDay(day, parseISO(draftDate));
+                return (
+                  <div role="gridcell" key={key}>
+                    <button
+                      type="button"
+                      {...focus(index)}
+                      className={[
+                        'rdt-day',
+                        isSameMonth(day, viewMonth) ? '' : 'outside',
+                        selected ? 'on' : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      aria-label={`Select ${format(day, 'd MMMM yyyy')}`}
+                      aria-pressed={selected}
+                      onClick={() => setDraftDate(key)}
+                    >
+                      {format(day, 'd')}
+                    </button>
+                  </div>
+                );
+              })
+            }
+          </DayGrid>
           <label className="f rdt-time-field">
             Time
             <input

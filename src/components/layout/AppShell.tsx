@@ -57,6 +57,9 @@ export function AppShell() {
   return (
     <div className="app">
       <div className="win">
+        <a className="skip-main" href="#main-content">
+          Skip to main content
+        </a>
         <Topbar
           pathname={pathname}
           navOpen={false}
@@ -85,7 +88,7 @@ export function AppShell() {
           </div>
         )}
 
-        <main>
+        <main id="main-content" tabIndex={-1}>
           <Outlet />
         </main>
       </div>

@@ -124,8 +124,12 @@ describe('B3 timetable interactions', () => {
         <TimetablePage theme="dark" />
       </AppStoreProvider>,
     );
-  it('T10 T11 T12 visibly lays out weekend overlap lanes and retains all rows on toggles', () => {
+  it('B4 T33 / T10 T11 T12 visibly lays out weekend overlap lanes and retains all rows on toggles', () => {
     mount();
+    expect(screen.getByRole('region', { name: 'Weekly schedule' })).toHaveAttribute(
+      'tabindex',
+      '0',
+    );
     const blocks = () => Array.from(document.querySelectorAll<HTMLElement>('.timetable-block'));
     expect(blocks()).toHaveLength(3);
     expect(blocks()[0]).toBeVisible();
@@ -190,7 +194,7 @@ describe('B3 timetable interactions', () => {
       vi.useRealTimers();
     }
   });
-  it('T40 T41 T42 defaults to append, requires confirmation and preserves later edits during Undo', () => {
+  it('B4 T36 / T40 T41 T42 defaults to append, requires confirmation and preserves later edits during Undo', () => {
     localStorage.setItem(
       KEYS.semesterTemplates,
       JSON.stringify([
@@ -217,6 +221,9 @@ describe('B3 timetable interactions', () => {
       click('Cancel');
     }
     click('Preview');
+    expect(screen.getByRole('group', { name: 'Apply as' })).toBeVisible();
+    expect(screen.getAllByRole('radio')).toHaveLength(2);
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toHaveFocus();
     expect(screen.getByRole('radio', { name: /Add selected/ })).toBeChecked();
     fireEvent.click(screen.getByLabelText('Include Biology, 09:00'));
     click('Add selected classes');

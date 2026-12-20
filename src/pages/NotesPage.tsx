@@ -1,3 +1,4 @@
+import { InlineDialog } from '../components/ui/Modal';
 import { SearchTarget } from '../components/SearchPalette';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
@@ -93,7 +94,7 @@ export function NotesPage() {
       </div>
 
       <div className="dr" style={{ marginTop: 0 }}>
-        <div style={{ flex: 1, maxWidth: 340 }}>
+        <div style={{ flex: '1 1 16rem', maxWidth: 340 }}>
           <input
             aria-label="Search notes"
             placeholder="Search notes…"
@@ -103,7 +104,7 @@ export function NotesPage() {
           />
         </div>
         <span className="sp" />
-        <div style={{ width: 340 }}>
+        <div style={{ flex: '1 1 16rem', maxWidth: 340 }}>
           <input
             aria-label="Quick capture"
             placeholder="Quick capture"
@@ -122,7 +123,7 @@ export function NotesPage() {
 
       {newNoteOpen && (
         <div className="dr">
-          <div style={{ flex: 1, maxWidth: 340 }}>
+          <div style={{ flex: '1 1 16rem', maxWidth: 340 }}>
             <input
               ref={titleInput}
               aria-label="New note title"
@@ -250,7 +251,12 @@ export function NotesPage() {
       </div>
 
       {editing && selected && (
-        <aside className="dw" role="dialog" aria-label="Edit note" style={{ marginTop: 16 }}>
+        <InlineDialog
+          className="dw"
+          onDismiss={() => setEditing(false)}
+          aria-label="Edit note"
+          style={{ marginTop: 16 }}
+        >
           <label className="f" style={{ margin: 0 }}>
             Title
             <input
@@ -305,7 +311,7 @@ export function NotesPage() {
               Cancel
             </Pill>
           </p>
-        </aside>
+        </InlineDialog>
       )}
     </>
   );

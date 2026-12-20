@@ -247,9 +247,10 @@ export function SettingsPage() {
               key={section}
               style={
                 (index === 0 && !preferencesOpen) || (section === 'Preferences' && preferencesOpen)
-                  ? { outline: '1px solid var(--sd-accent)' }
+                  ? { boxShadow: 'inset 0 0 0 1px var(--sd-accent)' }
                   : undefined
               }
+              aria-expanded={section === 'Preferences' ? preferencesOpen : undefined}
               role={section === 'Preferences' ? 'button' : undefined}
               tabIndex={section === 'Preferences' ? 0 : undefined}
               aria-label={section === 'Preferences' ? 'Preferences' : undefined}
@@ -343,37 +344,42 @@ export function SettingsPage() {
             <Panel style={{ margin: 0 }}>
               <h3>Appearance</h3>
               <div
+                role="group"
+                aria-label="Appearance"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
                   gap: 12,
                   marginTop: 12,
                 }}
               >
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'dark' ? 'on' : ''}`}
+                  className={settings.theme === 'dark' ? 'tile on' : 'tile'}
                   style={{
                     background:
-                      'radial-gradient(circle at 80% 40%,rgba(255,170,50,.7),transparent 50%),#0d1118',
+                      'radial-gradient(circle at 80% 40%,rgba(255,170,50,.48),transparent 50%),#0d1118',
                     color: '#f2f1ee',
                   }}
+                  aria-pressed={settings.theme === 'dark'}
                   onClick={() => setTheme('dark')}
                 >
                   Dark
                 </button>
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'light' ? 'on' : ''}`}
+                  className={settings.theme === 'light' ? 'tile on' : 'tile'}
                   style={{ background: '#e9e8e4', color: '#171918' }}
+                  aria-pressed={settings.theme === 'light'}
                   onClick={() => setTheme('light')}
                 >
                   Light
                 </button>
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'system' ? 'on' : ''}`}
+                  className={settings.theme === 'system' ? 'tile on' : 'tile'}
                   style={{ background: 'linear-gradient(110deg,#0d1118 50%,#e9e8e4 50%)' }}
+                  aria-pressed={settings.theme === 'system'}
                   onClick={() => setTheme('system')}
                 >
                   <span
@@ -388,9 +394,7 @@ export function SettingsPage() {
                       color: 'var(--sd-fg)',
                       fontSize: 12,
                       lineHeight: 1.35,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     System
@@ -501,7 +505,7 @@ export function SettingsPage() {
               <dl
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
                   gap: 8,
                   marginTop: 12,
                 }}

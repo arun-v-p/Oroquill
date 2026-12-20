@@ -20,7 +20,7 @@ function mount() {
   );
 }
 function search(value: string) {
-  fireEvent.change(screen.getByRole('searchbox'), { target: { value } });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Search' }), { target: { value } });
   return screen.queryAllByRole('option').map((el) => el.textContent);
 }
 const metadata = {
@@ -165,7 +165,22 @@ describe('B3 search', () => {
     const results = search('test');
     expect(results).toHaveLength(12);
     expect(results[0]).toBe('Test');
-    fireEvent.keyDown(screen.getByRole('searchbox'), { key: 'ArrowDown' });
+    fireEvent.keyDown(screen.getByRole('combobox', { name: 'Search' }), { key: 'ArrowDown' });
     expect(screen.getAllByRole('option')[1]).toHaveAttribute('aria-selected', 'true');
   });
+});
+
+it('B4 T41 keeps focus in the combobox with no nested action and clears stale selection', () => {
+  mount();
+  const box = screen.getByRole('combobox', { name: 'Search' });
+  expect(box).toHaveFocus();
+  expect(box).toHaveAttribute('aria-expanded', 'true');
+  const list = screen.getByRole('listbox');
+  expect(list.querySelector('button')).toBeNull();
+  fireEvent.keyDown(box, { key: 'ArrowDown' });
+  expect(box).toHaveAttribute('aria-activedescendant', screen.getAllByRole('option')[1]!.id);
+  search('missing-result-xyz');
+  expect(box).not.toHaveAttribute('aria-activedescendant');
+  expect(box).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.getByText(/No matches/)).toHaveAttribute('role', 'status');
 });

@@ -169,6 +169,9 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         />
         <input
           type="search"
+          role="combobox"
+          aria-expanded={hits.length > 0}
+          aria-autocomplete="list"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
@@ -192,39 +195,45 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         />
       </div>
 
+      {hits.length === 0 && (
+        <p role="status" className="text-subtle px-3 py-6 text-center text-sm">
+          No matches for “{query}”.
+        </p>
+      )}
       <ul
         className="mt-3 max-h-72 overflow-y-auto"
         id="search-results"
+        hidden={!hits.length}
         role="listbox"
         aria-label="Search results"
       >
-        {hits.length === 0 && (
-          <li className="text-subtle px-3 py-6 text-center text-sm">No matches for “{query}”.</li>
-        )}
         {hits.map((h, i) => (
           <li
             key={`${h.kind}-${h.id}`}
             id={'search-option-' + i}
             role="option"
             aria-selected={i === active}
+            tabIndex={-1}
+            onClick={() => choose(h)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                choose(h);
+              }
+            }}
+            onMouseEnter={() => setActive(i)}
+            className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors ${
+              i === active ? 'bg-accent-soft' : 'hover:bg-raised'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => choose(h)}
-              onMouseEnter={() => setActive(i)}
-              className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors ${
-                i === active ? 'bg-accent-soft' : 'hover:bg-raised'
-              }`}
-            >
-              <KindIcon kind={h.kind} />
-              <span className="min-w-0 flex-1">
-                <span className="text-fg block truncate text-sm font-medium">{h.label}</span>
-                {h.detail && <span className="text-subtle block truncate text-xs">{h.detail}</span>}
-              </span>
-              {i === active && (
-                <CornerDownLeft className="text-subtle h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              )}
-            </button>
+            <KindIcon kind={h.kind} />
+            <span className="min-w-0 flex-1">
+              <span className="text-fg block truncate text-sm font-medium">{h.label}</span>
+              {h.detail && <span className="text-muted block truncate text-xs">{h.detail}</span>}
+            </span>
+            {i === active && (
+              <CornerDownLeft className="text-subtle h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
           </li>
         ))}
       </ul>

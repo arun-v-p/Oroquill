@@ -91,7 +91,7 @@ function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof u
         eyebrow="Deep work"
         title="Focus Timer"
         actions={
-          <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0 }}>
+          <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             <Segmented
               options={MODES}
               value={timer.mode}
@@ -105,7 +105,7 @@ function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof u
 
       <div className="cols a21" style={{ marginTop: 0 }}>
         <section
-          className="gl m1"
+          className="gl m1 timer-stage"
           style={{
             minHeight: 540,
             textAlign: 'center',

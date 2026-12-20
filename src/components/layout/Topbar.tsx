@@ -1,11 +1,6 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
-import { NavLink } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { useMenuFocus } from '../../hooks/useMenuFocus';
+
 import { supabase } from '../../lib/supabase';
 import { useAccountProfile } from '../../features/sync/AccountProfile';
 import { useStore } from '../../store/AppStore';
@@ -18,8 +13,6 @@ function profileName(email?: string): string {
   return email?.split('@')[0] || 'Account';
 }
 
-const MENU_ITEMS = '[role="menuitem"]:not([disabled])';
-
 export function Topbar({
   pathname,
 }: {
@@ -30,56 +23,24 @@ export function Topbar({
 }) {
   const { session } = useAccountProfile();
   const { settings, toast } = useStore();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const {
+    menuOpen,
+    setMenuOpen,
+    accountMenuId,
+    containerRef,
+    menuRef,
+    triggerRef,
+    handleMenuKeyDown,
+    closeMenuAndRestoreFocus,
+  } = useMenuFocus();
   const [busy, setBusy] = useState(false);
-  const accountMenuId = useId();
-  const containerRef = useRef<HTMLSpanElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-
   useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
-
-    const onPointerDown = (event: PointerEvent) => {
-      if (event.target instanceof Node && !containerRef.current?.contains(event.target))
-        setMenuOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMenuOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', onPointerDown);
-    document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [menuOpen]);
-
-  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const { key } = event;
-    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
-    if (items.length === 0) return;
-    event.preventDefault();
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    let next = 0;
-    if (key === 'End') next = items.length - 1;
-    else if (key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-    else if (key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
-    items[next]?.focus();
-  };
-
-  const closeMenuAndRestoreFocus = () => {
-    setMenuOpen(false);
-    triggerRef.current?.focus();
-  };
-
+    const link = document.querySelector<HTMLElement>('.top nav a.on');
+    const rail = link?.parentElement;
+    if (link && rail && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = link.offsetLeft;
+  }, [pathname]);
   const signOut = async (scope: 'local' | 'global') => {
+    if (busy) return;
     if (!supabase) {
       toast({
         message: 'Sign-out is unavailable because Supabase is not configured.',
@@ -115,15 +76,18 @@ export function Topbar({
           {NAV_SPACES.map((space) => {
             const active = isSpaceActive(space, pathname);
             return (
-              <NavLink
+              <SafeLink
                 key={space.path}
                 to={space.path}
-                end={space.end}
+                onFocus={(event) =>
+                  event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+                }
+
                 className={active ? 'on' : undefined}
                 aria-current={active ? 'page' : undefined}
               >
                 {space.label}
-              </NavLink>
+              </SafeLink>
             );
           })}
         </nav>
@@ -141,15 +105,16 @@ export function Topbar({
         >
           <Icon name="bell" />
         </IB>
-        <span className="me" ref={containerRef}>
+        <div className="me" ref={containerRef}>
           <i aria-hidden="true" />
           <button
             ref={triggerRef}
+            onKeyDown={handleMenuKeyDown}
             type="button"
             aria-label={`Account: ${displayName}`}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            aria-controls={accountMenuId}
+            aria-controls={menuOpen ? accountMenuId : undefined}
             onClick={() => setMenuOpen((open) => !open)}
           >
             <span className="me-name">{displayName}</span>
@@ -157,18 +122,22 @@ export function Topbar({
           </button>
           {menuOpen && (
             <section className="me-popover" aria-label="Account menu">
+              <p id={accountMenuId + '-description'}>
+                {session?.user.email ?? 'Signed in on this device'}
+              </p>
               <div
                 id={accountMenuId}
                 ref={menuRef}
+                onKeyDown={handleMenuKeyDown}
                 role="menu"
                 aria-label="Account menu"
                 tabIndex={-1}
-                onKeyDown={handleMenuKeyDown}
+                aria-describedby={accountMenuId + '-description'}
               >
-                <p>{session?.user.email ?? 'Signed in on this device'}</p>
                 <div role="presentation" style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
                   <SafeLink
                     role="menuitem"
+                    tabIndex={-1}
                     to="/privacy"
                     style={{ color: 'var(--sd-muted)', fontSize: 12 }}
                     onClick={() => setMenuOpen(false)}
@@ -177,6 +146,7 @@ export function Topbar({
                   </SafeLink>
                   <SafeLink
                     role="menuitem"
+                    tabIndex={-1}
                     to="/terms"
                     style={{ color: 'var(--sd-muted)', fontSize: 12 }}
                     onClick={() => setMenuOpen(false)}
@@ -193,7 +163,7 @@ export function Topbar({
               </div>
             </section>
           )}
-        </span>
+        </div>
       </header>
     </>
   );
@@ -209,7 +179,14 @@ function PillAction({
   busy: boolean;
 }) {
   return (
-    <button type="button" role="menuitem" className="pill d s" disabled={busy} onClick={onClick}>
+    <button
+      type="button"
+      role="menuitem"
+      tabIndex={-1}
+      className="pill d s"
+      aria-disabled={busy}
+      onClick={onClick}
+    >
       {label}
     </button>
   );

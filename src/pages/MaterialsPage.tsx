@@ -7,7 +7,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { useStore } from '../store/AppStore';
-import { Modal } from '../components/ui/Modal';
+import { InlineDialog, Modal } from '../components/ui/Modal';
 import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
 
 import type { StudyMaterialFile } from '../types';
@@ -691,7 +691,12 @@ export function MaterialsPage() {
         </Panel>
       </div>
       {renaming && (
-        <aside className="dw" role="dialog" aria-label="Rename file" style={{ marginTop: 16 }}>
+        <InlineDialog
+          className="dw"
+          onDismiss={() => setRenaming(null)}
+          aria-label="Rename file"
+          style={{ marginTop: 16 }}
+        >
           <label className="f">
             File name
             <input
@@ -704,10 +709,18 @@ export function MaterialsPage() {
           <Pill dark onClick={() => setRenaming(null)}>
             Cancel
           </Pill>
-        </aside>
+        </InlineDialog>
       )}
       {folderRenaming && (
-        <aside className="dw" role="dialog" aria-label="Rename folder" style={{ marginTop: 16 }}>
+        <InlineDialog
+          className="dw"
+          onDismiss={() => {
+            setFolderRenaming(null);
+            setFolderRenameError(null);
+          }}
+          aria-label="Rename folder"
+          style={{ marginTop: 16 }}
+        >
           <label className="f">
             Folder name
             <input
@@ -740,12 +753,12 @@ export function MaterialsPage() {
           >
             Cancel
           </Pill>
-        </aside>
+        </InlineDialog>
       )}
       {folderDeleting && (
-        <aside
+        <InlineDialog
           className="dw"
-          role="dialog"
+          onDismiss={() => setFolderDeleting(null)}
           aria-label={`Delete folder ${folderDeleting.name}?`}
           style={{ marginTop: 16 }}
         >
@@ -756,7 +769,7 @@ export function MaterialsPage() {
               Cancel
             </Pill>
           </p>
-        </aside>
+        </InlineDialog>
       )}
     </>
   );

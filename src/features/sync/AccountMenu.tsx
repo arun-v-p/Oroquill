@@ -1,18 +1,11 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type KeyboardEvent as ReactKeyboardEvent,
-} from 'react';
+import { useEffect, useState } from 'react';
+import { useMenuFocus } from '../../hooks/useMenuFocus';
 import { LogOut, UserRound } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
 import { useAccountProfile } from './AccountProfile';
 
 type Feedback = { kind: 'error'; message: string } | null;
-
-const MENU_ITEMS = '[role="menuitem"]:not([disabled])';
 
 function profileName(user: User): string | null {
   const metadata = user.user_metadata;
@@ -36,59 +29,21 @@ function initials(name: string | null, email: string | undefined): string {
 
 export function AccountMenu() {
   const { session } = useAccountProfile();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const {
+    menuOpen,
+    setMenuOpen,
+    accountMenuId,
+    containerRef,
+    menuRef,
+    triggerRef,
+    handleMenuKeyDown,
+    closeMenuAndRestoreFocus,
+  } = useMenuFocus();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<Feedback>(null);
-  const accountMenuId = useId();
-  const containerRef = useRef<HTMLDivElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const name = session ? profileName(session.user) : null;
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    menuRef.current?.querySelector<HTMLElement>(MENU_ITEMS)?.focus();
-
-    const closeOnOutsideClick = (event: PointerEvent) => {
-      if (event.target instanceof Node && !containerRef.current?.contains(event.target)) {
-        setMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setMenuOpen(false);
-        triggerRef.current?.focus();
-      }
-    };
-    document.addEventListener('pointerdown', closeOnOutsideClick);
-    document.addEventListener('keydown', closeOnEscape);
-    return () => {
-      document.removeEventListener('pointerdown', closeOnOutsideClick);
-      document.removeEventListener('keydown', closeOnEscape);
-    };
-  }, [menuOpen]);
-
-  const handleMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const { key } = event;
-    if (key !== 'ArrowDown' && key !== 'ArrowUp' && key !== 'Home' && key !== 'End') return;
-    const items = Array.from(menuRef.current?.querySelectorAll<HTMLElement>(MENU_ITEMS) ?? []);
-    if (items.length === 0) return;
-    event.preventDefault();
-    const current = items.indexOf(document.activeElement as HTMLElement);
-    let next = 0;
-    if (key === 'End') next = items.length - 1;
-    else if (key === 'ArrowDown') next = current < 0 ? 0 : (current + 1) % items.length;
-    else if (key === 'ArrowUp') next = current <= 0 ? items.length - 1 : current - 1;
-    items[next]?.focus();
-  };
-
-  const closeMenuAndRestoreFocus = () => {
-    setMenuOpen(false);
-    triggerRef.current?.focus();
-  };
-
   const logout = async (scope: 'local' | 'global') => {
+    if (busy) return;
     if (!supabase) {
       setFeedback({
         kind: 'error',
@@ -114,7 +69,7 @@ export function AccountMenu() {
 
   useEffect(() => {
     if (!session) setMenuOpen(false);
-  }, [session]);
+  }, [session, setMenuOpen]);
 
   if (!session) return null;
 
@@ -122,11 +77,12 @@ export function AccountMenu() {
     <div ref={containerRef} className="relative">
       <button
         ref={triggerRef}
+        onKeyDown={handleMenuKeyDown}
         type="button"
         className="border-border bg-surface hover:bg-raised flex min-h-9 max-w-48 items-center gap-2 rounded-full border px-2.5 text-left text-xs font-medium"
         aria-expanded={menuOpen}
         aria-haspopup="menu"
-        aria-controls={accountMenuId}
+        aria-controls={menuOpen ? accountMenuId : undefined}
         aria-label={`Account: ${session.user.email ?? name ?? 'signed in'}`}
         onClick={() => setMenuOpen((open) => !open)}
       >
@@ -138,16 +94,9 @@ export function AccountMenu() {
       {menuOpen && (
         <section
           aria-label="Account menu"
-          className="border-border bg-surface shadow-pop absolute right-0 z-50 mt-2 w-72 rounded-xl border p-3"
+          className="border-border bg-surface shadow-pop absolute right-0 z-50 mt-2 max-h-[65dvh] w-72 max-w-[calc(100vw-3rem)] overflow-auto rounded-xl border p-3"
         >
-          <div
-            id={accountMenuId}
-            ref={menuRef}
-            role="menu"
-            aria-label="Account menu"
-            tabIndex={-1}
-            onKeyDown={handleMenuKeyDown}
-          >
+          <div id={accountMenuId + '-description'}>
             <div role="presentation" className="flex items-start gap-2.5 px-1 pb-3">
               <UserRound className="text-muted mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <div className="min-w-0">
@@ -161,11 +110,22 @@ export function AccountMenu() {
               Signing out keeps your data in this browser. Other devices stay signed in until you
               log out of all devices.
             </p>
+          </div>
+          <div
+            id={accountMenuId}
+            ref={menuRef}
+            onKeyDown={handleMenuKeyDown}
+            role="menu"
+            aria-label="Account menu"
+            tabIndex={-1}
+            aria-describedby={accountMenuId + '-description'}
+          >
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className="btn btn--ghost w-full justify-start"
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => void logout('local')}
             >
               <LogOut className="h-4 w-4" aria-hidden="true" /> Log out
@@ -173,18 +133,19 @@ export function AccountMenu() {
             <button
               type="button"
               role="menuitem"
+              tabIndex={-1}
               className="btn btn--ghost w-full justify-start"
-              disabled={busy}
+              aria-disabled={busy}
               onClick={() => void logout('global')}
             >
               <LogOut className="h-4 w-4" aria-hidden="true" /> Log out of all devices
             </button>
-            {feedback && (
-              <p role="alert" className="text-danger mt-2 text-xs">
-                {feedback.message}
-              </p>
-            )}
           </div>
+          {feedback && (
+            <p role="alert" className="text-danger mt-2 text-xs">
+              {feedback.message}
+            </p>
+          )}
         </section>
       )}
     </div>

@@ -1,3 +1,4 @@
+import { InlineDialog } from '../components/ui/Modal';
 import { SearchTarget } from '../components/SearchPalette';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { format } from 'date-fns';
@@ -79,18 +80,6 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       );
     }
   }, [normalizedTasks, editing]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setEditing(null);
-        setEditError(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [editing]);
 
   const today = useMemo(() => {
     const date = new Date(now);
@@ -596,7 +585,9 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
             </Link>
           }
         />
-        <div style={{ overflowX: 'auto' }}>
+        {/* Horizontal scrolling must be reachable without a pointer. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+        <div role="region" aria-label="Daily schedule" tabIndex={0} style={{ overflowX: 'auto' }}>
           <div style={{ minWidth: hours * 54 }}>
             <div className="ax" aria-hidden="true" style={{ position: 'relative', height: 18 }}>
               {Array.from({ length: hours + 1 }, (_, index) => {
@@ -724,9 +715,9 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         <Panel>
           <h3>Priority tasks</h3>
           {editing && (
-            <aside
+            <InlineDialog
               className="dw"
-              role="dialog"
+              onDismiss={closeEdit}
               aria-label="Edit task"
               style={{ marginTop: 12, marginBottom: 14 }}
             >
@@ -885,7 +876,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                   Cancel
                 </Pill>
               </p>
-            </aside>
+            </InlineDialog>
           )}
           {openTasks.length === 0 ? (
             <p className="text-subtle py-1 text-sm">No open tasks.</p>
