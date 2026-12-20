@@ -1,9 +1,10 @@
 # B7 private attachments — review draft
 
-**B7.1 and B7.2 only. No database, bucket or broker has been provisioned by this package.**
-These files are outside production migrations. Do not apply them to a shared or production
-project. Future execution requires separate approval, a fresh disposable staging project
-and an independent review of Storage permissions. Record sync and its consent are unrelated.
+**B7.3h.2 review draft.** Scripts 01–06 belong to the prior disposable staging checkpoint.
+The approved reuse exception covers StudyDesk-USRS-Staging (eapalexyelnxehpdseqz) only.
+Scripts 07 and 08 await separate review and execution approval. These files remain outside
+production migrations. Use a fresh isolated project for any other evaluation. Record sync
+and its consent are unrelated.
 
 ## Local boundary
 
@@ -16,13 +17,13 @@ An upload binds a new generation to a byte count and lowercase SHA-256. Recheck 
 local bytes and profile on resume. A ZIP restore can remap blobs without changing file IDs.
 Neither missing bytes nor a restored file authorizes a cloud mutation.
 
-## Trust boundary for a future broker
+## Trust boundary for the standalone broker
 
 - Keep `b7_private` outside exposed API schemas. No browser RPCs or direct bucket access.
   Only a trusted server can assume the non-login `b7_broker` role for database work.
-  This draft grants no application login membership. The separate `b7_writer` owns
+  Draft 07 grants only the dedicated server login permission to assume that role. The separate `b7_writer` owns
   narrowly granted functions, has no role bypass and is subject to forced table RLS.
-- A future broker must verify the token signature, issuer, audience, expiry, account status,
+- The broker must verify the token signature, issuer, audience, expiry, account status,
   non-anonymous identity and consent before each operation. Within one short database
   transaction, bind `b7.verified_sub` locally to the verified UUID. Never accept this
   setting, an owner, a bucket or an arbitrary path from the caller. No pooling across
@@ -38,7 +39,7 @@ Neither missing bytes nor a restored file authorizes a cloud mutation.
   kind and bytes at the broker. Neither a supplied MIME type nor a filename proves content.
   Paths are exactly `owner-uuid/attachment-uuid/generation-uuid` using lowercase UUIDs.
 
-## Script order for later review
+## Script order and review prerequisites
 
 Each script starts its own transaction and requires a direct postgres session with an
 **externally set** `b7.target` session marker equal to `disposable-staging`.
@@ -55,11 +56,23 @@ Scripts 01–04 are one-shot and commit separately. A later failure leaves earli
 | 04     | List, finalize, tombstone, restore and retire generations                                    |
 | 05     | Rollback-only ACL, owner isolation, duplicate reservation, quota and disabled-account probes |
 | 06     | Rollback-only integrity, replay, retention and cleanup probes                                |
+| 07     | PostgreSQL 16+ runtime login, status recovery, generation leases and fenced transitions      |
+| 08     | Rollback-only privilege, claim, recovery and cleanup probes                                  |
 
-Before 05 and 06, the external session must supply `b7.a` and `b7.b` as distinct,
-unused disposable Auth UUIDs. No script creates Auth users. Require the corresponding
+Before 05, 06 and 08, the external session must supply `b7.a` and `b7.b` as distinct,
+unused non-anonymous disposable Auth UUIDs. No script creates Auth users. Require the corresponding
 PASS notice **and** rollback, then independently confirm no fixture rows remain.
 Tests simulate broker attestations. They never create or delete Storage objects.
+
+Run 06 before 07 on a fresh installation. Its direct finish and begin_cleanup calls
+are intentionally revoked from b7_broker by 07. Use 08 after 07. The one-shot installer
+creates b7_runtime without a password. Authentication provisioning requires a separate
+decision. Verify role membership, forced RLS, default privileges and direct login isolation
+before issuing any credential. The rollback probes simulate role and subject binding.
+They do not establish that a real runtime login works.
+
+See the [local broker](../../broker/attachments/README.md) for the HTTP contract and
+deferred physical checks. The fixture script leaves charged data and requires separate approval.
 
 ## Transfer and recovery contract
 
@@ -70,17 +83,23 @@ Tests simulate broker attestations. They never create or delete Storage objects.
 2. One broker writer per immutable path. Cap the incoming stream at the reserved size,
    without upsert. On retry check for existing bytes first. Stop expired transfers and
    drain outstanding writers before cleanup. A reservation expires after one hour.
-3. Verify stored length and SHA-256 by trusted readback before calling `finish`.
+3. Verify stored length and SHA-256 by trusted readback before calling `finish_upload`.
    The database only checks supplied measurements against the reservation. Never pass
    client attestations through. Failed verification keeps the reservation charged.
 4. Use the exact file, generation, action and base revision for replay. Fetch current
    catalog state after a replay because the original receipt may be historical. Revisions
    travel as decimal strings. Delete creates a tombstone. Only explicit restore within
    30 days may clear it. Keep tombstones after physical removal.
-5. Commit `begin_cleanup` before deleting an expired hold, old generation or expired
+5. Commit `freeze_cleanup` before deleting an expired hold, old generation or expired
    trash via the Storage API. Recheck that no writers remain. Only after confirmed absence
    may the broker call `confirm_removed`. If interrupted, retry with the same generation.
-   Never modify Storage metadata directly. Keep a durable broker work record for recovery.
+   Never modify Storage metadata directly. The generation row retains the durable claim.
+6. Recover a lost response with transfer_status. A live writer must present the matching
+   token to start a write and finalize. An expired lease can be replaced only when no
+   write is pending. Commit start_write before Storage I/O and settle_write only on
+   definitive acknowledgement. Ambiguous outcomes stay charged and block cleanup across
+   restarts. Require independent operator verification of drained writes before resolving
+   such a hold. No timeout alone proves that physical writes have stopped.
 
 ## Outstanding checks before any integration
 

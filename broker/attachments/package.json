@@ -1,0 +1,16 @@
+{
+  "name": "studydesk-staging-attachments",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.mjs",
+    "test": "node --test tests/auth.test.mjs tests/database.test.mjs tests/transfers.test.mjs tests/cleanup.test.mjs"
+  },
+  "dependencies": {
+    "pg": "^8.16.3"
+  }
+}
