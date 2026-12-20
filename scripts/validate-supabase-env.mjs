@@ -38,6 +38,16 @@ export function validateSupabaseUrl(value) {
   if (parsed.protocol !== 'https:') {
     return { ok: false, reason: 'must use https://' };
   }
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    !/^https:\/\/[a-z0-9.-]+\/?$/i.test(value.trim())
+  )
+    return {
+      ok: false,
+      reason: 'must be a plain project origin without credentials, ports or extra URL components',
+    };
   if (!SUPABASE_HOST_PATTERN.test(parsed.hostname)) {
     return {
       ok: false,

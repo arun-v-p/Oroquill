@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import type { Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
@@ -83,7 +83,7 @@ function contentSecurityPolicy(): Plugin {
   };
 }
 
-function policyRouteEntries(): Plugin {
+function policyRouteEntries(base: string, siteUrl: string): Plugin {
   let outputDir = '';
   const pages = [
     {
@@ -108,8 +108,6 @@ function policyRouteEntries(): Plugin {
     },
     writeBundle() {
       const source = readFileSync(resolve(outputDir, 'index.html'), 'utf8');
-      const base = resolveBase();
-      const siteUrl = resolveSiteUrl();
 
       for (const page of pages) {
         const canonical = new URL(page.path, siteUrl).href;
@@ -141,49 +139,47 @@ function policyRouteEntries(): Plugin {
 }
 
 function appShellServiceWorker(): Plugin {
-  let transformedIndex = '';
+  let outputDir = '';
   let publicDir = '';
   return {
     name: 'studydesk-app-shell-service-worker',
     apply: 'build',
     configResolved(config) {
       publicDir = config.publicDir;
+      outputDir = resolve(config.root, config.build.outDir);
     },
-    transformIndexHtml(html) {
-      transformedIndex = html;
-      return html;
-    },
-    generateBundle(_options, bundle) {
-      const files = Object.entries(bundle)
-        .filter(([name]) => {
-          if (name === 'index.html') return true;
-          if (!/\.(?:js|css|svg|png|webmanifest)$/.test(name)) return false;
-          const output = bundle[name];
-          return output?.type === 'asset' || output?.type === 'chunk';
-        })
-        .sort(([left], [right]) => left.localeCompare(right));
-      const hash = createHash('sha256');
-      for (const [name, output] of files) {
-        hash.update(name);
-        hash.update('\0');
-        if (output?.type === 'asset') hash.update(output.source);
-        else if (output?.type === 'chunk') hash.update(output.code);
-        hash.update('\0');
-      }
-      hash.update(transformedIndex);
-      const publicFiles = [...APP_SHELL_PUBLIC_FILES];
-      for (const file of publicFiles) {
-        hash.update(file);
-        hash.update(readFileSync(resolve(publicDir, file)));
-      }
-      const urls = [...files.map(([name]) => name), ...publicFiles];
-      hash.update(serviceWorkerSource('__BUILD_ID__', urls));
-      const buildId = hash.digest('hex').slice(0, 16);
-      this.emitFile({
-        type: 'asset',
-        fileName: 'sw.js',
-        source: serviceWorkerSource(buildId, urls),
-      });
+    // Run after the CSP and legal pages have been written. Fingerprint the shipped bytes.
+    writeBundle: {
+      order: 'post',
+      sequential: true,
+      handler(_options, bundle) {
+        const files = Object.entries(bundle)
+          .filter(([name]) => {
+            // The document is already cached at the registration root.
+            if (!/\.(?:js|css|svg|png|webmanifest)$/.test(name)) return false;
+            const output = bundle[name];
+            return output?.type === 'asset' || output?.type === 'chunk';
+          })
+          .sort(([left], [right]) => left.localeCompare(right));
+        const hash = createHash('sha256');
+        for (const [name, output] of files) {
+          hash.update(name);
+          hash.update('\0');
+          if (output?.type === 'asset') hash.update(output.source);
+          else if (output?.type === 'chunk') hash.update(output.code);
+          hash.update('\0');
+        }
+        hash.update(readFileSync(resolve(outputDir, 'index.html')));
+        const publicFiles = [...APP_SHELL_PUBLIC_FILES];
+        for (const file of publicFiles) {
+          hash.update(file);
+          hash.update(readFileSync(resolve(publicDir, file)));
+        }
+        const urls = [...files.map(([name]) => name), ...publicFiles];
+        hash.update(serviceWorkerSource('__BUILD_ID__', urls));
+        const buildId = hash.digest('hex').slice(0, 16);
+        writeFileSync(resolve(outputDir, 'sw.js'), serviceWorkerSource(buildId, urls));
+      },
     },
   };
 }
@@ -193,7 +189,7 @@ function appShellServiceWorker(): Plugin {
  * base path so renamed repositories, custom domains, and user pages all route
  * back into their own app shell instead of a hardcoded "/StudyDesk/".
  */
-function notFoundRouteEntry(): Plugin {
+function notFoundRouteEntry(base: string): Plugin {
   return {
     name: 'studydesk-not-found-route-entry',
     apply: 'build',
@@ -201,50 +197,59 @@ function notFoundRouteEntry(): Plugin {
       this.emitFile({
         type: 'asset',
         fileName: '404.html',
-        source: renderNotFoundHtml(resolveBase()),
+        source: renderNotFoundHtml(base),
       });
     },
   };
 }
 
-// Must be assigned before Vite reads index.html, so the tokens resolve.
-process.env.VITE_SITE_URL = resolveSiteUrl();
-
-export default defineConfig({
-  base: resolveBase(),
-  // Derived from package.json so backup archives always carry the real app
-  // version; do not set VITE_APP_VERSION by hand (see .env.example).
-  define: {
-    'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
-  },
-  plugins: [
-    react(),
-    tailwindcss(),
-    validateSupabaseEnv(),
-    appShellServiceWorker(),
-    notFoundRouteEntry(),
-    contentSecurityPolicy(),
-    policyRouteEntries(),
-  ],
-  server: { host: '0.0.0.0', port: 3000, strictPort: true },
-  build: {
-    chunkSizeWarningLimit: 250,
-    sourcemap: 'hidden',
-    rollupOptions: {
-      output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          dates: ['date-fns'],
-          // Loaded only by the lazy Settings page; avoid inflating the planner shell.
-          supabase: ['@supabase/supabase-js'],
+export default defineConfig(({ mode }) => {
+  const env = { ...process.env, ...loadEnv(mode, process.cwd()) };
+  const base = resolveBase(env);
+  const siteUrl = resolveSiteUrl(env);
+  return {
+    base,
+    // Derived from package.json so backup archives always carry the real app
+    // version; do not set VITE_APP_VERSION by hand (see .env.example).
+    define: {
+      'import.meta.env.VITE_APP_VERSION': JSON.stringify(pkg.version),
+    },
+    plugins: [
+      react(),
+      tailwindcss(),
+      validateSupabaseEnv(),
+      {
+        name: 'studydesk-canonical',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html: string) => html.split('%VITE_SITE_URL%').join(siteUrl),
+        },
+      },
+      appShellServiceWorker(),
+      notFoundRouteEntry(base),
+      contentSecurityPolicy(),
+      policyRouteEntries(base, siteUrl),
+    ],
+    server: { host: '0.0.0.0', port: 3000, strictPort: true },
+    build: {
+      chunkSizeWarningLimit: 250,
+      sourcemap: false,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            react: ['react', 'react-dom', 'react-router-dom'],
+            dates: ['date-fns'],
+            // Loaded only by the lazy Settings page; avoid inflating the planner shell.
+            supabase: ['@supabase/supabase-js'],
+          },
         },
       },
     },
-  },
-  test: {
-    environment: 'jsdom',
-    globals: true,
-    setupFiles: ['./tests/setup.ts'],
-    css: false,
-  },
-} as Parameters<typeof defineConfig>[0]);
+    test: {
+      environment: 'jsdom',
+      globals: true,
+      setupFiles: ['./tests/setup.ts'],
+      css: false,
+    },
+  } as import('vite').UserConfig;
+});

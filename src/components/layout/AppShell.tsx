@@ -1,3 +1,4 @@
+import { applyShellUpdate, watchShell } from '../../lib/serviceWorker';
 import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Topbar } from './Topbar';
@@ -10,16 +11,16 @@ export function AppShell() {
   const { pathname } = useLocation();
   const { toast, storageError, dismissStorageError } = useStore();
 
-  useEffect(() => {
-    const announce = () => setUpdateAvailable(true);
-    window.addEventListener('studydesk:update-available', announce);
-    if ('serviceWorker' in navigator) {
-      void navigator.serviceWorker.getRegistration().then((registration) => {
-        if (registration?.waiting && navigator.serviceWorker.controller) announce();
-      });
-    }
-    return () => window.removeEventListener('studydesk:update-available', announce);
-  }, []);
+  const [applying, setApplying] = useState(false);
+  const [offlineWarning, setOfflineWarning] = useState(false);
+  useEffect(
+    () =>
+      watchShell(
+        () => setUpdateAvailable(true),
+        () => setOfflineWarning(true),
+      ),
+    [],
+  );
 
   // ⌘K / Ctrl+K opens search. The reference shell has no visible search control.
   useEffect(() => {
@@ -34,23 +35,18 @@ export function AppShell() {
   }, []);
 
   const onApplyUpdate = useCallback(async () => {
+    setApplying(true);
     try {
-      const registration = await navigator.serviceWorker.getRegistration();
-      const waiting = registration?.waiting;
-      if (!waiting) {
-        setUpdateAvailable(false);
-        return;
-      }
-      navigator.serviceWorker.addEventListener('controllerchange', () => window.location.reload(), {
-        once: true,
-      });
-      waiting.postMessage({ type: 'SKIP_WAITING' });
-    } catch (error) {
-      console.error('[studydesk] could not activate app update', error);
+      await applyShellUpdate();
+      setUpdateAvailable(false);
+    } catch {
       toast({
-        message: 'Could not apply the app update. Reload when online to try again.',
+        message:
+          'Update could not finish. Check that your edits are saved and any restore has finished, then retry.',
         tone: 'danger',
       });
+    } finally {
+      setApplying(false);
     }
   }, [toast]);
 
@@ -67,13 +63,28 @@ export function AppShell() {
           onOpenSearch={() => setSearchOpen(true)}
         />
 
+        {offlineWarning && (
+          <div role="status" className="sd-notice">
+            Offline support could not be verified. Reconnect and reload to retry.
+          </div>
+        )}
         {updateAvailable && (
           <div role="status" className="sd-notice">
             <span>A StudyDesk update is ready to install.</span>{' '}
-            <button type="button" className="pill s" onClick={() => void onApplyUpdate()}>
+            <button
+              type="button"
+              className="pill s"
+              disabled={applying}
+              onClick={() => void onApplyUpdate()}
+            >
               Update app
             </button>{' '}
-            <button type="button" className="pill d s" onClick={() => setUpdateAvailable(false)}>
+            <button
+              type="button"
+              className="pill d s"
+              disabled={applying}
+              onClick={() => setUpdateAvailable(false)}
+            >
               Later
             </button>
           </div>

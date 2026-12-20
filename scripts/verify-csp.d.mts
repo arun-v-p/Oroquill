@@ -5,6 +5,7 @@
 export interface VerifyCspOptions {
   supabaseUrl?: string;
   requireSupabase?: boolean;
+  redirect?: boolean;
 }
 
 export declare function extractPolicy(html: string): string | null;

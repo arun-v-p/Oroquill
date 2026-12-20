@@ -6,7 +6,7 @@ import { extractPolicy, verifyCspHtml } from '../scripts/verify-csp.mjs';
 const PROJECT_URL = 'https://abcdefghijklmnopqrst.supabase.co';
 
 function pageWithPolicy(policy: string): string {
-  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"></head></html>`;
+  return `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${policy}"><script>boot()</script></head></html>`;
 }
 
 describe('computeInlineScriptHashes', () => {
@@ -89,24 +89,24 @@ describe('buildCspPolicy', () => {
 });
 
 describe('verifyCspHtml', () => {
-  const scriptHashes = ["'sha256-AAAA'"];
+  const scriptHashes = computeInlineScriptHashes('<script>boot()</script>');
   const configuredPolicy = buildCspPolicy({ supabaseUrl: PROJECT_URL, scriptHashes });
   const unconfiguredPolicy = buildCspPolicy({ supabaseUrl: undefined, scriptHashes });
 
-  it('accepts a configured build only when the exact Supabase connect-src matches', () => {
+  it('T11 accepts a configured build only when the exact Supabase connect-src matches', () => {
     const html = pageWithPolicy(configuredPolicy);
     expect(extractPolicy(html)).toBe(configuredPolicy);
     expect(verifyCspHtml(html, { supabaseUrl: PROJECT_URL })).toEqual([]);
     expect(verifyCspHtml(html, { supabaseUrl: PROJECT_URL, requireSupabase: true })).toEqual([]);
   });
 
-  it('fails closed when a built Supabase policy is verified without its environment', () => {
+  it('T13 fails closed when a built Supabase policy is verified without its environment', () => {
     const problems = verifyCspHtml(pageWithPolicy(configuredPolicy));
     expect(problems.join('\n')).toMatch(/Supabase origins.*not provided/i);
     expect(problems.join('\n')).toMatch(/connect-src must be exactly 'self'/i);
   });
 
-  it('accepts an unconfigured build when Supabase configuration is optional', () => {
+  it('T12 accepts an unconfigured build when Supabase configuration is optional', () => {
     expect(verifyCspHtml(pageWithPolicy(unconfiguredPolicy))).toEqual([]);
   });
 
@@ -141,4 +141,24 @@ describe('verifyCspHtml', () => {
       /accounts\.google\.com/,
     );
   });
+});
+
+it('T15 rejects stale hashes', () => {
+  const html = pageWithPolicy(
+    buildCspPolicy({ scriptHashes: computeInlineScriptHashes('<script>old()</script>') }),
+  );
+  expect(verifyCspHtml(html)).not.toEqual([]);
+});
+it('T16 rejects duplicate policies, extra sources, missing directives and late meta', () => {
+  const policy = buildCspPolicy({
+    scriptHashes: computeInlineScriptHashes('<script>boot()</script>'),
+  });
+  for (const html of [
+    pageWithPolicy(policy + "; default-src 'self'"),
+    pageWithPolicy(policy.replace("worker-src 'self'", "worker-src 'self' *")),
+    pageWithPolicy(policy.replace("manifest-src 'self'; ", '')),
+    pageWithPolicy(policy).replace('<head>', '<head><script src="a.js"></script>'),
+    pageWithPolicy(policy).repeat(2),
+  ])
+    expect(verifyCspHtml(html)).not.toEqual([]);
 });

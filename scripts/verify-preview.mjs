@@ -29,28 +29,31 @@ async function run(label, url, blockStorage) {
     pretendToBeVisual: true,
     virtualConsole: vc,
     url,
+    beforeParse(window) {
+      window.TextEncoder ??= TextEncoder;
+      window.TextDecoder ??= TextDecoder;
+      if (blockStorage) {
+        Object.defineProperty(window, 'localStorage', {
+          configurable: true,
+          get() {
+            throw new window.DOMException('The operation is insecure.', 'SecurityError');
+          },
+        });
+      }
+      window.matchMedia =
+        window.matchMedia ||
+        ((q) => ({
+          matches: false,
+          media: q,
+          addListener() {},
+          removeListener() {},
+          addEventListener() {},
+          removeEventListener() {},
+          dispatchEvent: () => false,
+        }));
+    },
   });
   const { window } = dom;
-  if (blockStorage) {
-    Object.defineProperty(window, 'localStorage', {
-      configurable: true,
-      get() {
-        throw new window.DOMException('The operation is insecure.', 'SecurityError');
-      },
-    });
-  }
-  window.matchMedia =
-    window.matchMedia ||
-    ((q) => ({
-      matches: false,
-      media: q,
-      addListener() {},
-      removeListener() {},
-      addEventListener() {},
-      removeEventListener() {},
-      dispatchEvent: () => false,
-    }));
-
   await new Promise((r) => setTimeout(r, 3000));
   const d = window.document;
   const root = d.getElementById('root');
@@ -61,7 +64,7 @@ async function run(label, url, blockStorage) {
   console.log(`─── ${label} ───`);
   console.log(`  boot skeleton cleared : ${booted ? 'YES' : 'NO'}`);
   console.log(`  theme                 : ${d.documentElement.dataset.theme}`);
-  console.log(`  sidebar nav links     : ${q('nav a')}`);
+  console.log(`  workspace links     : ${q('nav a')}`);
   console.log(`  labelled form controls: ${q('label')}`);
   console.log(`  aria-* attributes     : ${q('[aria-label],[aria-current],[aria-expanded]')}`);
   console.log(`  icon buttons w/ name  : ${q('button[aria-label]')}`);
@@ -71,7 +74,17 @@ async function run(label, url, blockStorage) {
   console.log(`  rendered text (${String(text.length).padStart(4)})  : "${text.slice(0, 130)}…"`);
   console.log(`  runtime errors        : ${errors.length}`);
   errors.slice(0, 3).forEach((e) => console.log('     ' + e.slice(0, 180)));
-  const ok = booted && text.length > 200 && q('nav a') >= 6 && errors.length === 0;
+  // A denied restore-journal read must keep the workspace locked.
+  const expected = blockStorage
+    ? root?.querySelector('main h1')?.textContent ===
+        'Your data is locked until sign-in is checked' &&
+      root.querySelector('main p')?.textContent === 'Could not read restore transaction.' &&
+      root.querySelector('button')?.textContent === 'Retry' &&
+      q('nav a, form') === 0
+    : q('main.auth-page #auth-title') === 1 &&
+      q('#auth-tab-signin') === 1 &&
+      q('#auth-tab-signup') === 1;
+  const ok = booted && expected && errors.length === 0;
   console.log(`  RESULT: ${ok ? 'PASS' : 'FAIL'}\n`);
   window.close();
   return ok;
@@ -95,5 +108,5 @@ const c = await run(
 const e = await run('embedded via srcdoc (sandboxed iframe)', 'about:srcdoc', true);
 const f = await run('blob: URL', 'blob:https://example.com/abc', true);
 
-console.log(a && b && c && e && f ? 'PREVIEW VERIFIED in all three contexts' : 'FAILURES above');
+console.log(a && b && c && e && f ? 'PREVIEW VERIFIED in all five contexts' : 'FAILURES above');
 process.exit(a && b && c && e && f ? 0 : 1);
