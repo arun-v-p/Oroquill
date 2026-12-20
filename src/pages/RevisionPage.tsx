@@ -1,10 +1,16 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { format, parseISO } from 'date-fns';
 import { useMemo, useState } from 'react';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { useStore } from '../store/AppStore';
 import { createId } from '../lib/id';
-import { dayKey, isResolvableDayKey } from '../lib/dates';
+import { inspectMetadata } from '../store/materials';
+import { getActiveStorageProfile } from '../lib/safeStorage';
+import { isValidRevisionPlan } from '../store/validators';
+import { generateReviewSchedule } from '../features/revision/schedule';
+import { dayKey } from '../lib/dates';
 import {
+  withUpdatedStatus,
   addRevisionSession,
   completeRevisionSession,
   editRevisionPlan,
@@ -40,6 +46,11 @@ function OverlapWarnings({ conflicts }: { conflicts: RevisionSessionRef[] }) {
 export function RevisionPage() {
   const { revisionPlans, toast } = useStore();
   const [adding, setAdding] = useState(false);
+  const subjects = useMemo(() => {
+    const meta = inspectMetadata(getActiveStorageProfile());
+    return meta.status === 'verified' ? meta.data.subjects : [];
+  }, []);
+  const [selected, setSelected] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [examAt, setExamAt] = useState('');
   const [sessionDate, setSessionDate] = useState(dayKey(new Date()));
@@ -97,38 +108,54 @@ export function RevisionPage() {
   const addPlan = () => {
     const minutes = Number(duration);
     if (!title.trim()) return setError('Plan title is required.');
-    if (!examAt || !isResolvableDayKey(examAt.slice(0, 10)))
-      return setError('Pick a valid exam date and time.');
-    if (!isResolvableDayKey(sessionDate) || !/^\d{2}:\d{2}$/.test(sessionTime))
-      return setError('Pick a valid session date and time.');
     if (!Number.isInteger(minutes) || minutes < 5 || minutes > 480)
       return setError('Session duration must be 5-480 minutes.');
     const now = new Date().toISOString();
-    const plan: RevisionPlan = {
+    let plan: RevisionPlan = {
       id: createId(),
       title: title.trim(),
       examAt,
-      subjectIds: [],
+      subjectIds: selected,
       materialIds: [],
       targetSessionMinutes: minutes,
-      sessions: [
-        {
-          id: createId(),
-          subjectId: '',
-          materialIds: [],
-          scheduledDate: sessionDate,
-          scheduledTime: sessionTime,
-          durationMinutes: minutes,
-          completed: false,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ],
+      sessions: [],
       status: 'active',
       createdAt: now,
       updatedAt: now,
     };
+    if (!isValidRevisionPlan(plan)) return setError('Pick a valid exam date and time.');
+    const today = new Date(now);
+    let slots = [{ subjectId: '', scheduledDate: sessionDate, scheduledTime: sessionTime }];
+    if (selected.length) {
+      const current = inspectMetadata(getActiveStorageProfile());
+      if (
+        current.status !== 'verified' ||
+        !selected.every((id) => current.data.subjects.some((s) => s.id === id))
+      )
+        return setError('A selected subject is no longer available.');
+      const result = generateReviewSchedule(selected, examAt, today, minutes, sessionTime);
+      if (!result.ok)
+        return setError(
+          result.reason === 'insufficient-days'
+            ? 'Choose fewer subjects or a later exam. Each subject needs a separate study day.'
+            : 'Could not schedule: ' + result.reason.replace(/-/g, ' ') + '.',
+        );
+      slots = result.sessions;
+    }
+    for (const slot of slots) {
+      const result = addRevisionSession(
+        plan,
+        { ...slot, durationMinutes: minutes },
+        dayKey(today),
+        now,
+        format(today, 'HH:mm'),
+      );
+      if (!result.ok)
+        return setError('Could not schedule: ' + result.reason.replace(/-/g, ' ') + '.');
+      plan = result.plan;
+    }
     revisionPlans.add(plan);
+    setSelected([]);
     setTitle('');
     setExamAt('');
     setError(null);
@@ -146,7 +173,8 @@ export function RevisionPage() {
 
   const updateSession = () => {
     if (!editing) return;
-    const currentPlan = plans.find((plan) => plan.id === editing.plan.id) ?? editing.plan;
+    const currentPlan = plans.find((plan) => plan.id === editing.plan.id);
+    if (!currentPlan) return setError('This revision plan no longer exists.');
     const result = editRevisionSession(
       currentPlan,
       editing.session.id,
@@ -186,7 +214,9 @@ export function RevisionPage() {
       setPlanEditError(
         result.reason === 'invalid-title'
           ? 'Plan title is required.'
-          : 'Pick a valid exam date and time.',
+          : result.reason === 'session-conflict'
+            ? 'Move sessions before the new exam date first.'
+            : 'Pick a valid exam date and time.',
       );
       return;
     }
@@ -231,7 +261,8 @@ export function RevisionPage() {
   };
 
   const saveNewSession = (plan: RevisionPlan) => {
-    const currentPlan = plans.find((candidate) => candidate.id === plan.id) ?? plan;
+    const currentPlan = plans.find((candidate) => candidate.id === plan.id);
+    if (!currentPlan) return setAddSessionError('This revision plan no longer exists.');
     const result = addRevisionSession(
       currentPlan,
       {
@@ -253,6 +284,7 @@ export function RevisionPage() {
 
   return (
     <>
+      <SearchTarget />
       <SectionNav items={STUDY_NAV} active="/revision" />
       <div className="wh">
         <div>
@@ -286,19 +318,21 @@ export function RevisionPage() {
                 onChange={(event) => setExamAt(event.target.value)}
               />
             </label>
-            <label className="f">
-              First session date
-              <input
-                aria-label="Revision session date"
-                type="date"
-                value={sessionDate}
-                onChange={(event) => setSessionDate(event.target.value)}
-              />
-            </label>
+            {!selected.length && (
+              <label className="f">
+                First session date
+                <input
+                  aria-label="Revision session date"
+                  type="date"
+                  value={sessionDate}
+                  onChange={(event) => setSessionDate(event.target.value)}
+                />
+              </label>
+            )}
           </div>
           <div className="cols a11">
             <label className="f">
-              First session time
+              {selected.length ? 'Preferred start time' : 'First session time'}
               <input
                 aria-label="Revision session time"
                 type="time"
@@ -317,16 +351,38 @@ export function RevisionPage() {
                 onChange={(event) => setDuration(event.target.value)}
               />
             </label>
-            <RevisionDateTimePicker
-              labelPrefix="Revision session"
-              date={sessionDate}
-              time={sessionTime}
-              onChange={({ date, time }) => {
-                setSessionDate(date);
-                setSessionTime(time);
-              }}
-            />
+            {!selected.length && (
+              <RevisionDateTimePicker
+                labelPrefix="Revision session"
+                date={sessionDate}
+                time={sessionTime}
+                onChange={({ date, time }) => {
+                  setSessionDate(date);
+                  setSessionTime(time);
+                }}
+              />
+            )}
           </div>
+          {subjects.length > 0 && (
+            <fieldset>
+              <legend>Automatic schedule (optional)</legend>
+              <p>Choose one subject per study day, or leave all unchecked for manual scheduling.</p>
+              {subjects.map((s) => (
+                <label className="rw c" key={s.id}>
+                  <input
+                    type="checkbox"
+                    checked={selected.includes(s.id)}
+                    onChange={() =>
+                      setSelected((ids) =>
+                        ids.includes(s.id) ? ids.filter((id) => id !== s.id) : [...ids, s.id],
+                      )
+                    }
+                  />
+                  {s.name}
+                </label>
+              ))}
+            </fieldset>
+          )}
           {error && (
             <p role="alert" style={{ color: 'var(--sd-danger)' }}>
               {error}
@@ -344,7 +400,7 @@ export function RevisionPage() {
         <div className="cols a21" style={{ marginTop: 0 }}>
           <Panel style={{ margin: 0 }}>
             {plans.map((plan) => (
-              <section key={plan.id} aria-label={plan.title}>
+              <section data-search-row={'plan:' + plan.id} key={plan.id} aria-label={plan.title}>
                 <div className="th">
                   <h3 style={{ margin: 0 }}>{plan.title}</h3>
                   <Pill
@@ -427,10 +483,15 @@ export function RevisionPage() {
                   <p className="text-subtle py-1 text-sm">No sessions in this plan.</p>
                 ) : (
                   plan.sessions.map((session) => (
-                    <div className="rw c" key={session.id}>
+                    <div
+                      className="rw c"
+                      data-search-row={'session:' + JSON.stringify([plan.id, session.id])}
+                      key={session.id}
+                    >
                       <span className="g1">
                         {format(parseISO(`${session.scheduledDate}T12:00:00`), 'EEE d MMM')}
                         <small>
+                          {subjects.find((s) => s.id === session.subjectId)?.name}{' '}
                           {session.scheduledTime} · {session.durationMinutes}m
                         </small>
                       </span>
@@ -464,13 +525,28 @@ export function RevisionPage() {
                         className="ib"
                         aria-label={`Delete ${plan.title} session`}
                         onClick={() => {
-                          const before = plan;
+                          const index = plan.sessions.indexOf(session);
                           revisionPlans.update(plan.id, removeRevisionSession(plan, session.id));
                           toast({
                             message: 'Revision session deleted',
                             tone: 'danger',
                             undoLabel: 'Undo',
-                            onUndo: () => revisionPlans.update(before.id, before),
+                            onUndo: () => {
+                              const stamp = new Date().toISOString();
+                              revisionPlans.setItems((items) =>
+                                items.map((current) => {
+                                  if (
+                                    current.id !== plan.id ||
+                                    current.sessions.some((s) => s.id === session.id) ||
+                                    session.scheduledDate >= current.examAt.slice(0, 10)
+                                  )
+                                    return current;
+                                  const restored = [...current.sessions];
+                                  restored.splice(index, 0, session);
+                                  return withUpdatedStatus(current, restored, stamp);
+                                }),
+                              );
+                            },
                           });
                         }}
                       >

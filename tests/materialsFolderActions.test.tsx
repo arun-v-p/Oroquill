@@ -317,7 +317,7 @@ describe('Materials custom folder actions', () => {
     expect(storedMaterials().files).toHaveLength(1);
     expect(screen.queryByText('Undo')).toBeNull();
   });
-  it('T34 validates links before adding', () => {
+  it('T34 / B3 T35 validates links before adding', () => {
     renderPage();
     fireEvent.click(screen.getByLabelText('Add resource link'));
     fireEvent.change(screen.getByLabelText('Link title'), { target: { value: 'Reference' } });
@@ -327,6 +327,7 @@ describe('Materials custom folder actions', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('HTTPS');
     fireEvent.change(url, { target: { value: 'https://example.org' } });
     fireEvent.click(screen.getByText('Save link'));
-    expect(screen.getAllByRole('link', { name: 'Reference' })[0]).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Reference' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull();
   });
 });

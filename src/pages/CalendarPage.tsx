@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import {
   classPause,
   coversDay,
@@ -839,6 +840,20 @@ export function CalendarPage() {
         onCancel={() => setDeleteEvent(null)}
         onConfirm={removeEvent}
       />
+      <SearchTarget
+        reveal={({ kind, id }) => {
+          const date =
+            kind === 'event'
+              ? calendarEvents.items.find((e) => e.id === id)?.startDate
+              : planner.items.find((p) => p.id === id)?.date;
+          if (date && isResolvableDayKey(date)) {
+            setMonth(parseISO(date));
+            setSelected(date);
+            setView('Month');
+            setLayers((prev) => ({ ...prev, [kind === 'event' ? 'Events' : 'Tasks']: true }));
+          }
+        }}
+      />
       <SectionNav items={PLAN_NAV} active="/calendar" />
 
       <div className="wh">
@@ -1489,7 +1504,17 @@ export function CalendarPage() {
                 return (
                   <section key={section} aria-label={section}>
                     {rows.map((row) => (
-                      <div className="rw" key={`${section}-${row.id}`}>
+                      <div
+                        className="rw"
+                        data-search-row={
+                          row.calendarEvent
+                            ? 'event:' + row.id
+                            : row.plannerEntry
+                              ? 'planner:' + row.id
+                              : undefined
+                        }
+                        key={`${section}-${row.id}`}
+                      >
                         <Icon
                           name={
                             section === 'Exams'

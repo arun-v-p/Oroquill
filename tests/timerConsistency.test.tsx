@@ -1,3 +1,9 @@
+import { suspendPersistence } from '../src/lib/safeStorage';
+import { StrictMode } from 'react';
+import { act, fireEvent } from '@testing-library/react';
+import { vi, beforeEach, afterEach } from 'vitest';
+import { TimerProvider } from '../src/features/timer/TimerProvider';
+import { KEYS, useStore } from '../src/store/AppStore';
 import { addDays, format } from 'date-fns';
 import { render, renderHook, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
@@ -31,5 +37,174 @@ describe('timer metric consistency', () => {
     expect(screen.getByText('1h 30m of 3h')).toBeInTheDocument();
     const goal = screen.getByText('Daily goal').closest('.pn')?.querySelector('.pg i');
     expect(goal).toHaveStyle({ width: '50%' });
+  });
+});
+
+function TaskControls() {
+  const { tasks } = useStore();
+  return (
+    <>
+      <button onClick={() => tasks.remove('a')}>Remove task</button>
+      <button onClick={() => tasks.update('a', { completed: true })}>Finish task</button>
+      <output data-testid="tasks">{JSON.stringify(tasks.items)}</output>
+    </>
+  );
+}
+describe('B3 timer lifecycle', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2027, 1, 2, 10));
+  });
+  afterEach(() => vi.useRealTimers());
+  const tick = (ms: number) =>
+    act(() => {
+      vi.advanceTimersByTime(ms);
+    });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  function mount(total = 0) {
+    localStorage.setItem(
+      KEYS.tasks,
+      JSON.stringify([
+        {
+          id: 'a',
+          title: 'Lab',
+          completed: false,
+          actualFocusMinutes: total,
+          estimatedMinutes: 10,
+          subtasks: [],
+          createdAt: 'now',
+        },
+      ]),
+    );
+    const view = render(
+      <StrictMode>
+        <AppStoreProvider>
+          <TimerProvider>
+            <TimerPage />
+            <TaskControls />
+          </TimerProvider>
+        </AppStoreProvider>
+      </StrictMode>,
+    );
+    click('Custom');
+    change('Custom focus minutes', '1');
+    change('Custom break minutes', '1');
+    change('Linked to', 'a');
+    return view;
+  }
+  const tasks = () => JSON.parse(screen.getByTestId('tasks').textContent!);
+  it('T24 T25 checks presets and rejects invalid custom minutes', () => {
+    mount();
+    for (const [preset, time] of [
+      ['25/5', '25:00'],
+      ['50/10', '50:00'],
+      ['15/3', '15:00'],
+    ] as const) {
+      click(preset);
+      expect(screen.getByText(time)).toBeVisible();
+    }
+    click('Custom');
+    for (const raw of ['', '0', '1.5', '481']) {
+      change('Custom focus minutes', raw);
+      expect(screen.getByText('Start')).toBeDisabled();
+      expect(screen.getByRole('alert')).toBeVisible();
+    }
+  });
+  it('T26 T29 locks configuration through pause and resume and resets cleanly', () => {
+    mount();
+    click('Start');
+    tick(3000);
+    click('Pause');
+    tick(60000);
+    expect(screen.getByText('00:57')).toBeVisible();
+    expect(screen.getByLabelText('Linked to')).toBeDisabled();
+    expect(screen.getByText('50/10')).toBeDisabled();
+    click('Resume');
+    tick(2000);
+    expect(screen.getByText('00:55')).toBeVisible();
+    click('Reset');
+    expect(screen.getByText('01:00')).toBeVisible();
+    expect(tasks()[0].actualFocusMinutes).toBe(0);
+  });
+  it('T28 T32 credits exactly once after a delayed tick and never early', () => {
+    mount();
+    click('Start');
+    tick(59750);
+    expect(tasks()[0].actualFocusMinutes).toBe(0);
+    vi.setSystemTime(Date.now() + 120000);
+    tick(2000);
+    expect(tasks()[0].actualFocusMinutes).toBe(1);
+    expect(screen.getByText('1 session completed today.')).toBeVisible();
+    tick(60000);
+    expect(tasks()[0].actualFocusMinutes).toBe(1);
+  });
+  it.each(['delete', 'complete', 'limit'])('T30 handles %s during focus', (action) => {
+    mount(action === 'limit' ? 525600 : 0);
+    click('Start');
+    if (action === 'delete') click('Remove task');
+    if (action === 'complete') click('Finish task');
+    tick(60000);
+    expect(tasks()[0]?.actualFocusMinutes).toBe(
+      action === 'limit' ? 525600 : action === 'complete' ? 1 : undefined,
+    );
+  });
+  it('T31 progresses to short breaks, fourth long break, then focus', () => {
+    mount();
+    for (let i = 1; i <= 4; i++) {
+      click('Start');
+      tick(60000);
+      click(i === 4 ? 'Next: Long break' : 'Next: Short break');
+      click('Start');
+      tick(i === 4 ? 180000 : 60000);
+      click('Next: Focus');
+    }
+    expect(screen.getByText('Session 1 of 4')).toBeVisible();
+    expect(tasks()[0].actualFocusMinutes).toBe(4);
+  });
+  it('T33 rolls over at midnight and cancels a disposed profile session', () => {
+    vi.setSystemTime(new Date(2027, 1, 2, 23, 59, 59));
+    persist(new Date(), 2, 600);
+    const view = mount();
+    click('Start');
+    tick(1100);
+    expect(screen.getByText('No sessions recorded today.')).toBeVisible();
+    view.unmount();
+    tick(60000);
+    expect(JSON.parse(localStorage.getItem(TIMER_STORAGE_KEY)!).completed).toBe(2);
+  });
+  it('T33 discards the previous generation and resumes future statistics after replacement', () => {
+    mount();
+    click('Start');
+    tick(1000);
+    const resume = suspendPersistence(null);
+    try {
+      persist(new Date(), 2, 600);
+    } finally {
+      resume();
+    }
+    tick(60000);
+    expect(screen.getByText('Start')).toBeEnabled();
+    expect(tasks()[0].actualFocusMinutes).toBe(0);
+    expect(screen.getByText('2 sessions completed today.')).toBeVisible();
+    click('Start');
+    tick(60000);
+    expect(JSON.parse(localStorage.getItem(TIMER_STORAGE_KEY)!).completed).toBe(3);
+  });
+  it('T34 ignores Space in inputs, dialogs and editable content', () => {
+    mount();
+    const space = (el: Element) => fireEvent.keyDown(el, { code: 'Space' });
+    space(screen.getByLabelText('Custom focus minutes'));
+    const content = document.createElement('div');
+    content.setAttribute('contenteditable', 'true');
+    space(content);
+    const dialog = render(<div role="dialog" />);
+    space(document.body);
+    expect(screen.getByText('Pause')).toBeDisabled();
+    dialog.unmount();
+    space(document.body);
+    expect(screen.getByText('Pause')).toBeEnabled();
   });
 });

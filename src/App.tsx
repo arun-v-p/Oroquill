@@ -8,6 +8,7 @@ import {
   Routes,
   useLocation,
 } from 'react-router-dom';
+import { TimerProvider } from './features/timer/TimerProvider';
 import { AppShell } from './components/layout/AppShell';
 import { AppStoreProvider } from './store/AppStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -130,7 +131,13 @@ function ThemedApp({ basename }: { basename: string }) {
           <Route path="login" element={<AuthLandingPage />} />
           <Route path="/" element={<AuthLandingPage />} />
           <Route element={<RequireAuthentication />}>
-            <Route element={<AppShell />}>
+            <Route
+              element={
+                <TimerProvider>
+                  <AppShell />
+                </TimerProvider>
+              }
+            >
               <Route
                 path="today"
                 element={

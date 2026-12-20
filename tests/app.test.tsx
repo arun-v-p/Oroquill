@@ -1,3 +1,4 @@
+import { fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -446,5 +447,58 @@ describe('theme', () => {
     expect(document.documentElement.dataset.theme).toBe('light');
     await user.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
+  });
+});
+
+describe('B3 routed interactions', () => {
+  it('T17 propagates a new timetable entry to Today and Calendar', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await openPlan(user);
+    await openDestination(user, 'Timetable');
+    await user.click(await screen.findByRole('button', { name: 'Class' }));
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Shared lecture' } });
+    await user.click(screen.getByRole('button', { name: 'Add class' }));
+    await openSection(user, 'Today');
+    expect(await screen.findByRole('img', { name: /Shared lecture/ })).toBeVisible();
+    await openPlan(user);
+    expect((await screen.findAllByText('Shared lecture')).length).toBeGreaterThan(0);
+  });
+  it('T27 retains a running session across routes and ignores Space on Today', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await openSection(user, 'Study');
+    await heading(/^focus timer$/i);
+    await user.click(screen.getByRole('button', { name: '15/3' }));
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await openSection(user, 'Today');
+    await heading(/stay on track today/i);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    await openSection(user, 'Study');
+    await heading(/^focus timer$/i);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '15/3' })).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('T43 T47 opens with either modifier and navigates to the selected note without a query URL', async () => {
+    loadSampleTerm('replace', true);
+    render(<App />);
+    await heading(/stay on track today/i);
+    for (const modifier of ['metaKey', 'ctrlKey']) {
+      fireEvent.keyDown(window, { key: 'k', [modifier]: true });
+      const input = screen.getByRole('searchbox');
+      fireEvent.change(input, { target: { value: 'absentXYZ' } });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByText(/No matches/)).toBeVisible();
+      if (modifier === 'metaKey') fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    }
+    const input = screen.getByRole('searchbox');
+    fireEvent.change(input, { target: { value: 'Carnot cycle' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await heading('Carnot cycle — key relations');
+    expect(location.pathname).toBe('/notes');
+    expect(location.search).toBe('');
   });
 });

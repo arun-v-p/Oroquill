@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import {
   useEffect,
   useId,
@@ -8,7 +9,7 @@ import {
 import { useStore } from '../store/AppStore';
 import { Modal } from '../components/ui/Modal';
 import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
-import { isValidStudyResource } from '../store/validators';
+
 import type { StudyMaterialFile } from '../types';
 import {
   materialBlobs,
@@ -16,7 +17,7 @@ import {
   materialKind,
   MAX_MATERIAL_SIZE_BYTES,
 } from '../store/materials';
-import { createId } from '../lib/id';
+
 import { Add, Chip, Icon, Panel, Pill, LIBRARY_NAV, SectionNav } from '../reference/Reference';
 import { ResourceSharing } from '../features/sharing/ResourceSharing';
 
@@ -237,8 +238,7 @@ export function MaterialsPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [search, setSearch] = useState('');
   const [addingLink, setAddingLink] = useState(false);
-  const [linkTitle, setLinkTitle] = useState('');
-  const [linkUrl, setLinkUrl] = useState('');
+
   const [actionError, setActionError] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; name: string } | null>(null);
   const [addingFolder, setAddingFolder] = useState(false);
@@ -249,6 +249,8 @@ export function MaterialsPage() {
   const [folderDeleting, setFolderDeleting] = useState<{ id: string; name: string } | null>(null);
   const [folderFilter, setFolderFilter] = useState(ALL_FILES_FILTER);
 
+  const [subjectFilter, setSubjectFilter] = useState<string | null>(null);
+  const subject = materials.metadata.subjects.find((s) => s.id === subjectFilter);
   const files = materials.metadata.files;
   const folders = materials.metadata.folders;
   const links = studyResources.items;
@@ -265,7 +267,7 @@ export function MaterialsPage() {
     const matchesFolder =
       folderFilter === ALL_FILES_FILTER ||
       (folderFilter === UNFILED_FILTER ? file.folderId == null : file.folderId === folderFilter);
-    return matchesSearch && matchesFolder;
+    return matchesSearch && matchesFolder && (!subject || file.subjectId === subject.id);
   });
   const filesEmptyMessage =
     search.trim().length > 0
@@ -286,7 +288,7 @@ export function MaterialsPage() {
     setActionError(null);
     const generation = profileGeneration();
     const errors: string[] = [];
-    let subjectId = selectedFolder?.subjectId ?? materials.metadata.subjects[0]?.id;
+    let subjectId = selectedFolder?.subjectId ?? subject?.id ?? materials.metadata.subjects[0]?.id;
     let saved = 0;
     try {
       for (const file of batch) {
@@ -318,30 +320,6 @@ export function MaterialsPage() {
     }
   };
 
-  const addLink = () => {
-    if (!linkTitle.trim() || !linkUrl.trim()) return setActionError('Enter a title and link URL.');
-    const now = new Date().toISOString();
-    const resource = {
-      id: createId(),
-      title: linkTitle.trim(),
-      url: linkUrl.trim(),
-      description: '',
-      subject: '',
-      category: 'link',
-      tags: [],
-      createdAt: now,
-      updatedAt: now,
-    };
-    if (!isValidStudyResource(resource))
-      return setActionError('Use an HTTP or HTTPS link without credentials.');
-    setActionError(null);
-    studyResources.add(resource);
-    setLinkTitle('');
-    setLinkUrl('');
-    setAddingLink(false);
-    toast({ message: 'Link added', tone: 'success' });
-  };
-
   const createFolder = () => {
     const trimmed = folderName.trim();
     if (!trimmed) {
@@ -349,7 +327,8 @@ export function MaterialsPage() {
       return;
     }
     try {
-      const subjectId = materials.metadata.subjects[0]?.id ?? materials.addSubject('General').id;
+      const subjectId =
+        subject?.id ?? materials.metadata.subjects[0]?.id ?? materials.addSubject('General').id;
       materials.addFolder(trimmed, subjectId, null);
       setFolderName('');
       setFolderError(null);
@@ -452,7 +431,24 @@ export function MaterialsPage() {
       {preview && (
         <FilePreview key={preview.blobId} file={preview} close={() => setPreview(null)} />
       )}
+      <SearchTarget
+        reveal={({ kind, id }) => {
+          setSearch('');
+          setFolderFilter(
+            kind === 'folder' && folders.some((f) => f.id === id) ? id : ALL_FILES_FILTER,
+          );
+          setSubjectFilter(kind === 'subject' ? id : null);
+        }}
+      />
       <SectionNav items={LIBRARY_NAV} active="/materials" />
+      {subject && (
+        <div className="rw c" data-search-row={'subject:' + subject.id}>
+          {subject.name}
+          <Pill small onClick={() => setSubjectFilter(null)}>
+            Clear subject filter
+          </Pill>
+        </div>
+      )}
       <div className="wh">
         <div>
           <div className="eb">
@@ -480,30 +476,6 @@ export function MaterialsPage() {
           }}
         />
       </div>
-
-      {addingLink && (
-        <div className="dr">
-          <div style={{ flex: 1, maxWidth: 280 }}>
-            <input
-              aria-label="Link title"
-              placeholder="Title"
-              value={linkTitle}
-              onChange={(event) => setLinkTitle(event.target.value)}
-              style={{ margin: 0, borderRadius: 999 }}
-            />
-          </div>
-          <div style={{ flex: 1, maxWidth: 340 }}>
-            <input
-              aria-label="Link URL"
-              placeholder="https://…"
-              value={linkUrl}
-              onChange={(event) => setLinkUrl(event.target.value)}
-              style={{ margin: 0, borderRadius: 999 }}
-            />
-          </div>
-          <Pill onClick={addLink}>Save link</Pill>
-        </div>
-      )}
 
       <div className="dr" style={{ marginTop: 0 }}>
         <div style={{ flex: 1, maxWidth: 340 }}>
@@ -605,12 +577,15 @@ export function MaterialsPage() {
             <p className="text-subtle py-1 text-sm">No folders yet.</p>
           ) : (
             folders.map((folder) => (
-              <div className="folder-row" key={folder.id}>
+              <div className="folder-row" data-search-row={'folder:' + folder.id} key={folder.id}>
                 <button
                   type="button"
                   className={`rw c folder-filter ${folderFilter === folder.id ? 'on' : ''}`.trim()}
                   aria-pressed={folderFilter === folder.id}
-                  onClick={() => setFolderFilter(folder.id)}
+                  onClick={() => {
+                    setSubjectFilter(null);
+                    setFolderFilter(folder.id);
+                  }}
                 >
                   <Icon name="folder" />
                   <span className="g1">{folder.name}</span>
@@ -648,7 +623,7 @@ export function MaterialsPage() {
             <p className="text-subtle py-1 text-sm">{filesEmptyMessage}</p>
           ) : (
             visibleFiles.map((file) => (
-              <div className="rw c" key={file.id}>
+              <div className="rw c" data-search-row={'file:' + file.id} key={file.id}>
                 <Icon name="file" />
                 <span className="g1">{file.name}</span>
                 <Chip tone="lo">Local file</Chip>
@@ -708,22 +683,11 @@ export function MaterialsPage() {
 
         <Panel style={{ margin: 0 }}>
           <h3>Resource links</h3>
-          {visibleLinks.length === 0 ? (
-            <p className="text-subtle py-1 text-sm">No resource links yet.</p>
-          ) : (
-            visibleLinks.map((link) => (
-              <div className="rw c" key={link.id}>
-                <Icon name="link" />
-                <a className="g1" href={link.url} target="_blank" rel="noreferrer">
-                  {link.title}
-                </a>
-                <Chip tone="am">Link</Chip>
-              </div>
-            ))
-          )}
-          <div style={{ marginTop: 16 }}>
-            <ResourceSharing />
-          </div>
+          <ResourceSharing
+            visible={visibleLinks}
+            creating={addingLink}
+            onCloseCreate={() => setAddingLink(false)}
+          />
         </Panel>
       </div>
       {renaming && (

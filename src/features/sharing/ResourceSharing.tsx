@@ -17,7 +17,13 @@ import {
 type TransferMode = 'create' | 'export' | 'import' | null;
 type IncomingResource = { resource: SharedResource; selected: boolean; duplicate: boolean };
 
-export function ResourceSharing() {
+export function ResourceSharing({
+  visible,
+  creating,
+  onCloseCreate,
+}: { visible?: StudyResource[]; creating?: boolean; onCloseCreate?: () => void } = {}) {
+  const request = useRef(0);
+  const [review, setReview] = useState<StudyResource[]>([]);
   const { studyResources, toast } = useStore();
   const fileRef = useRef<HTMLInputElement>(null);
   const [mode, setMode] = useState<TransferMode>(null);
@@ -26,23 +32,38 @@ export function ResourceSharing() {
   const [importError, setImportError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
 
+  const closeCreate = () => {
+    setMode(null);
+    setCreateError(null);
+    onCloseCreate?.();
+  };
+  const closeImport = () => {
+    request.current++;
+    setMode(null);
+    setIncoming([]);
+  };
   const beginExport = () => {
+    setReview(studyResources.items);
     setIncludeTags(false);
     setMode('export');
   };
 
   const beginImport = () => {
+    request.current++;
     setIncoming([]);
     setImportError(null);
     setMode('import');
   };
 
   const readImport = async (file: File) => {
+    const token = ++request.current;
+    setIncoming([]);
     setImportError(null);
     try {
       if (file.size > MAX_RESOURCE_LIST_BYTES)
         throw new Error('This resource list is larger than the 1 MiB import limit.');
       const parsed = parseSharedResourceList(await file.text());
+      if (token !== request.current) return;
       const seen: SharedResource[] = [];
       setIncoming(
         parsed.resources.map((resource) => {
@@ -55,6 +76,7 @@ export function ResourceSharing() {
         }),
       );
     } catch (error) {
+      if (token !== request.current) return;
       setIncoming([]);
       setImportError(error instanceof Error ? error.message : 'Could not read this resource list.');
     }
@@ -62,6 +84,16 @@ export function ResourceSharing() {
 
   const importSelected = () => {
     const selected = incoming.filter((row) => row.selected);
+    if (
+      selected.some(
+        (row) =>
+          !row.duplicate &&
+          studyResources.items.some((item) => isLikelyResourceDuplicate(row.resource, item)),
+      )
+    ) {
+      setImportError('Saved links changed. Choose the file again to review duplicates.');
+      return;
+    }
     const now = new Date().toISOString();
     for (const { resource } of selected) {
       studyResources.add({
@@ -80,7 +112,17 @@ export function ResourceSharing() {
   };
 
   const downloadExport = () => {
-    const blob = new Blob([serializeSharedResourceList(studyResources.items, includeTags)], {
+    const json = serializeSharedResourceList(review, includeTags);
+    try {
+      parseSharedResourceList(json);
+    } catch (error) {
+      toast({
+        message: error instanceof Error ? error.message : 'Cannot share this list.',
+        tone: 'danger',
+      });
+      return;
+    }
+    const blob = new Blob([json], {
       type: 'application/json;charset=utf-8',
     });
     const url = URL.createObjectURL(blob);
@@ -99,6 +141,13 @@ export function ResourceSharing() {
     setCreateError(null);
     const form = new FormData(event.currentTarget);
     const url = String(form.get('url') ?? '').trim();
+    if (!String(form.get('title') ?? '').trim()) return setCreateError('Enter a link title.');
+    if (
+      String(form.get('tags') ?? '')
+        .split(',')
+        .some((tag) => tag.trim().length > 60)
+    )
+      return setCreateError('Use at most 60 characters per tag.');
     if (!isSafeResourceUrl(url)) {
       setCreateError('Use a valid HTTP or HTTPS URL without embedded credentials.');
       return;
@@ -119,9 +168,10 @@ export function ResourceSharing() {
       createdAt: now,
       updatedAt: now,
     });
-    setMode(null);
+    closeCreate();
+    toast({ message: 'Link added', tone: 'success' });
   };
-
+  const shown = visible ?? studyResources.items;
   const selectedCount = incoming.filter((row) => row.selected).length;
   const exportFieldList = [
     'title',
@@ -129,9 +179,7 @@ export function ResourceSharing() {
     'description',
     'subject',
     'category',
-    ...(includeTags && studyResources.items.some((resource) => resource.tags.length > 0)
-      ? ['tags']
-      : []),
+    ...(includeTags && review.some((resource) => resource.tags.length > 0) ? ['tags'] : []),
   ];
 
   return (
@@ -158,9 +206,11 @@ export function ResourceSharing() {
           <button type="button" className="btn btn--ghost" onClick={beginExport}>
             <Download className="h-4 w-4" aria-hidden="true" /> Export shareable resource list
           </button>
-          <button type="button" className="btn btn--primary" onClick={() => setMode('create')}>
-            <Plus className="h-4 w-4" aria-hidden="true" /> Add link
-          </button>
+          {!onCloseCreate && (
+            <button type="button" className="btn btn--primary" onClick={() => setMode('create')}>
+              <Plus className="h-4 w-4" aria-hidden="true" /> Add link
+            </button>
+          )}
         </div>
       </div>
 
@@ -169,12 +219,18 @@ export function ResourceSharing() {
         schedules, tasks, attachment contents, local IDs, and timestamps are excluded by design.
       </p>
 
-      {studyResources.items.length === 0 ? (
-        <p className="text-subtle text-sm">No saved links yet.</p>
+      {shown.length === 0 ? (
+        <p className="text-subtle text-sm">
+          {studyResources.items.length ? 'No links match your search.' : 'No resource links yet.'}
+        </p>
       ) : (
         <ul className="divide-line divide-y">
-          {studyResources.items.map((resource) => (
-            <li key={resource.id} className="flex min-w-0 items-start gap-3 py-3">
+          {shown.map((resource) => (
+            <li
+              data-search-row={'resource:' + resource.id}
+              key={resource.id}
+              className="flex min-w-0 items-start gap-3 py-3"
+            >
               <div className="min-w-0 flex-1">
                 <a
                   className="text-accent inline-flex max-w-full items-center gap-1 text-sm font-medium hover:underline"
@@ -220,14 +276,27 @@ export function ResourceSharing() {
       />
 
       <Modal
-        open={mode === 'create'}
-        onClose={() => setMode(null)}
+        open={creating || mode === 'create'}
+        onClose={closeCreate}
         title="Add a study link"
         footer={null}
       >
         <form className="space-y-3" onSubmit={createResource}>
-          <TextField label="Title" name="title" required maxLength={200} />
-          <TextField label="URL" name="url" type="url" required maxLength={2048} />
+          <TextField
+            aria-label="Link title"
+            label="Link title"
+            name="title"
+            required
+            maxLength={200}
+          />
+          <TextField
+            aria-label="Link URL"
+            label="Link URL"
+            name="url"
+            type="url"
+            required
+            maxLength={2048}
+          />
           <TextArea label="Description" name="description" rows={3} maxLength={4000} />
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField label="Subject" name="subject" maxLength={120} />
@@ -245,7 +314,7 @@ export function ResourceSharing() {
             </p>
           )}
           <div className="flex justify-end gap-2 pt-2">
-            <button type="button" className="btn btn--ghost" onClick={() => setMode(null)}>
+            <button type="button" className="btn btn--ghost" onClick={closeCreate}>
               Cancel
             </button>
             <button type="submit" className="btn btn--primary">
@@ -267,7 +336,7 @@ export function ResourceSharing() {
             <button
               type="button"
               className="btn btn--primary"
-              disabled={studyResources.items.length === 0}
+              disabled={review.length === 0}
               onClick={downloadExport}
             >
               <Download className="h-4 w-4" aria-hidden="true" /> Download JSON
@@ -277,9 +346,10 @@ export function ResourceSharing() {
       >
         <div className="space-y-3">
           <p className="text-muted text-sm">
-            This file stays on your device until you choose to send it. StudyDesk does not upload
-            it. Exports may be sent to other people. URLs are shared as entered; check them for
-            personal details or access tokens before downloading.
+            All {review.length} saved links are included, even when filtered. Check descriptions for
+            private information. This file stays on your device until you choose to send it.
+            StudyDesk does not upload it. Exports may be sent to other people. URLs are shared as
+            entered; check them for personal details or access tokens before downloading.
           </p>
           <p className="text-subtle text-xs">
             Exact fields: <code>{['format', 'version', 'resources'].join(', ')}</code> at the top
@@ -294,11 +364,11 @@ export function ResourceSharing() {
             />
             <span>Include optional tags in the shared file</span>
           </label>
-          {studyResources.items.length === 0 ? (
+          {review.length === 0 ? (
             <p className="text-subtle text-sm">Add a link before exporting.</p>
           ) : (
             <ul className="max-h-64 space-y-2 overflow-auto">
-              {studyResources.items.map((resource) => (
+              {review.map((resource) => (
                 <li key={resource.id} className="border-line rounded-md border p-3">
                   <p className="text-fg text-sm font-medium">{resource.title}</p>
                   <p className="text-accent text-xs break-all">{resource.url}</p>
@@ -321,11 +391,11 @@ export function ResourceSharing() {
 
       <Modal
         open={mode === 'import'}
-        onClose={() => setMode(null)}
+        onClose={closeImport}
         title="Import shared resource list"
         footer={
           <>
-            <button type="button" className="btn btn--ghost" onClick={() => setMode(null)}>
+            <button type="button" className="btn btn--ghost" onClick={closeImport}>
               Cancel
             </button>
             <button

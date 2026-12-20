@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { format } from 'date-fns';
 import { useStore } from '../store/AppStore';
@@ -69,21 +70,13 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       setEditError(null);
       return;
     }
-    if (
-      current.title !== editing.title ||
-      current.dueDate !== editing.dueDate ||
-      current.estimatedMinutes !== editing.estimatedMinutes ||
-      current.actualFocusMinutes !== editing.actualFocusMinutes ||
-      JSON.stringify(current.subtasks) !== JSON.stringify(editing.subtasks)
-    ) {
-      setEditing(current);
-      setEditTitle(current.title);
-      setEditDueDate(current.dueDate ?? '');
-      setEditEstimated(current.estimatedMinutes > 0 ? String(current.estimatedMinutes) : '');
-      setEditActual(current.actualFocusMinutes != null ? String(current.actualFocusMinutes) : '');
-      setEditSubtasks(current.subtasks);
-      setSubtaskDraft('');
-      setEditError(null);
+    // Keep the draft intact while a linked session updates the stored total.
+    if (current.actualFocusMinutes !== editing.actualFocusMinutes) {
+      setEditActual((value) =>
+        value === String(editing.actualFocusMinutes ?? '')
+          ? String(current.actualFocusMinutes ?? '')
+          : value,
+      );
     }
   }, [normalizedTasks, editing]);
 
@@ -316,12 +309,29 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       closeEdit();
       return;
     }
+    if (
+      current.actualFocusMinutes !== editing.actualFocusMinutes &&
+      actualValue !== current.actualFocusMinutes
+    ) {
+      setEditError(
+        'Recorded focus changed to ' +
+          (current.actualFocusMinutes ?? 0) +
+          ' minutes. Review the new total before saving again.',
+      );
+      setEditing({ ...editing, actualFocusMinutes: current.actualFocusMinutes });
+      return;
+    }
     tasks.update(editing.id, {
-      title: trimmedTitle,
-      dueDate: trimmedDueDate || undefined,
-      estimatedMinutes: estimateValue,
+      title: trimmedTitle === editing.title ? current.title : trimmedTitle,
+      dueDate:
+        trimmedDueDate === (editing.dueDate ?? '') ? current.dueDate : trimmedDueDate || undefined,
+      estimatedMinutes:
+        estimateValue === editing.estimatedMinutes ? current.estimatedMinutes : estimateValue,
       actualFocusMinutes: actualValue,
-      subtasks: editSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
+      subtasks:
+        JSON.stringify(editSubtasks) === JSON.stringify(editing.subtasks)
+          ? current.subtasks
+          : editSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
     });
     closeEdit();
     toast({ message: 'Task updated', tone: 'success' });
@@ -341,6 +351,11 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
 
   return (
     <>
+      <SearchTarget
+        reveal={({ id, kind }) => {
+          if (kind === 'task') setExpandedTaskIds((prev) => ({ ...prev, [id]: true }));
+        }}
+      />
       <div className="hero">
         <div>
           <div className="eb">Your daily plan</div>
@@ -885,7 +900,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                   ? taskWorkloadLabel(task)
                   : 'No estimate';
               return (
-                <div key={task.id}>
+                <div data-search-row={'task:' + task.id} key={task.id}>
                   <div className="rw">
                     <input
                       type="checkbox"
@@ -973,7 +988,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                 Completed tasks ({completedTasks.length})
               </summary>
               {completedTasks.map((task) => (
-                <div className="rw" key={task.id}>
+                <div className="rw" data-search-row={'task:' + task.id} key={task.id}>
                   <input
                     type="checkbox"
                     checked

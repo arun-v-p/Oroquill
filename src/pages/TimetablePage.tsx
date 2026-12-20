@@ -1,6 +1,8 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { useState, type CSSProperties } from 'react';
 import { useStore } from '../store/AppStore';
 import type { TimetableEntry } from '../types';
+import { useNow } from '../hooks/useNow';
 import { dayKey } from '../lib/dates';
 import {
   blockStyle,
@@ -56,9 +58,9 @@ function StoredTimetable({
   theme: 'dark' | 'light';
   onSelectEntry: (entry: TimetableEntry) => void;
 }) {
-  const visibleEntries = entries.filter((entry) => entry.day >= 1 && entry.day <= 5);
-  const layout = layoutWeek(visibleEntries, 0, VIEW_BOUNDS);
-  const { invalid } = layoutWeek(entries, 0, VIEW_BOUNDS);
+  const days = entries.some((e) => e.day === 0 || e.day === 6) ? [...WEEK_DAYS, 6, 0] : WEEK_DAYS;
+  const layout = layoutWeek(entries, 0, VIEW_BOUNDS);
+  const { invalid } = layout;
   const hours = Array.from(
     { length: layout.endHour - layout.startHour + 1 },
     (_, index) => layout.startHour + index,
@@ -89,7 +91,12 @@ function StoredTimetable({
         <div
           className="timetable-grid"
           aria-label="Weekly class timetable"
-          style={{ '--tt-hour': `${HOUR_HEIGHT}px` } as CSSProperties}
+          style={
+            {
+              gridTemplateColumns: `62px repeat(${days.length}, minmax(124px, 1fr))`,
+              '--tt-hour': `${HOUR_HEIGHT}px`,
+            } as CSSProperties
+          }
         >
           <ul className="sr-only" aria-label="All stored classes">
             {entries.map((entry) => (
@@ -102,7 +109,7 @@ function StoredTimetable({
             ))}
           </ul>
           <div className="timetable-head timetable-gutter timetable-corner" aria-hidden="true" />
-          {WEEK_DAYS.map((dayIndex) => {
+          {days.map((dayIndex) => {
             const isToday = dayIndex === todayIndex;
             const name = DAY_NAMES[dayIndex];
             return (
@@ -125,7 +132,7 @@ function StoredTimetable({
               </span>
             ))}
           </div>
-          {WEEK_DAYS.map((dayIndex) => {
+          {days.map((dayIndex) => {
             const isToday = dayIndex === todayIndex;
             return (
               <div
@@ -226,7 +233,7 @@ function ClassList({
               {isToday ? ' · today' : ''}
             </h3>
             {dayEntries.map((entry) => (
-              <div className="rw c" key={entry.id}>
+              <div className="rw c" data-search-row={'class:' + entry.id} key={entry.id}>
                 <span
                   className="timetable-row-dot"
                   style={{ background: glassColors(subjectHue(entry.subject), theme).rail }}
@@ -259,16 +266,29 @@ function ClassList({
   );
 }
 
-function endOf(startTime: string): string {
-  const [hours, minutes] = startTime.split(':').map(Number);
-  if (!Number.isFinite(hours) || !Number.isFinite(minutes)) return '10:00';
-  const total = hours! * 60 + minutes! + 60;
-  return `${String(Math.floor(total / 60) % 24).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+function classError(entry: Omit<TimetableEntry, 'id'>) {
+  if (!entry.subject.trim()) return 'Subject is required.';
+  if (!Number.isInteger(entry.day) || entry.day < 0 || entry.day > 6) return 'Choose a valid day.';
+  const start = toMinutes(entry.startTime),
+    end = toMinutes(entry.endTime);
+  if (start == null || end == null || end <= start) return 'End time must be after start time.';
+  return null;
+}
+function endOf(startTime: string) {
+  const start = toMinutes(startTime);
+  if (start == null || start === 1439) return '';
+  const total = Math.min(1439, start + 60);
+  return (
+    String(Math.floor(total / 60)).padStart(2, '0') + ':' + String(total % 60).padStart(2, '0')
+  );
 }
 
 export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
   const { newTimetableEntry, timetable, toast } = useStore();
-  const today = new Date();
+  const today = useNow();
+  const [room, setRoom] = useState(''),
+    [note, setNote] = useState(''),
+    [addError, setAddError] = useState<string | null>(null);
   const todayIndex = today.getDay();
   const todayKey = dayKey(today);
   const [view, setView] = useState<'Grid' | 'Timeline'>('Grid');
@@ -288,24 +308,20 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
       startTime: entry.startTime,
       endTime: entry.endTime,
       subject: entry.subject,
-      room: entry.room,
-      note: entry.note,
+      room: entry.room ?? '',
+      note: entry.note ?? '',
     });
   };
 
   const addClass = () => {
     const title = subject.trim();
-    if (!title) return;
-    timetable.add(
-      newTimetableEntry({
-        day,
-        startTime,
-        endTime,
-        subject: title,
-        room: '',
-        note: '',
-      }),
-    );
+    const draft = { subject: title, day, startTime, endTime, room: room.trim(), note: note.trim() };
+    const problem = classError(draft);
+    if (problem) return setAddError(problem);
+    timetable.add(newTimetableEntry(draft));
+    setAddError(null);
+    setRoom('');
+    setNote('');
     setSubject('');
     setEndTime(endOf(startTime));
     setAdding(false);
@@ -328,16 +344,14 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
   const saveEdit = () => {
     if (!editing) return;
     const title = editing.subject.trim();
-    if (!title) {
-      setEditError('Subject is required.');
-      return;
-    }
-    if (editing.endTime <= editing.startTime) {
-      setEditError('End time must be after start time.');
-      return;
-    }
+    const problem = classError(editing);
+    if (problem) return setEditError(problem);
+    if (!timetable.items.some((item) => item.id === editing.id))
+      return setEditError('This class no longer exists.');
     timetable.update(editing.id, {
       subject: title,
+      day: editing.day,
+      note: editing.note.trim(),
       room: editing.room.trim(),
       startTime: editing.startTime,
       endTime: editing.endTime,
@@ -353,6 +367,11 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
 
   return (
     <>
+      <SearchTarget
+        reveal={({ kind }) => {
+          if (kind === 'class') setView('Timeline');
+        }}
+      />
       <SectionNav items={PLAN_NAV} active="/timetable" />
       <div className="wh">
         <div>
@@ -370,7 +389,7 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
       </div>
 
       {adding && (
-        <div className="dr">
+        <div className="dr" style={{ flexWrap: 'wrap' }}>
           <div style={{ flex: 1, maxWidth: 340 }}>
             <input
               aria-label="Subject"
@@ -419,6 +438,15 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
               style={{ margin: 0 }}
             />
           </label>
+          <label className="f">
+            Room
+            <input aria-label="Class room" value={room} onChange={(e) => setRoom(e.target.value)} />
+          </label>
+          <label className="f">
+            Note
+            <input aria-label="Class note" value={note} onChange={(e) => setNote(e.target.value)} />
+          </label>
+          {addError && <p role="alert">{addError}</p>}
           <Pill onClick={addClass}>Add class</Pill>
         </div>
       )}
@@ -520,6 +548,30 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
                   aria-label="Edit class end"
                   value={editing.endTime}
                   onChange={(event) => setEditing({ ...editing, endTime: event.target.value })}
+                />
+              </label>
+            </div>
+            <div className="cols a11">
+              <label className="f">
+                Day
+                <select
+                  aria-label="Edit class day"
+                  value={editing.day}
+                  onChange={(e) => setEditing({ ...editing, day: Number(e.target.value) })}
+                >
+                  {DAY_NAMES.map((name, index) => (
+                    <option key={name} value={index}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="f">
+                Note
+                <input
+                  aria-label="Edit class note"
+                  value={editing.note}
+                  onChange={(e) => setEditing({ ...editing, note: e.target.value })}
                 />
               </label>
             </div>

@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
 import { useMemo, useState, useEffect, useRef } from 'react';
@@ -45,7 +46,9 @@ export function NotesPage() {
     const term = search.trim().toLowerCase();
     return notes.items
       .filter((n) =>
-        [n.title, n.content, ...n.tags].some((text) => text.toLowerCase().includes(term)),
+        [n.title, n.content ?? '', ...(n.tags ?? [])].some((text) =>
+          text.toLowerCase().includes(term),
+        ),
       )
       .sort(
         (a, b) =>
@@ -69,6 +72,14 @@ export function NotesPage() {
   return (
     <>
       {routed && <ComposeNote open={setNewNoteOpen} />}
+      <SearchTarget
+        reveal={({ id }) => {
+          if (!editing && notes.items.some((n) => n.id === id)) {
+            setSearch('');
+            select(id);
+          }
+        }}
+      />
       <SectionNav items={LIBRARY_NAV} active="/notes" />
       <div className="wh">
         <div>
@@ -142,6 +153,7 @@ export function NotesPage() {
             recent.map((note) => (
               <div
                 className="rw c"
+                data-search-row={'note:' + note.id}
                 key={note.id}
                 role="button"
                 tabIndex={0}
@@ -155,7 +167,7 @@ export function NotesPage() {
               >
                 <span className="g1">
                   {note.title}
-                  <small>{note.tags[0] ?? 'Note'}</small>
+                  <small>{note.tags?.[0] ?? 'Note'}</small>
                 </span>
               </div>
             ))
@@ -173,8 +185,8 @@ export function NotesPage() {
                   aria-label="Edit note"
                   onClick={() => {
                     setEditTitle(selected.title);
-                    setEditContent(selected.content);
-                    setEditTags(selected.tags.join(', '));
+                    setEditContent(selected.content ?? '');
+                    setEditTags((selected.tags ?? []).join(', '));
                     setError('');
                     setEditing(true);
                   }}
@@ -186,7 +198,7 @@ export function NotesPage() {
                 {selected.title}
               </h2>
               <p>
-                {selected.tags.map((tag) => (
+                {(selected.tags ?? []).map((tag) => (
                   <Chip tone="lo" key={tag}>
                     {tag}
                   </Chip>

@@ -30,8 +30,9 @@ export function remainingEstimate(task: Task): number | null {
 }
 
 /** Session attribution increments the same stored total shown in task workload. */
-export function addFocusMinutes(task: Task, minutes: number): number {
-  return (task.actualFocusMinutes ?? 0) + minutes;
+export function addFocusMinutes(task: Task, minutes: number): number | null {
+  const total = (task.actualFocusMinutes ?? 0) + minutes;
+  return isValidMinutes(minutes) && isValidMinutes(total) ? total : null;
 }
 
 /** Completing a parent also completes its remaining children; reopening preserves child state. */

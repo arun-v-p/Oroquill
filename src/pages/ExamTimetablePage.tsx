@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
 import { FileUp } from 'lucide-react';
@@ -420,6 +421,14 @@ export function ExamTimetablePage() {
 
   return (
     <>
+      <SearchTarget
+        reveal={({ kind, id }) => {
+          if (!noteDraft && !editingNoteId)
+            selectExamForNotes(
+              kind === 'exam' ? id : (examNotes.items.find((n) => n.id === id)?.examId ?? null),
+            );
+        }}
+      />
       <SectionNav items={PLAN_NAV} active="/exams" />
       <Hero
         eyebrow="Exam schedule"
@@ -587,7 +596,10 @@ export function ExamTimetablePage() {
                 </div>
                 {group.exams.map((exam) => (
                   <Fragment key={exam.id}>
-                    <div className={`rw exam-row${selectedExamId === exam.id ? 'selected' : ''}`}>
+                    <div
+                      data-search-row={'exam:' + exam.id}
+                      className={`rw exam-row${selectedExamId === exam.id ? 'selected' : ''}`}
+                    >
                       <Icon name={exam.completed ? 'check' : 'file'} />
                       <span className="g1">
                         <button
@@ -753,7 +765,7 @@ export function ExamTimetablePage() {
               style={{ listStyle: 'none', padding: 0, margin: 0 }}
             >
               {scopedNotes.map((note) => (
-                <li className="exam-note" key={note.id}>
+                <li className="exam-note" data-search-row={'examNote:' + note.id} key={note.id}>
                   {editingNoteId === note.id ? (
                     <div>
                       <textarea

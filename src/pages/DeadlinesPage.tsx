@@ -1,3 +1,4 @@
+import { SearchTarget } from '../components/SearchPalette';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
 import { useRef, useEffect, useMemo, useState } from 'react';
@@ -290,6 +291,13 @@ export function DeadlinesPage() {
   return (
     <>
       {routed && <FocusQuickAdd input={quickInput} />}
+      <SearchTarget
+        reveal={({ id }) => {
+          setFilter('All');
+          const row = deadlines.items.find((d) => d.id === id);
+          if (row) bindEditor(row);
+        }}
+      />
       <SectionNav items={PLAN_NAV} active="/deadlines" />
       <div className="wh">
         <div>
@@ -361,7 +369,7 @@ export function DeadlinesPage() {
                 {group.heading}
               </h3>
               {group.rows.map((row) => (
-                <div className="rw c" key={row.id}>
+                <div className="rw c" data-search-row={'deadline:' + row.id} key={row.id}>
                   <input
                     type="checkbox"
                     checked={row.deadline?.completed ?? false}

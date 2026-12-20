@@ -3,6 +3,7 @@ import { Copy, FileUp, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { Card, CardHeader } from '../../components/ui/Card';
 import { ConfirmDialog, Modal } from '../../components/ui/Modal';
 import { Select, TextArea, TextField } from '../../components/ui/Field';
+import { toMinutes } from '../../lib/dates';
 import { createId } from '../../lib/id';
 import { useStore } from '../../store/AppStore';
 import { useExamTimetable } from '../../store/examTimetable';
@@ -93,7 +94,8 @@ export function TemplateImportModal({
   const [importRows, setImportRows] = useState<ImportPreviewRow[]>([]);
   const [selectedRows, setSelectedRows] = useState<Record<string, boolean>>({});
   const [duplicateOptIn, setDuplicateOptIn] = useState(false);
-  const [saveImportedTemplate, setSaveImportedTemplate] = useState(true);
+  const [saveImportedTemplate, setSaveImportedTemplate] = useState(false);
+  const request = useRef(0);
 
   const resetImporter = () => {
     setImportText('');
@@ -103,10 +105,12 @@ export function TemplateImportModal({
     setImportRows([]);
     setSelectedRows({});
     setDuplicateOptIn(false);
-    setSaveImportedTemplate(true);
+    request.current++;
+    setSaveImportedTemplate(false);
   };
 
   useEffect(() => {
+    request.current++;
     if (!open) return;
     setImportText('');
     setImportKindChoice(defaultKind ?? 'auto');
@@ -115,7 +119,7 @@ export function TemplateImportModal({
     setImportRows([]);
     setSelectedRows({});
     setDuplicateOptIn(false);
-    setSaveImportedTemplate(true);
+    setSaveImportedTemplate(false);
   }, [open, defaultKind]);
 
   const closeImporter = () => {
@@ -155,6 +159,7 @@ export function TemplateImportModal({
   };
 
   const parseImport = (text: string, nameOverride?: string, kindOverride?: TemplateKind) => {
+    request.current++;
     setImportError(null);
     try {
       const kind = kindOverride ?? importKindChoice;
@@ -171,7 +176,7 @@ export function TemplateImportModal({
       setImportRows(rows);
       setSelectedRows(initialSelection);
       setDuplicateOptIn(false);
-      setSaveImportedTemplate(template.kind === 'academic_weekly');
+      setSaveImportedTemplate(false);
     } catch (error) {
       setParsedTemplate(null);
       setImportRows([]);
@@ -181,6 +186,11 @@ export function TemplateImportModal({
   };
 
   const readTemplateFile = async (file: File) => {
+    const token = ++request.current;
+    setParsedTemplate(null);
+    setImportText('');
+    setImportRows([]);
+    setSelectedRows({});
     setImportError(null);
     try {
       if (file.size > MAX_TEMPLATE_TEXT_LENGTH) {
@@ -189,9 +199,11 @@ export function TemplateImportModal({
         );
       }
       const text = await file.text();
+      if (token !== request.current) return;
       setImportText(text);
       parseImport(text, file.name.replace(/\.(json|csv|txt)$/i, ''));
     } catch (error) {
+      if (token !== request.current) return;
       setParsedTemplate(null);
       setImportRows([]);
       setSelectedRows({});
@@ -385,6 +397,7 @@ export function TemplateImportModal({
           rows={7}
           value={importText}
           onChange={(event) => {
+            request.current++;
             setImportText(event.currentTarget.value);
             setParsedTemplate(null);
             setImportRows([]);
@@ -406,6 +419,7 @@ export function TemplateImportModal({
               { value: 'event', label: 'Dated events' },
             ]}
             onChange={(event) => {
+              request.current++;
               setImportKindChoice(event.currentTarget.value as CsvKindChoice);
               setParsedTemplate(null);
               setImportRows([]);
@@ -536,8 +550,8 @@ export function TemplateImportModal({
               </label>
             )}
             <p className="text-subtle text-xs">
-              Importing appends new records with fresh IDs. Existing records are never overwritten
-              or deleted.
+              Weekly snapshots retain rooms and notes locally. Importing appends new records with
+              fresh IDs. Existing records are never overwritten or deleted.
             </p>
           </div>
         )}
@@ -554,10 +568,11 @@ export function SemesterTemplatesPanel() {
   const [nameError, setNameError] = useState<string | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [selectedIndexes, setSelectedIndexes] = useState<number[]>([]);
-  const [applyMode, setApplyMode] = useState<ApplyMode>('replace');
+  const [applyMode, setApplyMode] = useState<ApplyMode>('append');
   const [pendingReplace, setPendingReplace] = useState<{
     template: SemesterTemplate;
     indexes: number[];
+    previous: TimetableEntry[];
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<SemesterTemplate | null>(null);
   const [pendingRefresh, setPendingRefresh] = useState<SemesterTemplate | null>(null);
@@ -600,25 +615,58 @@ export function SemesterTemplatesPanel() {
   const openPreview = (template: SemesterTemplate) => {
     setPreviewId(template.id);
     setSelectedIndexes(template.timetable.map((_entry, index) => index));
-    setApplyMode('replace');
+    setApplyMode('append');
   };
 
   const apply = (template: SemesterTemplate, indexes: number[], mode: ApplyMode) => {
     const previous = timetable.items;
+    if (
+      !semesterTemplates.items.includes(template) ||
+      !indexes.length ||
+      indexes.some((i) => {
+        const entry = template.timetable[i];
+        if (!entry || !entry.subject.trim()) return true;
+        const start = toMinutes(entry.startTime),
+          end = toMinutes(entry.endTime);
+        return start == null || end == null || end <= start;
+      })
+    ) {
+      toast({
+        message: 'Review the selected template again. A class is invalid or has changed.',
+        tone: 'danger',
+      });
+      return;
+    }
     const result = applySemesterTemplate(template, previous, indexes, mode, createId);
+    if (!result.added) {
+      toast({ message: 'All selected classes are already scheduled.' });
+      return;
+    }
+    const added = new Set(result.items.slice(mode === 'append' ? previous.length : 0));
     timetable.setItems(result.items);
     toast({
       message: `Applied ${result.added} class${result.added === 1 ? '' : 'es'}${result.skippedDuplicates ? `; skipped ${result.skippedDuplicates} duplicate${result.skippedDuplicates === 1 ? '' : 's'}` : ''}`,
       tone: 'success',
       undoLabel: 'Undo',
-      onUndo: () => timetable.setItems(previous),
+      onUndo: () =>
+        timetable.setItems((current) => {
+          // Keep additions that have since been edited, plus unrelated new classes.
+          const keep = current.filter((item) => !added.has(item));
+          if (mode === 'append') return keep;
+          const ids = new Set(keep.map((item) => item.id));
+          return [...previous.filter((item) => !ids.has(item.id)), ...keep];
+        }),
     });
   };
 
   const commitPreview = () => {
     if (!previewTemplate) return;
     if (applyMode === 'replace') {
-      setPendingReplace({ template: previewTemplate, indexes: selectedIndexes });
+      setPendingReplace({
+        template: previewTemplate,
+        indexes: selectedIndexes,
+        previous: timetable.items,
+      });
       setPreviewId(null);
       return;
     }
@@ -660,7 +708,11 @@ export function SemesterTemplatesPanel() {
         ) : (
           <ul className="divide-border divide-y">
             {semesterTemplates.items.map((template) => (
-              <li key={template.id} className="flex flex-wrap items-center gap-2 py-3 first:pt-0">
+              <li
+                data-search-row={'template:' + template.id}
+                key={template.id}
+                className="flex flex-wrap items-center gap-2 py-3 first:pt-0"
+              >
                 <div className="min-w-0 flex-1">
                   <h3 className="text-fg truncate text-sm font-semibold">{template.name}</h3>
                   <p className="text-subtle text-xs">
@@ -830,7 +882,10 @@ export function SemesterTemplatesPanel() {
         confirmLabel="Replace timetable"
         onCancel={() => setPendingReplace(null)}
         onConfirm={() => {
-          if (pendingReplace) apply(pendingReplace.template, pendingReplace.indexes, 'replace');
+          if (pendingReplace && pendingReplace.previous !== timetable.items)
+            toast({ message: 'Timetable changed. Review the replacement again.', tone: 'danger' });
+          else if (pendingReplace)
+            apply(pendingReplace.template, pendingReplace.indexes, 'replace');
           setPendingReplace(null);
         }}
       />
