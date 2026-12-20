@@ -6,7 +6,8 @@ import { dayKey, isResolvableDayKey, isValidDayKey, toMinutes } from '../lib/dat
 import { createId } from '../lib/id';
 import { deadlineStatus, sortDeadlines } from '../lib/status';
 import { selectActiveDeadlines } from '../store/selectors';
-import { entriesForDay, nowMinutes } from '../features/timetable/layout';
+import { classPause } from '../features/calendar/coverage';
+import { layoutWeek, entriesForDay, nowMinutes, nowLinePx } from '../features/timetable/layout';
 import {
   completedSubtasks,
   isValidMinutes,
@@ -38,7 +39,7 @@ const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS;
  */
 export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
   const now = useNow(60_000);
-  const { tasks, deadlines, timetable, newTask, toast } = useStore();
+  const { tasks, deadlines, timetable, newTask, toast, settings, calendarEvents } = useStore();
   const [dayOffset, setDayOffset] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
@@ -111,7 +112,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () =>
       normalizedTasks
         .filter((task) => !task.completed)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')),
     [normalizedTasks],
   );
   const completedTasks = useMemo(
@@ -123,7 +124,10 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     const completedAt = new Date(task.completedAt);
     return !Number.isNaN(completedAt.getTime()) && dayKey(completedAt) === todayKey;
   }).length;
-  const total = openTasks.length + completedToday;
+  const dailyOpen = openTasks.filter(
+    (task) => task.dueDate === todayKey || (!task.dueDate && isViewingToday),
+  );
+  const total = dailyOpen.length + completedToday;
   const percent = total === 0 ? 0 : Math.round((completedToday / total) * 100);
   const allGoalsDone = total > 0 && completedToday === total;
   const goalRingOffset = GOAL_RING_CIRCUMFERENCE * (1 - (total === 0 ? 0 : completedToday / total));
@@ -140,21 +144,41 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () => sortDeadlines(selectActiveDeadlines(deadlines.items)).slice(0, 5),
     [deadlines.items],
   );
-  const classes = useMemo(
-    () => entriesForDay(timetable.items, today.getDay()),
-    [timetable.items, today],
+  const pause = classPause(
+    today,
+    settings.calendarBreaks,
+    calendarEvents.items,
+    settings.secondFourthSaturdayOff,
   );
+  const {
+    entries: classes,
+    startHour,
+    endHour,
+  } = useMemo(
+    () =>
+      layoutWeek(pause ? [] : entriesForDay(timetable.items, today.getDay()), 0, {
+        minStart: 8,
+        maxEnd: 20,
+      }),
+    [pause, timetable.items, today],
+  );
+  const hours = endHour - startHour;
+  const marker = isViewingToday
+    ? nowLinePx(startHour, endHour, 100 / hours, nowMinutes(now))
+    : null;
   const currentMinutes = nowMinutes(now);
   const nextClass = useMemo(() => {
-    if (!isViewingToday) return classes[0] ?? null;
+    if (!isViewingToday) return todayKey > realTodayKey ? (classes[0] ?? null) : null;
     return (
       classes.find((entry) => {
         const cutoff = toMinutes(entry.endTime) ?? toMinutes(entry.startTime);
         return cutoff == null || cutoff > currentMinutes;
       }) ?? null
     );
-  }, [classes, isViewingToday, currentMinutes]);
-  const laneHeight = Math.max(156, classes.length * 52);
+  }, [classes, isViewingToday, currentMinutes, todayKey, realTodayKey]);
+  const inClass =
+    nextClass && isViewingToday && currentMinutes >= (toMinutes(nextClass.startTime) ?? 1440);
+  const laneHeight = Math.max(156, ...classes.map((entry) => entry.lanes * 52));
 
   const resetAddForm = (defaultDueDate = todayKey) => {
     setDraft('');
@@ -390,8 +414,8 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
             }
           }}
         />
-        <Add label="Note" to="/notes" />
-        <Add label="Deadline" to="/deadlines" />
+        <Add label="Note" to="/notes?compose=1" />
+        <Add label="Deadline" to="/deadlines?compose=1" />
         <Link className="pill" to="/timer">
           Start focus
         </Link>
@@ -557,53 +581,96 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
             </Link>
           }
         />
-        <div className="ax" aria-hidden="true">
-          {Array.from({ length: 13 }, (_, index) => {
-            const hour = 8 + index;
-            return (
-              <span key={index}>
-                {hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}
-              </span>
-            );
-          })}
-        </div>
-        {classes.length === 0 ? (
-          <p className="text-subtle py-1 text-sm">
-            No classes scheduled for {format(today, 'EEEE')}.{' '}
-            <Link to="/timetable" style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}>
-              Add a class in Timetable
-            </Link>
-          </p>
-        ) : (
-          <div className="lane" style={{ '--h': `${laneHeight}px` } as CSSProperties}>
-            {classes.map((entry, index) => {
-              const start = toMinutes(entry.startTime) ?? 8 * 60;
-              const leftPct = Number(
-                Math.min(91.667, Math.max(0, ((start - 480) / 720) * 100)).toFixed(3),
-              );
-              return (
-                <div
-                  key={entry.id}
-                  className="tk"
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${index * 52}px`,
-                    maxWidth: `calc(100% - ${leftPct}%)`,
-                  }}
+        <div style={{ overflowX: 'auto' }}>
+          <div style={{ minWidth: hours * 54 }}>
+            <div className="ax" aria-hidden="true" style={{ position: 'relative', height: 18 }}>
+              {Array.from({ length: hours + 1 }, (_, index) => {
+                const hour = (startHour + index) % 24;
+                return (
+                  <span
+                    key={index}
+                    style={{
+                      position: 'absolute',
+                      left: `${(index * 100) / hours}%`,
+                      transform:
+                        index === 0
+                          ? 'none'
+                          : index === hours
+                            ? 'translateX(-100%)'
+                            : 'translateX(-50%)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}
+                  </span>
+                );
+              })}
+            </div>
+            {classes.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">
+                No classes scheduled for {format(today, 'EEEE')}. {pause && <span>{pause} · </span>}
+                <Link
+                  to="/timetable"
+                  style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}
                 >
-                  <Icon name="book" />
-                  <span className="tk-label">{entry.subject}</span>
-                  <Chip tone="lo">Class</Chip>
-                </div>
-              );
-            })}
+                  Add a class in Timetable
+                </Link>
+              </p>
+            ) : (
+              <div
+                className="lane"
+                style={{ '--h': `${laneHeight}px`, '--s': `${100 / hours}%` } as CSSProperties}
+              >
+                {marker !== null && (
+                  <div
+                    role="img"
+                    aria-label={`Current time ${format(now, 'HH:mm')}`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${marker}%`,
+                      borderLeft: '2px solid var(--sd-danger)',
+                      zIndex: 1,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+                {classes.map((entry) => {
+                  const duration = toMinutes(entry.endTime)! - toMinutes(entry.startTime)!;
+                  const label = `${entry.subject} · ${entry.startTime}–${entry.endTime}`;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="tk"
+                      role="img"
+                      title={label}
+                      aria-label={label}
+                      style={{
+                        left: `${(entry.topMin / (hours * 60)) * 100}%`,
+                        width: `${(duration / (hours * 60)) * 100}%`,
+                        top: `${entry.lane * 52}px`,
+                        minWidth: 0,
+                        boxSizing: 'border-box',
+                        paddingInline: duration < hours * 12 ? 3 : undefined,
+                      }}
+                    >
+                      {duration >= hours * 12 && <Icon name="book" />}
+                      <span className="tk-label">{entry.subject}</span>
+                      {duration >= hours * 16 && <Chip tone="lo">Class</Chip>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </Panel>
 
       <div className="g3" style={{ marginTop: 16, gridTemplateColumns: '1fr 1fr 1fr' }}>
         <section className="gl m1">
           <div className="ct">Deep Work Time</div>
+          <small className="eb">All-time task focus</small>
           <Link
             className="pb"
             to="/timer"
@@ -623,7 +690,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           </span>
         </section>
         <section className="gl m4">
-          <div className="ct">Next up</div>
+          <div className="ct">{inClass ? 'In class' : 'Next up'}</div>
           <div style={{ fontSize: 22, marginTop: 16 }}>
             {nextClass?.subject ?? 'Nothing scheduled'}
           </div>
@@ -633,7 +700,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
               : 'Your next class will appear here'}
           </div>
           <div className="val" style={{ fontSize: 30 }}>
-            {nextClass ? 'Up next' : '—'}
+            {inClass ? 'In progress' : nextClass ? 'Up next' : '—'}
           </div>
         </section>
       </div>

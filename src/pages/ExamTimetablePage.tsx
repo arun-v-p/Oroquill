@@ -4,7 +4,8 @@ import { FileUp } from 'lucide-react';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { useExamTimetable } from '../store/examTimetable';
 import { createId } from '../lib/id';
-import { dayKey, isResolvableDayKey } from '../lib/dates';
+import { useNow } from '../hooks/useNow';
+import { dayKey, isResolvableDayKey, toMinutes } from '../lib/dates';
 import { useStore } from '../store/AppStore';
 import { TemplateImportModal } from '../features/semester/SemesterTemplatesPanel';
 import { Add, Chip, Hero, Icon, Panel, Pill, PLAN_NAV, SectionNav } from '../reference/Reference';
@@ -15,9 +16,60 @@ type Draft = {
   courseCode: string;
   semester: string;
   date: string;
+  startTime: string;
+  endTime: string;
+  room: string;
+  note: string;
 };
 
-const EMPTY_DRAFT: Draft = { subject: '', courseCode: '', semester: '', date: '' };
+const EMPTY_DRAFT: Draft = {
+  subject: '',
+  courseCode: '',
+  semester: '',
+  date: '',
+  startTime: '10:00',
+  endTime: '11:00',
+  room: '',
+  note: '',
+};
+
+function ExamFields({ value, change }: { value: Draft; change: (v: Draft) => void }) {
+  return (
+    <>
+      {(['startTime', 'endTime', 'room', 'note'] as const).map((field, index) => (
+        <label className="f" key={field}>
+          {['Start time', 'End time', 'Room', 'Exam note'][index]}
+          <input
+            type={index < 2 ? 'time' : 'text'}
+            value={value[field]}
+            onChange={(event) => change({ ...value, [field]: event.target.value })}
+          />
+        </label>
+      ))}
+    </>
+  );
+}
+function validTimes(d: Draft) {
+  const start = toMinutes(d.startTime),
+    end = toMinutes(d.endTime);
+  return start !== null && end !== null && start < end;
+}
+function sessionStatus(exam: ExamTimetableEntry, now: Date) {
+  if (exam.completed) return 'Completed';
+  const today = dayKey(now),
+    minutes = now.getHours() * 60 + now.getMinutes();
+  if (exam.date < today || (exam.date === today && minutes >= (toMinutes(exam.endTime) ?? 1440)))
+    return 'Past';
+  if (exam.date === today && minutes >= (toMinutes(exam.startTime) ?? 1440)) return 'In progress';
+  return 'Scheduled';
+}
+function chronological(a: ExamTimetableEntry, b: ExamTimetableEntry) {
+  return (
+    a.date.localeCompare(b.date) ||
+    a.startTime.localeCompare(b.startTime) ||
+    a.subject.localeCompare(b.subject)
+  );
+}
 
 const SEMESTER_NUMERALS: Record<string, number> = {
   I: 1,
@@ -91,7 +143,7 @@ export function groupExamsBySemester(
     (a, b) => b.order - a.order || a.label.localeCompare(b.label),
   );
   for (const group of sortedGroups) {
-    group.exams.sort((a, b) => a.date.localeCompare(b.date) || a.subject.localeCompare(b.subject));
+    group.exams.sort(chronological);
     if (descending) group.exams.reverse();
   }
   return sortedGroups;
@@ -153,7 +205,7 @@ export function ExamTimetablePage() {
   const editSubjectRef = useRef<HTMLInputElement>(null);
 
   const realExams = useMemo(() => {
-    const sorted = [...exams.items].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = [...exams.items].sort(chronological);
     if (descending) sorted.reverse();
     return sorted;
   }, [exams.items, descending]);
@@ -175,16 +227,16 @@ export function ExamTimetablePage() {
         ),
     [examNotes.items, notesScopeId],
   );
-  const todayKey = dayKey(new Date());
-  const nextExam = useMemo(() => {
-    return [...exams.items]
-      .filter((exam) => !exam.completed && exam.date >= todayKey)
-      .sort((a, b) => a.date.localeCompare(b.date))[0];
-  }, [exams.items, todayKey]);
-  const pastUnconfirmedCount = useMemo(
-    () => realExams.filter((exam) => !exam.completed && exam.date < todayKey).length,
-    [realExams, todayKey],
-  );
+  const now = useNow();
+  const todayKey = dayKey(now);
+  const scheduled = exams.items
+    .filter((exam) => sessionStatus(exam, now) === 'Scheduled')
+    .sort(chronological);
+  const nextExam = scheduled[0];
+  const running = exams.items.find((exam) => sessionStatus(exam, now) === 'In progress');
+  const pastUnconfirmedCount = realExams.filter(
+    (exam) => sessionStatus(exam, now) === 'Past',
+  ).length;
   const nextExamDetail = nextExam
     ? `${formatNextExamName(nextExam)} · ${formatNextExamWhen(nextExam)}`
     : null;
@@ -272,18 +324,19 @@ export function ExamTimetablePage() {
       setError('Pick a valid exam date.');
       return;
     }
+    if (!validTimes(draft)) return setError('End time must be after start time.');
     exams.add({
       id: createId(),
       subject: draft.subject.trim(),
       courseCode: draft.courseCode.trim(),
       semester: draft.semester.trim(),
       date: draft.date,
-      startTime: '10:00',
-      endTime: '11:00',
-      room: '',
-      note: '',
-      validFrom: '2020-01-01',
-      validUntil: '2099-12-31',
+      startTime: draft.startTime,
+      endTime: draft.endTime,
+      room: draft.room.trim(),
+      note: draft.note.trim(),
+      validFrom: draft.date,
+      validUntil: draft.date,
       completed: false,
     });
     setDraft(EMPTY_DRAFT);
@@ -298,6 +351,10 @@ export function ExamTimetablePage() {
       courseCode: exam.courseCode ?? '',
       semester: exam.semester ?? '',
       date: exam.date,
+      startTime: exam.startTime,
+      endTime: exam.endTime,
+      room: exam.room ?? '',
+      note: exam.note ?? '',
     });
     setEditError(null);
   };
@@ -317,7 +374,15 @@ export function ExamTimetablePage() {
       setEditError('Pick a valid exam date.');
       return;
     }
+    if (!validTimes(editDraft)) return setEditError('End time must be after start time.');
     exams.update(editing.id, {
+      startTime: editDraft.startTime,
+      endTime: editDraft.endTime,
+      room: editDraft.room.trim(),
+      note: editDraft.note.trim(),
+      ...(editing.validFrom === editing.date && editing.validUntil === editing.date
+        ? { validFrom: editDraft.date, validUntil: editDraft.date }
+        : {}),
       subject: editDraft.subject.trim(),
       courseCode: editDraft.courseCode.trim(),
       semester: editDraft.semester.trim(),
@@ -328,7 +393,7 @@ export function ExamTimetablePage() {
 
   const markPastCompleted = () => {
     const ids = exams.items
-      .filter((exam) => !exam.completed && exam.date < todayKey)
+      .filter((exam) => sessionStatus(exam, now) === 'Past')
       .map((exam) => exam.id);
     for (const id of ids) exams.update(id, { completed: true });
     setConfirmMarkPast(false);
@@ -380,8 +445,10 @@ export function ExamTimetablePage() {
                 <Icon name="clock" />
               </span>
               <div>
-                <b>No upcoming exams</b>
-                <span>Add an exam to start your countdown.</span>
+                <b>{running ? `In progress: ${running.subject}` : 'No upcoming exams'}</b>
+                <span>
+                  {running ? `Ends at ${running.endTime}` : 'Add an exam to start your countdown.'}
+                </span>
               </div>
             </div>
           )
@@ -436,6 +503,7 @@ export function ExamTimetablePage() {
                 onChange={(event) => setDraft({ ...draft, date: event.target.value })}
               />
             </label>
+            <ExamFields value={draft} change={setDraft} />
           </div>
           {error && (
             <p role="alert" style={{ marginTop: 8, color: 'var(--sd-danger)' }}>
@@ -455,7 +523,11 @@ export function ExamTimetablePage() {
             <RunningClock />
           </span>
           <div className="val">
-            {nextExam ? `${Math.max(0, examCountdownDays(nextExam.date, todayKey))} days` : '—'}
+            {nextExam
+              ? nextExam.date === todayKey
+                ? `${(toMinutes(nextExam.startTime) ?? 0) - now.getHours() * 60 - now.getMinutes()} min`
+                : `${examCountdownDays(nextExam.date, todayKey)} ${examCountdownDays(nextExam.date, todayKey) === 1 ? 'day' : 'days'}`
+              : '—'}
           </div>
           {nextExamDetail && (
             <div className="exam-next-detail" title={nextExamDetail}>
@@ -465,9 +537,7 @@ export function ExamTimetablePage() {
         </section>
         <section className="gl m2 exam-scheduled-card">
           <div className="ct">Scheduled exams</div>
-          <div className="val">
-            {realExams.filter((exam) => !exam.completed && exam.date >= todayKey).length}
-          </div>
+          <div className="val">{scheduled.length}</div>
           <div className="exam-metric-sub">{pastUnconfirmedCount} past unconfirmed</div>
         </section>
         <section className="gl m4 exam-completed-card">
@@ -532,7 +602,9 @@ export function ExamTimetablePage() {
                           {exam.subject}
                         </button>
                         <small>
-                          {format(parseISO(exam.date), 'EEE d MMM')}
+                          {format(parseISO(exam.date), 'EEE d MMM')} · {exam.startTime}–
+                          {exam.endTime}
+                          {exam.note ? ' · ' + exam.note : ''}
                           {exam.courseCode ? ` · ${exam.courseCode}` : ''}
                           {exam.room ? ` · ${exam.room}` : ''}
                         </small>
@@ -540,8 +612,12 @@ export function ExamTimetablePage() {
                       {exam.semester && exam.semester !== group.label && (
                         <Chip tone="lo">{exam.semester}</Chip>
                       )}
-                      <Chip tone={exam.completed ? 'im' : exam.date < todayKey ? 'lo' : 'am'}>
-                        {exam.completed ? 'Completed' : exam.date < todayKey ? 'Past' : 'Scheduled'}
+                      <Chip
+                        tone={
+                          exam.completed ? 'im' : sessionStatus(exam, now) === 'Past' ? 'lo' : 'am'
+                        }
+                      >
+                        {sessionStatus(exam, now)}
                       </Chip>
                       <button
                         type="button"
@@ -629,6 +705,7 @@ export function ExamTimetablePage() {
                               }}
                             />
                           </label>
+                          <ExamFields value={editDraft} change={setEditDraft} />
                         </div>
                         <div className="exam-inline-actions">
                           {editError && (

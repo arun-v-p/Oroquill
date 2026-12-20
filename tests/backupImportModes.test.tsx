@@ -461,7 +461,7 @@ describe('backup import modes', () => {
     });
     await user.click(await screen.findByRole('button', { name: 'Replace' }));
     await user.click(screen.getByRole('button', { name: /Import backup/i }));
-    expect(screen.getByText('Replace all StudyDesk data?')).toBeTruthy();
+    expect(screen.getByText('Replace data in this profile?')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: /Choose backup and replace data/i }));
     const input = getInput();
     if (!input) throw new Error('Backup file picker was not opened.');
@@ -534,7 +534,7 @@ it('flushes edits synchronously for export and transition', () => {
   setActiveStorageProfile(null);
   expect(storageForProfile('flush').getItem(KEYS.notes)).toContain('next');
 });
-it('waits for one export and surfaces rejected downloads', async () => {
+it('T36 waits for one export and surfaces rejected downloads', async () => {
   let fail!: (error: Error) => void;
   const download = vi.spyOn(backupModule, 'downloadBackup').mockImplementation(
     () =>
@@ -558,6 +558,9 @@ it('waits for one export and surfaces rejected downloads', async () => {
   expect(screen.queryByText('Backup downloaded')).toBeNull();
   fail(new Error('missing bytes'));
   expect(await screen.findByText(/Export failed.*missing bytes/)).toBeTruthy();
+  download.mockResolvedValueOnce(undefined);
+  fireEvent.click(button);
+  expect(await screen.findByText('Backup downloaded')).toBeVisible();
 });
 it('rejects cyclic, orphaned, duplicate and cross-subject folders', () => {
   const a = { ...validSubject('a', 'A'), subjectId: 's', parentFolderId: 'b' };

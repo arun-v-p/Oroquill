@@ -1,3 +1,14 @@
+import {
+  classPause,
+  coversDay,
+  breakRangeForDay,
+  isSecondOrFourthSaturday,
+  calendarHolidayKind,
+  type CalendarHolidayKind,
+} from '../features/calendar/coverage';
+import { useNow } from '../hooks/useNow';
+import { Modal, ConfirmDialog } from '../components/ui/Modal';
+import { isValidCalendarEvent } from '../store/validators';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import {
   addDays,
@@ -43,7 +54,12 @@ import {
 
 type LayerName = 'Classes' | 'Tasks' | 'Exams' | 'Events';
 
-export type CalendarHolidayKind = 'public_holiday' | 'transfer_workday';
+export {
+  calendarHolidayKind,
+  isFullDayHoliday,
+  isSecondOrFourthSaturday,
+  type CalendarHolidayKind,
+} from '../features/calendar/coverage';
 
 type DayEvent = {
   id: string;
@@ -56,6 +72,7 @@ type DayEvent = {
   startTime?: string;
   endTime?: string;
   location?: string;
+  calendarEvent?: CalendarEvent;
   plannerEntry?: PlannerEntry;
   holidayKind?: CalendarHolidayKind;
 };
@@ -80,41 +97,6 @@ const LAYER_COLOR: Record<LayerName, string> = {
   Exams: 'var(--sd-danger)',
   Events: 'var(--sd-success)',
 };
-
-export function calendarHolidayKind(event: CalendarEvent): CalendarHolidayKind | null {
-  const category = (event as CalendarEvent & { category?: unknown }).category;
-  const descriptor = `${typeof category === 'string' ? category : ''} ${event.title} ${
-    event.description
-  }`;
-  if (/transfer[_ -]?workday/i.test(descriptor)) return 'transfer_workday';
-  if (/holiday/i.test(descriptor)) return 'public_holiday';
-  return null;
-}
-
-/** A holiday only suppresses recurring classes when it covers the whole day. */
-export function isFullDayHoliday(event: CalendarEvent): boolean {
-  if (calendarHolidayKind(event) !== 'public_holiday') return false;
-  if (event.allDay) return true;
-  if (!event.startTime) return true;
-  return event.startTime === '00:00' && (!event.endTime || event.endTime === '23:59');
-}
-
-/** True for the 2nd and 4th Saturday of a month (local date). */
-export function isSecondOrFourthSaturday(date: Date): boolean {
-  if (date.getDay() !== 6) return false;
-  const occurrence = Math.ceil(date.getDate() / 7);
-  return occurrence === 2 || occurrence === 4;
-}
-
-function breakRangeForDay(
-  key: string,
-  ranges: readonly CalendarBreakRange[],
-): CalendarBreakRange | null {
-  for (const range of ranges) {
-    if (range.startDate <= key && key <= range.endDate) return range;
-  }
-  return null;
-}
 
 export interface CalendarDateHero {
   dayOfYear: number;
@@ -191,7 +173,7 @@ const HOLIDAY_IMPORT_PRESETS = [
 ] as const;
 
 function eventTimeLabel(event: DayEvent): string {
-  if (!event.startTime) return 'All day';
+  if (!event.startTime) return event.endTime ? 'Until ' + event.endTime : 'All day';
   if (event.startTime === '00:00' && event.endTime === '23:59') return 'All day';
   return event.endTime ? `${event.startTime}-${event.endTime}` : event.startTime;
 }
@@ -216,6 +198,10 @@ export function CalendarPage() {
     updateSettings,
   } = useStore();
   const exams = useExamTimetable();
+  const now = useNow();
+  const [eventDraft, setEventDraft] = useState<CalendarEvent | null>(null);
+  const [eventError, setEventError] = useState('');
+  const [deleteEvent, setDeleteEvent] = useState<CalendarEvent | null>(null);
   const [month, setMonth] = useState(() => new Date());
   const [selected, setSelected] = useState(() => dayKey(new Date()));
   const [view, setView] = useState<'Month' | 'Week' | 'Agenda'>('Month');
@@ -370,6 +356,83 @@ export function CalendarPage() {
     setSelected(dayKey(today));
   };
 
+  const openEvent = (event?: CalendarEvent) => {
+    setFormOpen(false);
+    setEventError('');
+    const draft = event ?? {
+      id: '',
+      title: '',
+      description: '',
+      location: '',
+      startDate: selected,
+      endDate: selected,
+      allDay: true,
+      createdAt: '',
+      updatedAt: '',
+    };
+    // The form displays the last occupied date.
+    setEventDraft({
+      ...draft,
+      endDate:
+        draft.allDay && draft.endDate > draft.startDate
+          ? dayKey(addDays(parseISO(draft.endDate), -1))
+          : draft.endDate,
+    });
+  };
+  const saveEvent = () => {
+    if (!eventDraft) return;
+    const d = eventDraft;
+    if (!d.title.trim()) return setEventError('An event title is required.');
+    if (
+      !isResolvableDayKey(d.startDate) ||
+      !isResolvableDayKey(d.endDate) ||
+      d.endDate < d.startDate
+    )
+      return setEventError('Choose a valid event date range.');
+    if (
+      !d.allDay &&
+      (!d.startTime ||
+        (!d.endTime && d.endDate !== d.startDate) ||
+        (d.endTime && d.endDate === d.startDate && d.endTime <= d.startTime))
+    )
+      return setEventError('Choose valid start and end times.');
+    const stamp = new Date().toISOString();
+    const record: CalendarEvent = {
+      ...d,
+      id: d.id || createId(),
+      title: d.title.trim(),
+      location: d.location.trim(),
+      description: d.description.trim(),
+      createdAt: d.createdAt || stamp,
+      updatedAt: stamp,
+      startTime: d.allDay ? undefined : d.startTime,
+      endTime: d.allDay ? undefined : d.endTime || undefined,
+      endDate: d.allDay ? dayKey(addDays(parseISO(d.endDate), 1)) : d.endDate,
+    };
+    if (!isValidCalendarEvent(record)) return setEventError('Check the event details.');
+    if (d.id) {
+      if (!calendarEvents.items.some((e) => e.id === d.id))
+        return setEventError('This event no longer exists.');
+      calendarEvents.update(d.id, record);
+    } else calendarEvents.add(record);
+    setLayers((prev) => ({ ...prev, Events: true }));
+    jumpToDate(record.startDate);
+    setEventDraft(null);
+    toast({ message: d.id ? 'Event updated' : 'Event added', tone: 'success' });
+  };
+  const removeEvent = () => {
+    if (!deleteEvent) return;
+    const removed = calendarEvents.remove(deleteEvent.id);
+    setDeleteEvent(null);
+    if (removed)
+      toast({
+        message: 'Event deleted',
+        tone: 'danger',
+        undoLabel: 'Undo',
+        onUndo: () => calendarEvents.restore(removed.item, removed.index),
+      });
+  };
+
   const openForm = (existing?: PlannerEntry) => {
     setPendingDelete(null);
     setFormError(null);
@@ -472,7 +535,7 @@ export function CalendarPage() {
         id: deadline.id,
         title: deadline.title,
         detail: deadline.subject,
-        tone: toneFor(deadlineStatus(deadline)),
+        tone: toneFor(deadlineStatus(deadline, now)),
         layer: 'Tasks',
         section: deadline.completed ? 'Completed deadlines' : 'Deadlines',
         startTime: deadline.dueTime || undefined,
@@ -491,26 +554,36 @@ export function CalendarPage() {
         location: exam.room || undefined,
       });
     }
+    const classDates = new Map<string, Date>();
+    for (const date of days) classDates.set(dayKey(date), date);
+    const agendaStart = parseISO(selected);
+    for (let offset = 0; offset < 31; offset += 1) {
+      const date = addDays(agendaStart, offset);
+      classDates.set(dayKey(date), date);
+    }
     for (const event of calendarEvents.items) {
-      // parseISO keeps yyyy-MM-dd local, matching the app's dayKey convention.
-      const start = parseISO(event.startDate);
-      const end = parseISO(event.endDate);
-      const span = Math.max(0, differenceInCalendarDays(end, start));
       const location = event.location?.trim() || undefined;
-      const time = event.startTime
-        ? `${event.startTime}${event.endTime ? `–${event.endTime}` : ''}`
-        : '';
-      // Mark every covered day, so any selected date sees the event.
-      for (let offset = 0; offset <= span; offset += 1) {
-        push(dayKey(addDays(start, offset)), {
+      for (const key of classDates.keys()) {
+        if (!coversDay(event, key)) continue;
+        const startTime = key === event.startDate ? event.startTime : undefined;
+        const endTime = key === event.endDate ? event.endTime : undefined;
+        const time = event.allDay
+          ? 'All day'
+          : startTime
+            ? [startTime, endTime].filter(Boolean).join('–')
+            : endTime
+              ? 'Until ' + endTime
+              : 'All day';
+        push(key, {
+          calendarEvent: event,
           id: event.id,
           title: event.title,
           detail: [time, location].filter(Boolean).join(' · '),
           tone: 'im',
           layer: 'Events',
           section: 'Events',
-          startTime: event.startTime || undefined,
-          endTime: event.endTime || undefined,
+          startTime,
+          endTime,
           location,
           holidayKind: calendarHolidayKind(event) ?? undefined,
         });
@@ -538,36 +611,18 @@ export function CalendarPage() {
       if (!Number.isInteger(entry.day) || entry.day < 0 || entry.day > 6) continue;
       classesByWeekday.set(entry.day, [...(classesByWeekday.get(entry.day) ?? []), entry]);
     }
-    const holidayByDay = new Map<string, CalendarEvent>();
-    for (const event of calendarEvents.items) {
-      if (!isFullDayHoliday(event)) continue;
-      if (!isResolvableDayKey(event.startDate) || !isResolvableDayKey(event.endDate)) continue;
-      const start = parseISO(event.startDate);
-      const end = parseISO(event.endDate);
-      const span = Math.max(0, differenceInCalendarDays(end, start));
-      for (let offset = 0; offset <= span; offset += 1) {
-        const key = dayKey(addDays(start, offset));
-        if (!holidayByDay.has(key)) holidayByDay.set(key, event);
-      }
-    }
-    const classDates = new Map<string, Date>();
-    for (const date of days) classDates.set(dayKey(date), date);
-    const agendaStart = parseISO(selected);
-    for (let offset = 0; offset < 31; offset += 1) {
-      const date = addDays(agendaStart, offset);
-      classDates.set(dayKey(date), date);
-    }
     for (const date of classDates.values()) {
       const key = dayKey(date);
       const classes = [...(classesByWeekday.get(date.getDay()) ?? [])].sort((a, b) =>
         a.startTime.localeCompare(b.startTime),
       );
       if (classes.length === 0) continue;
-      const breakRange = breakRangeForDay(key, breakRanges);
-      const holiday = holidayByDay.get(key);
-      const offSaturday = secondFourthSaturdayOff && isSecondOrFourthSaturday(date);
-      const noClassReason =
-        breakRange?.title ?? holiday?.title ?? (offSaturday ? '2nd & 4th Sat off' : null);
+      const noClassReason = classPause(
+        date,
+        breakRanges,
+        calendarEvents.items,
+        secondFourthSaturdayOff,
+      );
       if (noClassReason) {
         push(key, {
           id: `no-classes-${key}`,
@@ -596,6 +651,7 @@ export function CalendarPage() {
 
     return map;
   }, [
+    now,
     deadlines.items,
     exams.items,
     calendarEvents.items,
@@ -616,6 +672,7 @@ export function CalendarPage() {
   const weekSummary = nextSevenDays.reduce(
     (counts, key) => {
       for (const event of eventsByDay.get(key) ?? []) {
+        if (!visible(event.layer, layers)) continue;
         if (event.section === 'Exams') counts.exams += 1;
         else if (event.section === 'Deadlines' || event.section === 'Plans') counts.tasks += 1;
       }
@@ -659,7 +716,7 @@ export function CalendarPage() {
     return Array.from({ length: maxYear - minYear + 1 }, (_, index) => minYear + index);
   }, [displayedYear, importedHolidays]);
 
-  const todayKey = dayKey(new Date());
+  const todayKey = dayKey(now);
   const hero = calendarDateHero(selected, todayKey);
   const selectedDate = parseISO(selected);
   const selectedHolidayEvents = selectedEvents.filter((event) => event.holidayKind);
@@ -684,6 +741,104 @@ export function CalendarPage() {
 
   return (
     <>
+      {eventDraft && (
+        <Modal
+          open
+          title={eventDraft.id ? 'Edit event' : 'Add event'}
+          onClose={() => setEventDraft(null)}
+          footer={
+            <>
+              <Pill dark onClick={() => setEventDraft(null)}>
+                Cancel
+              </Pill>
+              <Pill onClick={saveEvent}>Save event</Pill>
+            </>
+          }
+        >
+          <label className="f">
+            Event title
+            <input
+              value={eventDraft.title}
+              onChange={(e) => setEventDraft({ ...eventDraft, title: e.target.value })}
+            />
+          </label>
+          <label className="f">
+            Start date
+            <input
+              type="date"
+              value={eventDraft.startDate}
+              onChange={(e) =>
+                setEventDraft({
+                  ...eventDraft,
+                  startDate: e.target.value,
+                  endDate:
+                    eventDraft.startDate === eventDraft.endDate
+                      ? e.target.value
+                      : eventDraft.endDate,
+                })
+              }
+            />
+          </label>
+          <label className="f">
+            End date
+            <input
+              type="date"
+              value={eventDraft.endDate}
+              onChange={(e) => setEventDraft({ ...eventDraft, endDate: e.target.value })}
+            />
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={eventDraft.allDay}
+              onChange={(e) => setEventDraft({ ...eventDraft, allDay: e.target.checked })}
+            />{' '}
+            All day
+          </label>
+          {!eventDraft.allDay && (
+            <>
+              <label className="f">
+                Start time
+                <input
+                  type="time"
+                  value={eventDraft.startTime ?? ''}
+                  onChange={(e) => setEventDraft({ ...eventDraft, startTime: e.target.value })}
+                />
+              </label>
+              <label className="f">
+                End time
+                <input
+                  type="time"
+                  value={eventDraft.endTime ?? ''}
+                  onChange={(e) => setEventDraft({ ...eventDraft, endTime: e.target.value })}
+                />
+              </label>
+            </>
+          )}
+          <label className="f">
+            Location
+            <input
+              value={eventDraft.location}
+              onChange={(e) => setEventDraft({ ...eventDraft, location: e.target.value })}
+            />
+          </label>
+          <label className="f">
+            Description
+            <textarea
+              value={eventDraft.description}
+              onChange={(e) => setEventDraft({ ...eventDraft, description: e.target.value })}
+            />
+          </label>
+          {eventError && <p role="alert">{eventError}</p>}
+        </Modal>
+      )}
+      <ConfirmDialog
+        open={!!deleteEvent}
+        title="Delete event?"
+        description={deleteEvent?.title}
+        onCancel={() => setDeleteEvent(null)}
+        onConfirm={removeEvent}
+      />
       <SectionNav items={PLAN_NAV} active="/calendar" />
 
       <div className="wh">
@@ -708,7 +863,8 @@ export function CalendarPage() {
         <Pill dark onClick={() => setImportOpen((open) => !open)}>
           Import college calendar
         </Pill>
-        <Add label="Event" onClick={() => openForm()} />
+        <Add label="Planner entry" onClick={() => openForm()} />
+        <Add label="Event" onClick={() => openEvent()} />
       </div>
 
       <div className="cal-jump" role="group" aria-label="Calendar navigation">
@@ -1348,6 +1504,24 @@ export function CalendarPage() {
                           <small>{row.detail}</small>
                         </span>
                         <Chip tone={row.tone}>{section}</Chip>
+                        {row.calendarEvent && (
+                          <>
+                            <Pill
+                              dark
+                              small
+                              aria-label={`Edit event ${row.title}`}
+                              onClick={() => openEvent(row.calendarEvent)}
+                            >
+                              Edit
+                            </Pill>
+                            <IB
+                              label={`Delete event ${row.title}`}
+                              onClick={() => setDeleteEvent(row.calendarEvent!)}
+                            >
+                              <Icon name="close" />
+                            </IB>
+                          </>
+                        )}
                         {row.plannerEntry && (
                           <>
                             <button

@@ -1,3 +1,4 @@
+import { ConfirmDialog } from '../components/ui/Modal';
 import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
 import { useState, useRef, useEffect } from 'react';
 import { useStore } from '../store/AppStore';
@@ -188,12 +189,26 @@ export function SettingsPage() {
     materialFiles: materials.metadata.files,
   });
 
+  const [sampleTarget, setSampleTarget] = useState<{
+    profile: typeof profileId;
+    generation: number;
+  } | null>(null);
   const loadSample = () => {
-    const result = loadSampleTerm('replace', true);
-    if (result.ok) {
-      toast({ message: 'Sample term loaded — reloading', tone: 'success' });
-      window.setTimeout(() => window.location.reload(), 700);
+    setSampleTarget(null);
+    if (
+      !sampleTarget ||
+      sampleTarget.profile !== getActiveStorageProfile() ||
+      sampleTarget.generation !== profileGeneration()
+    ) {
+      toast({ message: 'Profile changed. Sample term cancelled.', tone: 'warning' });
+      return;
     }
+    const result = loadSampleTerm('replace', true);
+    toast(
+      result.ok
+        ? { message: 'Sample term loaded', tone: 'success' }
+        : { message: result.error ?? 'Could not load sample term.', tone: 'danger' },
+    );
   };
 
   const clearData = () => {
@@ -207,6 +222,15 @@ export function SettingsPage() {
 
   return (
     <>
+      <ConfirmDialog
+        open={sampleTarget !== null}
+        title="Replace your data with a sample term?"
+        description="This replaces tasks, deadlines, timetable classes, notes and planner entries in this profile. Export a backup first if you want to keep them."
+        confirmLabel="Replace with sample term"
+        undoHint={false}
+        onConfirm={loadSample}
+        onCancel={() => setSampleTarget(null)}
+      />
       <div className="wh">
         <div>
           <div className="eb">Account &amp; preferences</div>
@@ -267,12 +291,12 @@ export function SettingsPage() {
                 <p style={{ color: 'var(--sd-fg)' }}>
                   {importMode === 'Merge'
                     ? 'Merge backup into this profile?'
-                    : 'Replace all StudyDesk data?'}
+                    : 'Replace data in this profile?'}
                 </p>
                 <p style={{ marginTop: 8 }}>
                   {importMode === 'Merge'
                     ? 'Merge is non-destructive: it adds records that are not already present and keeps your existing notes, tasks, settings and attachments. Records with the same ID are kept unchanged.'
-                    : 'Restoring replaces the current profile’s records and attachments. Export a backup first if you may need the current data.'}
+                    : 'Replace overwrites this profile’s records. ZIP also replaces attachments. Older JSON contains no attachment files. Export a backup first.'}
                 </p>
                 <p style={{ marginTop: 12 }}>
                   <Pill onClick={importSelected}>
@@ -508,7 +532,13 @@ export function SettingsPage() {
                 </p>
               )}
               <p style={{ marginTop: 16 }}>
-                <Pill dark onClick={loadSample} small>
+                <Pill
+                  dark
+                  onClick={() =>
+                    setSampleTarget({ profile: profileId, generation: profileGeneration() })
+                  }
+                  small
+                >
                   Load sample term
                 </Pill>{' '}
                 <Pill dark small onClick={() => setConfirmClear((open) => !open)}>

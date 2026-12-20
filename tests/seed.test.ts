@@ -1,3 +1,4 @@
+import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   SEED_KEYS,
@@ -72,7 +73,7 @@ describe('loadSampleTerm', () => {
       const raw = localStorage.getItem(key);
       expect(raw, key).toBeTruthy();
       const parsed = JSON.parse(raw!) as { v: number; data: unknown[] };
-      expect(parsed.v).toBe(1);
+      expect(parsed.v).toBe(SCHEMA_VERSION);
       expect(Array.isArray(parsed.data)).toBe(true);
       expect(parsed.data.length).toBeGreaterThan(0);
     }
@@ -92,4 +93,12 @@ describe('loadSampleTerm', () => {
     // Other collections were empty, so they get seeded.
     expect(JSON.parse(localStorage.getItem(SEED_KEYS.notes)!).data.length).toBeGreaterThan(0);
   });
+});
+
+it('T38 refuses replacement before writing if a destination is newer', () => {
+  const future = JSON.stringify({ v: SCHEMA_VERSION + 1, data: [] });
+  localStorage.setItem(SEED_KEYS.planner, future);
+  expect(loadSampleTerm('replace', true).ok).toBe(false);
+  expect(localStorage.getItem(SEED_KEYS.tasks)).toBeNull();
+  expect(localStorage.getItem(SEED_KEYS.planner)).toBe(future);
 });

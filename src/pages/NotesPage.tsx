@@ -1,27 +1,57 @@
-import { useMemo, useState } from 'react';
-import { formatDistanceToNow } from 'date-fns';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
+import { useNow } from '../hooks/useNow';
+import { useMemo, useState, useEffect, useRef } from 'react';
+import { formatDistance } from 'date-fns';
 import { useStore } from '../store/AppStore';
 import { Add, Chip, LIBRARY_NAV, Panel, Pill, SectionNav } from '../reference/Reference';
-import type { Note } from '../types';
+function ComposeNote({ open }: { open: (value: boolean) => void }) {
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (!params.has('compose')) return;
+    open(true);
+    const next = new URLSearchParams(params);
+    next.delete('compose');
+    setParams(next, { replace: true });
+  }, [params, setParams, open]);
+  return null;
+}
+const timestamp = (value: string) => Date.parse(value) || 0;
 
 export function NotesPage() {
   const { notes, newNote, toast } = useStore();
   const [search, setSearch] = useState('');
   const [capture, setCapture] = useState('');
-  const [selected, setSelected] = useState<Note | null>(null);
+  const now = useNow();
+  const routed = useInRouterContext();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = notes.items.find((n) => n.id === selectedId);
+  const [error, setError] = useState('');
+  const select = (id: string | null) => {
+    setSelectedId(id);
+    setEditing(false);
+    setError('');
+  };
   const [newNoteOpen, setNewNoteOpen] = useState(false);
+  const titleInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (newNoteOpen) titleInput.current?.focus();
+  }, [newNoteOpen]);
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editContent, setEditContent] = useState('');
   const [editTags, setEditTags] = useState('');
 
-  const recent = useMemo(
-    () =>
-      notes.items
-        .filter((note) => note.title.toLowerCase().includes(search.toLowerCase()))
-        .slice(0, 8),
-    [notes.items, search],
-  );
+  const recent = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    return notes.items
+      .filter((n) =>
+        [n.title, n.content, ...n.tags].some((text) => text.toLowerCase().includes(term)),
+      )
+      .sort(
+        (a, b) =>
+          Number(b.pinned) - Number(a.pinned) || timestamp(b.updatedAt) - timestamp(a.updatedAt),
+      );
+  }, [notes.items, search]);
   const pinned = notes.items.filter((note) => note.pinned).length;
 
   const quickCapture = () => {
@@ -29,13 +59,16 @@ export function NotesPage() {
     if (!title) return;
     const note = newNote({ title, content: '' });
     notes.add(note);
-    setSelected(note);
+    select(note.id);
+    setSearch('');
     setCapture('');
+    setNewNoteOpen(false);
     toast({ message: 'Note added', tone: 'success' });
   };
 
   return (
     <>
+      {routed && <ComposeNote open={setNewNoteOpen} />}
       <SectionNav items={LIBRARY_NAV} active="/notes" />
       <div className="wh">
         <div>
@@ -62,7 +95,7 @@ export function NotesPage() {
         <div style={{ width: 340 }}>
           <input
             aria-label="Quick capture"
-            placeholder="Quick capture — Ctrl+K from anywhere"
+            placeholder="Quick capture"
             style={{ margin: 0, borderRadius: 999 }}
             value={capture}
             onChange={(event) => setCapture(event.target.value)}
@@ -80,6 +113,7 @@ export function NotesPage() {
         <div className="dr">
           <div style={{ flex: 1, maxWidth: 340 }}>
             <input
+              ref={titleInput}
               aria-label="New note title"
               placeholder="Note title"
               value={capture}
@@ -101,7 +135,9 @@ export function NotesPage() {
         <Panel style={{ margin: 0 }}>
           <h3>Recent</h3>
           {recent.length === 0 ? (
-            <p className="text-subtle py-1 text-sm">No notes yet.</p>
+            <p className="text-subtle py-1 text-sm">
+              {notes.items.length ? 'No matching notes.' : 'No notes yet.'}
+            </p>
           ) : (
             recent.map((note) => (
               <div
@@ -109,11 +145,11 @@ export function NotesPage() {
                 key={note.id}
                 role="button"
                 tabIndex={0}
-                onClick={() => setSelected(note)}
+                onClick={() => select(note.id)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
-                    setSelected(note);
+                    select(note.id);
                   }
                 }}
               >
@@ -139,6 +175,7 @@ export function NotesPage() {
                     setEditTitle(selected.title);
                     setEditContent(selected.content);
                     setEditTags(selected.tags.join(', '));
+                    setError('');
                     setEditing(true);
                   }}
                 >
@@ -160,9 +197,9 @@ export function NotesPage() {
                 {selected.content || 'This note has no content yet.'}
               </p>
               <p className="eb">
-                {selected.updatedAt
-                  ? `Updated ${formatDistanceToNow(new Date(selected.updatedAt), { addSuffix: true })}`
-                  : 'Recently updated'}
+                {selected.updatedAt && Number.isFinite(Date.parse(selected.updatedAt))
+                  ? `Updated ${formatDistance(new Date(selected.updatedAt), now, { addSuffix: true })}`
+                  : 'Update time unavailable'}
               </p>
               <p style={{ marginTop: 10 }}>
                 <Pill
@@ -171,7 +208,6 @@ export function NotesPage() {
                   onClick={() => {
                     const patch = { pinned: !selected.pinned, updatedAt: new Date().toISOString() };
                     notes.update(selected.id, patch);
-                    setSelected({ ...selected, ...patch });
                   }}
                 >
                   {selected.pinned ? 'Unpin' : 'Pin'}
@@ -181,7 +217,7 @@ export function NotesPage() {
                   small
                   onClick={() => {
                     const removed = notes.remove(selected.id);
-                    setSelected(null);
+                    select(null);
                     if (removed)
                       toast({
                         message: `Deleted “${removed.item.title}”`,
@@ -231,19 +267,17 @@ export function NotesPage() {
           <p>
             <Pill
               onClick={() => {
-                const tags = editTags
-                  .split(',')
-                  .map((tag) => tag.trim())
-                  .filter(Boolean);
+                if (!editTitle.trim()) return setError('Note title is required.');
+                const tags = [
+                  ...new Set(
+                    editTags
+                      .split(',')
+                      .map((tag) => tag.trim())
+                      .filter(Boolean),
+                  ),
+                ];
                 const updatedAt = new Date().toISOString();
                 notes.update(selected.id, {
-                  title: editTitle.trim(),
-                  content: editContent,
-                  tags,
-                  updatedAt,
-                });
-                setSelected({
-                  ...selected,
                   title: editTitle.trim(),
                   content: editContent,
                   tags,
@@ -254,6 +288,7 @@ export function NotesPage() {
             >
               Save note
             </Pill>{' '}
+            {error && <span role="alert">{error}</span>}
             <Pill dark onClick={() => setEditing(false)}>
               Cancel
             </Pill>

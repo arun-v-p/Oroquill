@@ -3,6 +3,7 @@ import { createId } from '../lib/id';
 import {
   restoring,
   persistenceEpoch,
+  profileGeneration,
   getActiveStorageProfile,
   storageForProfile,
   type StorageProfileId,
@@ -268,6 +269,8 @@ export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boo
   });
 }
 
+// A blob can exist briefly before its metadata is committed.
+const pendingBlobs = new Set<string>();
 export async function cleanupOrphanMaterialBlobs(id: StorageProfileId = getActiveStorageProfile()) {
   const initial = inspectMetadata(id);
   if (initial.status !== 'verified' || restoring(id)) return 0;
@@ -276,7 +279,7 @@ export async function cleanupOrphanMaterialBlobs(id: StorageProfileId = getActiv
   const referenced = new Set(initial.data.files.map((f) => f.blobId));
   let removed = 0;
   for (const key of await blobs.listIds()) {
-    if (referenced.has(key)) continue;
+    if (referenced.has(key) || pendingBlobs.has(key)) continue;
     if (restoring(id) || epoch !== persistenceEpoch(id) || inspectMetadata(id).raw !== initial.raw)
       break;
     await blobs.delete(key);
@@ -332,15 +335,24 @@ export function useMaterials() {
         updatedAt: new Date().toISOString(),
       };
       if (restoring(profileId)) throw new Error('Restore in progress.');
-      await profileBlobs.put(blobId, file);
-      const base = metadataRef.current;
-      const next = { ...base, files: [...base.files, record] };
-      if (!writeMetadata(next, profileId)) {
-        await profileBlobs.delete(blobId).catch(() => undefined);
-        throw new Error('Material metadata could not be saved. Check browser storage.');
+      const epoch = persistenceEpoch(profileId);
+      pendingBlobs.add(blobId);
+      try {
+        await profileBlobs.put(blobId, file);
+        // Include folder moves, renames and other uploads committed during the write.
+        const base = readMetadata(profileId);
+        const next = { ...base, files: [...base.files, record] };
+        if (epoch !== persistenceEpoch(profileId) || !writeMetadata(next, profileId)) {
+          await profileBlobs.delete(blobId).catch(() => {
+            throw new Error('File was not saved and temporary bytes could not be removed.');
+          });
+          throw new Error('Material metadata could not be saved. Check browser storage.');
+        }
+        metadataRef.current = next;
+        setMetadata(next);
+      } finally {
+        pendingBlobs.delete(blobId);
       }
-      metadataRef.current = next;
-      setMetadata(next);
       return record;
     },
     [profileBlobs, profileId],
@@ -488,14 +500,64 @@ export function useMaterials() {
 
   const deleteFile = useCallback(
     async (fileId: string) => {
-      const file = metadata.files.find((item) => item.id === fileId);
-      if (!file) return;
-      const next = { ...metadata, files: metadata.files.filter((item) => item.id !== fileId) };
+      const original = metadataRef.current.files.find((f) => f.id === fileId);
+      if (!original) throw new Error('Material no longer exists.');
+      const generation = profileGeneration();
+      const epoch = persistenceEpoch(profileId);
+      const check = () => {
+        if (
+          generation !== profileGeneration() ||
+          profileId !== getActiveStorageProfile() ||
+          epoch !== persistenceEpoch(profileId) ||
+          restoring(profileId)
+        )
+          throw new Error('Workspace changed. Reopen Study materials.');
+      };
+      const blob = await profileBlobs.get(original.blobId);
+      check();
+      const base = readMetadata(profileId);
+      const index = base.files.findIndex((f) => f.id === fileId && f.blobId === original.blobId);
+      const file = base.files[index];
+      if (!file) throw new Error('Material changed. Try again.');
+      const next = { ...base, files: base.files.filter((f) => f.id !== fileId) };
       if (!writeMetadata(next, profileId)) throw new Error('Material could not be deleted.');
+      metadataRef.current = next;
       setMetadata(next);
-      await profileBlobs.delete(file.blobId);
+      let cleanupFailed = false;
+      try {
+        await profileBlobs.delete(file.blobId);
+      } catch {
+        cleanupFailed = true;
+      }
+      const undo =
+        blob && blob.size === file.sizeBytes
+          ? async () => {
+              check();
+              const current = readMetadata(profileId);
+              const files = [...current.files];
+              files.splice(index, 0, file);
+              const restored = { ...current, files };
+              if (current.files.some((f) => f.id === fileId) || !validMaterials(restored))
+                throw new Error('The original file or folder changed. Cannot undo.');
+              pendingBlobs.add(file.blobId);
+              try {
+                await profileBlobs.put(file.blobId, blob);
+                check();
+                if (
+                  JSON.stringify(readMetadata(profileId)) !== JSON.stringify(current) ||
+                  !writeMetadata(restored, profileId)
+                )
+                  throw new Error('Could not restore file metadata.');
+                metadataRef.current = restored;
+                setMetadata(restored);
+              } finally {
+                pendingBlobs.delete(file.blobId);
+              }
+            }
+          : undefined;
+      return { file, undo, cleanupFailed };
     },
-    [metadata, profileBlobs, profileId],
+    [profileBlobs, profileId],
   );
 
   const replaceFile = useCallback(

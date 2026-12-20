@@ -6,7 +6,16 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 import { useStore } from '../store/AppStore';
-import { materialBlobs, useMaterials } from '../store/materials';
+import { Modal } from '../components/ui/Modal';
+import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
+import { isValidStudyResource } from '../store/validators';
+import type { StudyMaterialFile } from '../types';
+import {
+  materialBlobs,
+  useMaterials,
+  materialKind,
+  MAX_MATERIAL_SIZE_BYTES,
+} from '../store/materials';
 import { createId } from '../lib/id';
 import { Add, Chip, Icon, Panel, Pill, LIBRARY_NAV, SectionNav } from '../reference/Reference';
 import { ResourceSharing } from '../features/sharing/ResourceSharing';
@@ -131,7 +140,98 @@ function FolderOptionsMenu({
   );
 }
 
+function FilePreview({ file, close }: { file: StudyMaterialFile; close: () => void }) {
+  const [url, setUrl] = useState('');
+  const [text, setText] = useState<string | null>(null);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    let href = '';
+    const generation = profileGeneration();
+    const current = () => active && generation === profileGeneration();
+    const blobs = materialBlobs.forProfile(getActiveStorageProfile());
+    const load = async () => {
+      const blob = await blobs.get(file.blobId);
+      if (!current()) return;
+      if (!blob || blob.size !== file.sizeBytes)
+        throw new Error('Local file data is missing or incomplete.');
+      const type =
+        file.kind === 'pdf'
+          ? 'application/pdf'
+          : file.kind === 'docx'
+            ? 'application/octet-stream'
+            : 'text/plain';
+      href = URL.createObjectURL(blob.slice(0, blob.size, type));
+      setUrl(href);
+      if (type === 'text/plain') {
+        const reader = new FileReader();
+        reader.onload = () => {
+          if (current()) setText(String(reader.result));
+        };
+        reader.onerror = () => {
+          if (current()) setError('Text preview unavailable.');
+        };
+        reader.readAsText(blob.slice(0, 128 * 1024));
+      }
+    };
+    void load().catch((reason) => {
+      if (current())
+        setError(reason instanceof Error ? reason.message : 'Could not read local file.');
+    });
+    return () => {
+      active = false;
+      if (href) URL.revokeObjectURL(href);
+    };
+  }, [file]);
+  return (
+    <Modal
+      open
+      title={file.name}
+      onClose={close}
+      footer={
+        <>
+          {url && (
+            <>
+              <a className="pill" href={url} download={file.name}>
+                Download
+              </a>
+              {file.kind !== 'docx' && (
+                <a className="pill d" href={url} target="_blank" rel="noopener noreferrer">
+                  Open in new tab
+                </a>
+              )}
+            </>
+          )}
+          <Pill dark onClick={close}>
+            Close preview
+          </Pill>
+        </>
+      }
+    >
+      {error ? (
+        <p role="alert">{error}</p>
+      ) : !url ? (
+        <p role="status">Reading local file…</p>
+      ) : file.kind === 'docx' ? (
+        <p>DOCX preview unavailable. Download to open in a document editor.</p>
+      ) : file.kind === 'pdf' ? (
+        <object data={url} type="application/pdf" width="100%" height="420">
+          PDF preview unavailable. Download to view.
+        </object>
+      ) : (
+        <>
+          <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{text}</pre>
+          {file.sizeBytes > 128 * 1024 && <p>Showing the first 128 KiB.</p>}
+        </>
+      )}
+    </Modal>
+  );
+}
+
 export function MaterialsPage() {
+  const [preview, setPreview] = useState<StudyMaterialFile | null>(null);
+  const uploading = useRef(false);
+  const [busy, setBusy] = useState(false);
   const { studyResources, toast } = useStore();
   const materials = useMaterials();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -179,25 +279,49 @@ export function MaterialsPage() {
     link.title.toLowerCase().includes(search.toLowerCase()),
   );
 
-  const upload = async (file?: File) => {
-    if (!file) return;
+  const upload = async (batch: File[]) => {
+    if (!batch.length || uploading.current) return;
+    uploading.current = true;
+    setBusy(true);
+    setActionError(null);
+    const generation = profileGeneration();
+    const errors: string[] = [];
+    let subjectId = selectedFolder?.subjectId ?? materials.metadata.subjects[0]?.id;
+    let saved = 0;
     try {
-      let subjectId = selectedFolder?.subjectId ?? materials.metadata.subjects[0]?.id;
-      if (!subjectId) subjectId = materials.addSubject('General').id;
-      await materials.addFile(file, subjectId, selectedFolder?.id ?? null);
-      toast({ message: `${file.name} added to this device`, tone: 'success' });
-    } catch (error) {
-      toast({
-        message: error instanceof Error ? error.message : 'Upload failed',
-        tone: 'danger',
-      });
+      for (const file of batch) {
+        if (generation !== profileGeneration()) return;
+        try {
+          if (!materialKind(file))
+            throw new Error('Supported files are PDF, TXT, Markdown, and DOCX.');
+          if (file.size > MAX_MATERIAL_SIZE_BYTES) throw new Error('File exceeds 50 MiB.');
+          subjectId ??= materials.addSubject('General').id;
+          await materials.addFile(file, subjectId, selectedFolder?.id ?? null);
+          saved++;
+        } catch (error) {
+          errors.push(
+            file.name + ' · ' + (error instanceof Error ? error.message : 'Could not save file.'),
+          );
+        }
+      }
+      if (generation !== profileGeneration()) return;
+      if (errors.length) setActionError(errors.join(' · '));
+      if (saved)
+        toast({
+          message:
+            (batch.length === 1 ? batch[0]!.name : saved + ' files') + ' added to this device',
+          tone: 'success',
+        });
+    } finally {
+      uploading.current = false;
+      setBusy(false);
     }
   };
 
   const addLink = () => {
-    if (!linkTitle.trim() || !linkUrl.trim()) return;
+    if (!linkTitle.trim() || !linkUrl.trim()) return setActionError('Enter a title and link URL.');
     const now = new Date().toISOString();
-    studyResources.add({
+    const resource = {
       id: createId(),
       title: linkTitle.trim(),
       url: linkUrl.trim(),
@@ -207,7 +331,11 @@ export function MaterialsPage() {
       tags: [],
       createdAt: now,
       updatedAt: now,
-    });
+    };
+    if (!isValidStudyResource(resource))
+      return setActionError('Use an HTTP or HTTPS link without credentials.');
+    setActionError(null);
+    studyResources.add(resource);
     setLinkTitle('');
     setLinkUrl('');
     setAddingLink(false);
@@ -272,20 +400,6 @@ export function MaterialsPage() {
     }
   };
 
-  const openFile = async (id: string) => {
-    try {
-      setActionError(null);
-      const file = files.find((item) => item.id === id);
-      if (!file) throw new Error('This file no longer exists.');
-      const blob = await materialBlobs.get(file.blobId);
-      if (!blob) throw new Error('The local file data is missing.');
-      const url = URL.createObjectURL(blob);
-      window.open(url, '_blank', 'noopener,noreferrer');
-      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : 'Could not open this file.');
-    }
-  };
   const renameFile = (id: string, name: string) => {
     const trimmed = name.trim();
     if (!trimmed) return setActionError('A file name is required.');
@@ -298,23 +412,35 @@ export function MaterialsPage() {
     }
   };
   const deleteFile = async (id: string) => {
+    setActionError(null);
+    const generation = profileGeneration();
     try {
-      const file = files.find((item) => item.id === id);
-      if (!file) return;
-      const blob = await materialBlobs.get(file.blobId);
-      await materials.deleteFile(id);
+      const { file, undo, cleanupFailed } = await materials.deleteFile(id);
+      if (generation !== profileGeneration()) return;
+      const problem = cleanupFailed
+        ? 'The file listing was removed, but device cleanup failed.'
+        : !undo
+          ? 'File listing removed. Original bytes unavailable for Undo.'
+          : null;
+      if (problem) setActionError(problem);
       toast({
-        message: `Deleted “${file.name}”`,
-        tone: 'danger',
-        undoLabel: 'Undo',
-        onUndo: () => {
-          if (blob)
-            void materials.addFile(
-              new File([blob], file.name, { type: file.mimeType, lastModified: file.lastModified }),
-              file.subjectId,
-              file.folderId,
-            );
-        },
+        message: problem ?? `Deleted “${file.name}”`,
+        tone: problem ? 'warning' : 'danger',
+        ...(undo
+          ? {
+              undoLabel: 'Undo',
+              onUndo: () => {
+                void undo()
+                  .then(() => setActionError(null))
+                  .catch((reason) =>
+                    toast({
+                      tone: 'danger',
+                      message: reason instanceof Error ? reason.message : 'Could not restore file.',
+                    }),
+                  );
+              },
+            }
+          : {}),
       });
     } catch (error) {
       setActionError(error instanceof Error ? error.message : 'Could not delete this file.');
@@ -323,6 +449,9 @@ export function MaterialsPage() {
 
   return (
     <>
+      {preview && (
+        <FilePreview key={preview.blobId} file={preview} close={() => setPreview(null)} />
+      )}
       <SectionNav items={LIBRARY_NAV} active="/materials" />
       <div className="wh">
         <div>
@@ -333,7 +462,7 @@ export function MaterialsPage() {
           <h2 className="t">Study materials</h2>
         </div>
         <span className="sp" />
-        <Pill dark onClick={() => setAddingLink((open) => !open)}>
+        <Pill dark aria-label="Add resource link" onClick={() => setAddingLink((open) => !open)}>
           Add link
         </Pill>
         <Add label="Upload" onClick={() => fileRef.current?.click()} />
@@ -341,10 +470,12 @@ export function MaterialsPage() {
           ref={fileRef}
           className="sr-only"
           type="file"
+          multiple
+          disabled={busy}
           accept=".pdf,.txt,.md,.docx"
           aria-label="Upload study material"
           onChange={(event) => {
-            void upload(event.target.files?.[0]);
+            void upload(Array.from(event.target.files ?? []));
             event.target.value = '';
           }}
         />
@@ -370,7 +501,7 @@ export function MaterialsPage() {
               style={{ margin: 0, borderRadius: 999 }}
             />
           </div>
-          <Pill onClick={addLink}>Add link</Pill>
+          <Pill onClick={addLink}>Save link</Pill>
         </div>
       )}
 
@@ -500,7 +631,19 @@ export function MaterialsPage() {
 
         <Panel style={{ margin: 0 }}>
           <h3>Files</h3>
-          <div className="dz">Drop files here or choose from device</div>
+          <button
+            className="dz"
+            type="button"
+            disabled={busy}
+            onClick={() => fileRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void upload(Array.from(e.dataTransfer.files));
+            }}
+          >
+            {busy ? 'Saving to this device…' : 'Drop files here or choose from device'}
+          </button>
           {visibleFiles.length === 0 ? (
             <p className="text-subtle py-1 text-sm">{filesEmptyMessage}</p>
           ) : (
@@ -508,9 +651,16 @@ export function MaterialsPage() {
               <div className="rw c" key={file.id}>
                 <Icon name="file" />
                 <span className="g1">{file.name}</span>
-                <Chip tone="lo">Uploaded</Chip>
+                <Chip tone="lo">Local file</Chip>
                 <span className="eb">{Math.round(file.sizeBytes / 1024)} KB</span>
-                <Pill dark small onClick={() => void openFile(file.id)}>
+                <Pill
+                  dark
+                  small
+                  onClick={() => {
+                    setActionError(null);
+                    setPreview(file);
+                  }}
+                >
                   Open
                 </Pill>
                 <Pill dark small onClick={() => setRenaming({ id: file.id, name: file.name })}>
@@ -524,6 +674,7 @@ export function MaterialsPage() {
                     onChange={(event) => {
                       try {
                         materials.moveFile(file.id, event.target.value || null);
+                        setActionError(null);
                       } catch (error) {
                         setActionError(
                           error instanceof Error ? error.message : 'Could not move file.',
