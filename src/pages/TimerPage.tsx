@@ -1,7 +1,13 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
-import { playChime, unlockAudio, usePomodoro, type TimerMode } from '../features/timer/usePomodoro';
+import { useEffect, type CSSProperties } from 'react';
+import { playChime, unlockAudio } from '../features/timer/usePomodoro';
+import {
+  TimerProvider,
+  useTimer,
+  MODE_LABEL,
+  MODES,
+  PRESETS,
+} from '../features/timer/TimerProvider';
 import { useStore } from '../store/AppStore';
-import { addFocusMinutes } from '../features/tasks/workload';
 import {
   Hero,
   Panel,
@@ -13,54 +19,61 @@ import {
   Segmented,
 } from '../reference/Reference';
 
-const MODES: readonly TimerMode[] = ['focus', 'shortBreak', 'longBreak'];
-const MODE_LABEL: Record<TimerMode, 'Focus' | 'Short break' | 'Long break'> = {
-  focus: 'Focus',
-  shortBreak: 'Short break',
-  longBreak: 'Long break',
-};
-const PRESETS = ['25/5', '50/10', '15/3', 'Custom'] as const;
-const PRESET_SECONDS = {
-  '25/5': { focus: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60 },
-  '50/10': { focus: 50 * 60, shortBreak: 10 * 60, longBreak: 20 * 60 },
-  '15/3': { focus: 15 * 60, shortBreak: 3 * 60, longBreak: 9 * 60 },
-  Custom: { focus: 25 * 60, shortBreak: 5 * 60, longBreak: 15 * 60 },
-} as const;
-
 export function TimerPage() {
-  const { tasks, toast } = useStore();
-  const [preset, setPreset] = useState<(typeof PRESETS)[number]>('25/5');
-  const [linkedId, setLinkedId] = useState('');
-  const [customFocus, setCustomFocus] = useState('25');
-  const [customBreak, setCustomBreak] = useState('5');
-  const durations = useMemo(() => {
-    if (preset !== 'Custom') return PRESET_SECONDS[preset];
-    const focus = Math.max(1, Number(customFocus) || 25) * 60;
-    const shortBreak = Math.max(1, Number(customBreak) || 5) * 60;
-    return { focus, shortBreak, longBreak: shortBreak * 3 };
-  }, [preset, customFocus, customBreak]);
-  const timer = usePomodoro({
-    durations,
-    onComplete: (mode) => {
-      playChime(mode === 'focus' ? 'done' : 'break');
-      if (mode === 'focus' && linkedId) {
-        const task = tasks.items.find((item) => item.id === linkedId);
-        if (task) {
-          const minutes = Math.round(durations.focus / 60);
-          tasks.update(task.id, { actualFocusMinutes: addFocusMinutes(task, minutes) });
-          toast({ message: `${minutes} focus minutes added to “${task.title}”`, tone: 'success' });
-          return;
-        }
-      }
-      toast({ message: `${MODE_LABEL[mode]} session complete`, tone: 'success' });
-    },
-  });
+  const controller = useTimer();
+  return controller ? (
+    <TimerView controller={controller} />
+  ) : (
+    <TimerProvider>
+      <TimerPage />
+    </TimerProvider>
+  );
+}
+function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof useTimer>> }) {
+  const { tasks } = useStore();
+  const {
+    begin,
+    reset,
+    timer,
+    locked,
+    valid,
+    preset,
+    setPreset,
+    linkedId,
+    setLinkedId,
+    customFocus,
+    setCustomFocus,
+    customBreak,
+    setCustomBreak,
+  } = controller;
+  const finished = timer.remaining === 0;
   useEffect(() => {
-    timer.switchMode('focus');
-    // Changing a preset intentionally restarts a fresh focus duration.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [preset, customFocus, customBreak]);
-
+    const onKey = (event: KeyboardEvent) => {
+      if (
+        event.code !== 'Space' ||
+        event.defaultPrevented ||
+        event.repeat ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        !valid ||
+        finished ||
+        document.querySelector('[role="dialog"],[role="alertdialog"],dialog[open]')
+      )
+        return;
+      if (
+        event.target instanceof Element &&
+        event.target.closest('input,textarea,select,button,a,[contenteditable],[role="textbox"]')
+      )
+        return;
+      event.preventDefault();
+      void unlockAudio();
+      if (timer.isRunning) timer.pause();
+      else begin();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [timer, valid, finished, begin]);
   const minutes = String(timer.minutes).padStart(2, '0');
   const seconds = String(timer.seconds).padStart(2, '0');
   // Completed tasks are not selectable, but keep an actively linked task
@@ -78,79 +91,85 @@ export function TimerPage() {
         eyebrow="Deep work"
         title="Focus Timer"
         actions={
-          <Segmented
-            options={MODES}
-            value={timer.mode}
-            onChange={(mode) => timer.switchMode(mode)}
-            label="Timer mode"
-            labelFor={(mode) => MODE_LABEL[mode]}
-          />
+          <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <Segmented
+              options={MODES}
+              value={timer.mode}
+              onChange={(mode) => timer.switchMode(mode)}
+              label="Timer mode"
+              labelFor={(mode) => MODE_LABEL[mode]}
+            />
+          </fieldset>
         }
       />
 
       <div className="cols a21" style={{ marginTop: 0 }}>
         <section
-          className="gl m1"
+          className="gl m1 timer-stage"
           style={{
             minHeight: 540,
             textAlign: 'center',
             background: 'var(--timer-stage-bg)',
           }}
         >
-          <div
-            style={{
-              display: 'flex',
-              gap: 12,
-              alignItems: 'flex-end',
-              flexWrap: 'wrap',
-              textAlign: 'left',
-            }}
-          >
-            <label className="f g1" style={{ margin: 0 }}>
-              Linked to
-              <select value={linkedId} onChange={(event) => setLinkedId(event.target.value)}>
-                <option value="">None</option>
-                {linkedTasks.map((task) => (
-                  <option key={task.id} value={task.id}>
-                    {task.title}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Segmented
-              options={PRESETS}
-              value={preset}
-              onChange={(next) => {
-                setPreset(next);
+          <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
+            <div
+              style={{
+                display: 'flex',
+                gap: 12,
+                alignItems: 'flex-end',
+                flexWrap: 'wrap',
+                textAlign: 'left',
               }}
-              label="Pomodoro preset"
-            />
-          </div>
-          {preset === 'Custom' && (
-            <div className="dr" style={{ marginTop: 12, justifyContent: 'center' }}>
-              <label className="f" style={{ margin: 0 }}>
-                Focus minutes
-                <input
-                  aria-label="Custom focus minutes"
-                  type="number"
-                  min="1"
-                  value={customFocus}
-                  onChange={(event) => setCustomFocus(event.target.value)}
-                />
+            >
+              <label className="f g1" style={{ margin: 0 }}>
+                Linked to
+                <select value={linkedId} onChange={(event) => setLinkedId(event.target.value)}>
+                  <option value="">None</option>
+                  {linkedTasks.map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
+                    </option>
+                  ))}
+                </select>
               </label>
-              <label className="f" style={{ margin: 0 }}>
-                Break minutes
-                <input
-                  aria-label="Custom break minutes"
-                  type="number"
-                  min="1"
-                  value={customBreak}
-                  onChange={(event) => setCustomBreak(event.target.value)}
-                />
-              </label>
+              <Segmented
+                options={PRESETS}
+                value={preset}
+                onChange={(next) => {
+                  setPreset(next);
+                }}
+                label="Pomodoro preset"
+              />
             </div>
-          )}
-
+            {preset === 'Custom' && (
+              <div className="dr" style={{ marginTop: 12, justifyContent: 'center' }}>
+                <label className="f" style={{ margin: 0 }}>
+                  Focus minutes
+                  <input
+                    aria-label="Custom focus minutes"
+                    type="number"
+                    min="1"
+                    max="480"
+                    value={customFocus}
+                    onChange={(event) => setCustomFocus(event.target.value)}
+                  />
+                </label>
+                <label className="f" style={{ margin: 0 }}>
+                  Break minutes
+                  <input
+                    aria-label="Custom break minutes"
+                    type="number"
+                    min="1"
+                    max="480"
+                    value={customBreak}
+                    onChange={(event) => setCustomBreak(event.target.value)}
+                  />
+                </label>
+              </div>
+            )}
+          </fieldset>
+          {!valid && <p role="alert">Use whole minutes from 1 to 480.</p>}
           <div style={{ display: 'grid', placeItems: 'center', marginTop: 22 }}>
             <div
               className="ring"
@@ -162,22 +181,30 @@ export function TimerPage() {
             </div>
           </div>
           <p style={{ color: 'var(--sd-muted)', margin: '14px 0' }}>
-            Session {timer.sessionsToday + 1} of 4
+            Session{' '}
+            {(Math.max(0, timer.sessionsToday - (finished || timer.mode !== 'focus' ? 1 : 0)) % 4) +
+              1}{' '}
+            of 4
           </p>
           <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap' }}>
-            <Pill
-              onClick={() => {
-                void unlockAudio();
-                playChime('start');
-                timer.start();
-              }}
-            >
-              Start
-            </Pill>
-            <Pill dark onClick={timer.pause}>
+            {finished ? (
+              <Pill onClick={() => timer.skip()}>Next: {MODE_LABEL[timer.nextMode()]}</Pill>
+            ) : (
+              <Pill
+                disabled={!valid || timer.isRunning}
+                onClick={() => {
+                  void unlockAudio();
+                  playChime('start');
+                  begin();
+                }}
+              >
+                {locked && !timer.isRunning ? 'Resume' : 'Start'}
+              </Pill>
+            )}
+            <Pill disabled={!timer.isRunning} dark onClick={timer.pause}>
               Pause
             </Pill>
-            <Pill dark onClick={timer.reset}>
+            <Pill dark onClick={reset}>
               Reset
             </Pill>
           </div>

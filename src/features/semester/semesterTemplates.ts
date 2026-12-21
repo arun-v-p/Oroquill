@@ -27,8 +27,8 @@ function snapshot(entries: TimetableEntry[]): TimetableTemplateEntry[] {
     startTime,
     endTime,
     subject,
-    room,
-    note,
+    room: room ?? '',
+    note: note ?? '',
   }));
 }
 
@@ -73,8 +73,8 @@ function signature(entry: TimetableTemplateEntry): string {
     entry.startTime,
     entry.endTime,
     entry.subject.trim().toLocaleLowerCase(),
-    entry.room.trim().toLocaleLowerCase(),
-    entry.note.trim().toLocaleLowerCase(),
+    (entry.room ?? '').trim().toLocaleLowerCase(),
+    (entry.note ?? '').trim().toLocaleLowerCase(),
   ].join('|');
 }
 

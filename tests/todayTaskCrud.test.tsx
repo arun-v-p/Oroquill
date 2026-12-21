@@ -1,3 +1,4 @@
+import { useStore } from '../src/store/AppStore';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -134,7 +135,7 @@ describe('Today task management', () => {
     ).toBeInTheDocument();
   });
 
-  it('validates task edits and refuses invalid titles, dates, or minute values', async () => {
+  it('T21 validates task edits and refuses invalid titles, dates, or minute values', async () => {
     const user = userEvent.setup();
     seedTasks([
       {
@@ -214,7 +215,7 @@ describe('Today task management', () => {
     expect(screen.queryByText('Today')).not.toBeInTheDocument();
   });
 
-  it('deletes open and completed tasks, supports Undo, and persists deletion across refresh', async () => {
+  it('T23 deletes open and completed tasks, supports Undo, and persists deletion across refresh', async () => {
     const user = userEvent.setup();
     seedTasks([
       {
@@ -257,4 +258,87 @@ describe('Today task management', () => {
     expect(screen.queryByText('Finished quiz')).not.toBeInTheDocument();
     expect(screen.getByText('No open tasks.')).toBeInTheDocument();
   });
+});
+
+function Credit() {
+  const { tasks } = useStore();
+  return <button onClick={() => tasks.update('t', { actualFocusMinutes: 35 })}>Credit</button>;
+}
+describe('B3 task drafts', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    seedTasks([
+      {
+        id: 't',
+        title: 'Chapter',
+        completed: false,
+        createdAt: 'now',
+        estimatedMinutes: 25,
+        actualFocusMinutes: 10,
+        subtasks: [{ id: 'a', title: 'Intro', completed: false }],
+      },
+    ]);
+  });
+  it('T22 preserves a title draft while a focus credit arrives', async () => {
+    render(
+      <AppStoreProvider>
+        <TodayPage theme="dark" />
+        <Credit />
+      </AppStoreProvider>,
+    );
+    fireEvent.click(screen.getByLabelText('Edit “Chapter”'));
+    fireEvent.change(screen.getByLabelText('Task title'), { target: { value: 'Draft' } });
+    fireEvent.click(screen.getByText('Credit'));
+    expect(screen.getByLabelText('Task title')).toHaveValue('Draft');
+    expect(screen.getByLabelText('Recorded focus time (minutes)')).toHaveValue(35);
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() =>
+      expect(readStoredTasks()[0]).toMatchObject({ title: 'Draft', actualFocusMinutes: 35 }),
+    );
+  });
+  it('T18 T19 creates an estimate and initial subtask and supports inline completion and removal', async () => {
+    renderToday();
+    fireEvent.click(screen.getByRole('button', { name: 'Task' }));
+    fireEvent.click(screen.getByText('Details'));
+    const change = (label: string, value: string) =>
+      fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    change('New task', 'Lab');
+    change('New task estimated effort (minutes)', '32');
+    change('New task initial subtask', 'Sketch');
+    fireEvent.click(screen.getByText('Add initial subtask'));
+    fireEvent.click(screen.getByText('Add task'));
+    fireEvent.click(screen.getByLabelText('Show subtasks for “Lab”'));
+    fireEvent.click(screen.getByLabelText('Mark subtask “Sketch” as complete'));
+    expect(screen.getByText(/32m estimated/)).toHaveTextContent('1/1');
+    fireEvent.click(screen.getByLabelText('Edit “Lab”'));
+    change('Subtask title', 'Diagram');
+    fireEvent.click(screen.getByLabelText('Remove subtask “Diagram”'));
+    fireEvent.click(screen.getByText('Save changes'));
+    await waitFor(() =>
+      expect(readStoredTasks().find((t) => t.title === 'Lab')?.subtasks).toEqual([]),
+    );
+  });
+});
+
+it('T20 completes children and keeps them complete after reopening', async () => {
+  localStorage.clear();
+  seedTasks([
+    {
+      id: 'parent',
+      title: 'Parent',
+      completed: false,
+      createdAt: 'now',
+      estimatedMinutes: 0,
+      subtasks: [{ id: 'child', title: 'Child', completed: false }],
+    },
+  ]);
+  renderToday();
+  fireEvent.click(screen.getByLabelText('Mark “Parent” as done'));
+  fireEvent.click(screen.getByLabelText('Mark “Parent” as incomplete'));
+  await waitFor(() =>
+    expect(readStoredTasks()[0]).toMatchObject({
+      completed: false,
+      subtasks: [{ completed: true }],
+    }),
+  );
 });

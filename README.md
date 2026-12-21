@@ -56,7 +56,7 @@ persisted Supabase session.**
 | **Semester templates**  | Reusable named weekly-timetable snapshots with preview and selective application                                                                          |
 | **Installable PWA**     | Standalone install, offline app shell, and explicit user-controlled app updates                                                                           |
 | **Search**              | `⌘K` palette across every entity and page                                                                                                                 |
-| **Local-first**         | Validated, versioned storage with cross-tab sync, JSON export/import, and a storage meter                                                                 |
+| **Local-first**         | Validated, versioned browser storage, updates across tabs in the same browser, manual ZIP backups and a storage meter                                     |
 
 ### Revision scheduling rules
 
@@ -122,11 +122,11 @@ Installation pre-caches only the app document, hashed JS/CSS, manifest, and publ
 localStorage, IndexedDB, backups, attachments, or other user data.
 
 Navigation and hashed public assets use the current build's cache first; the cache lookup ignores
-query strings and response `Vary` headers only for known static files. A new build is downloaded
-and staged in a waiting worker. StudyDesk checks for an update at app startup; the user must choose
-**Update app** before the new worker takes control and the page reloads. Activation removes the
-previous StudyDesk shell cache. Offline support requires the app shell to have been opened online
-once; if it was not cached, the browser receives an explanatory offline page rather than a blank app.
+query strings and response `Vary` headers only for known static files. A new build waits while the previous version is in use. Choose **Update app** to activate it
+and reload this tab, or **Later** to defer. Closing the old tabs also allows normal activation.
+One previous scoped generation can serve lazy assets in another open tab. Offline navigation
+requires a previously installed worker. If that worker cannot access the shell or network it
+returns an explanatory offline page. Authentication is still required for the workspace.
 
 ## Getting started
 
@@ -137,18 +137,18 @@ npm install
 npm run dev        # http://localhost:3000
 ```
 
-Requires Node.js 20.19+ or 22.12+.
+Use Node.js 22.12+ on the 22.x line, 24.x, or 26+. CI pins 22.24.0. The browser check uses Chrome or Chromium. Set `CHROME_PATH` for a nonstandard installation.
 
-| Script              | Purpose                                         |
-| ------------------- | ----------------------------------------------- |
-| `npm run dev`       | Dev server                                      |
-| `npm run build`     | Typecheck, then build to `dist/`                |
-| `npm run preview`   | Serve the production build                      |
-| `npm run typecheck` | `tsc --noEmit`                                  |
-| `npm run lint`      | ESLint (`jsx-a11y`, `react-hooks`)              |
-| `npm run format`    | Prettier, with Tailwind class sorting           |
-| `npm test`          | Unit + integration tests                        |
-| `npm run ci`        | Lint, format check, typecheck, tests, and build |
+| Script              | Purpose                                                              |
+| ------------------- | -------------------------------------------------------------------- |
+| `npm run dev`       | Dev server                                                           |
+| `npm run build`     | Typecheck, then build to `dist/`                                     |
+| `npm run preview`   | Serve the production build                                           |
+| `npm run typecheck` | `tsc --noEmit`                                                       |
+| `npm run lint`      | ESLint (`jsx-a11y`, `react-hooks`)                                   |
+| `npm run format`    | Prettier, with Tailwind class sorting                                |
+| `npm test`          | Unit + integration tests                                             |
+| `npm run ci`        | Lint, format check, typecheck, tests, build, artifact and PWA checks |
 
 ## Architecture
 
@@ -229,11 +229,13 @@ Target WCAG 2.2 AA. Concretely, and enforced in CI by `eslint-plugin-jsx-a11y`:
 
 ## Deployment
 
-GitHub Actions runs `lint → format:check → typecheck → test → build` on every push and PR, then
-deploys `main` to GitHub Pages. A failing check cannot reach production.
+GitHub Actions verifies pushes and pull requests targeting `main` or `master` and manual runs.
+Only non-PR runs on those two branches can upload and deploy. Run `npm run verify:dist` after
+building to check HTML policies and scan the artifact. The check uses the production Vite environment.
+Run `npm run verify:pwa` for isolated localhost builds and browser checks.
 
-`base` and the canonical/OG URLs derive from `GITHUB_REPOSITORY`, so the site keeps working if the
-repo is renamed or moved to a custom domain — override with `VITE_SITE_URL` in `.env.local`.
+The deployment path defaults to the repository path, or / for user sites. Set `VITE_BASE` for a
+different path and `VITE_SITE_URL` for a custom canonical URL with the same path.
 
 ## Tests
 

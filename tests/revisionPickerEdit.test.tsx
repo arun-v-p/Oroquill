@@ -1,3 +1,6 @@
+import { MATERIALS_KEY } from '../src/store/materials';
+import { dayKey } from '../src/lib/dates';
+import { addDays } from 'date-fns';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -32,7 +35,7 @@ async function createPlan(user: ReturnType<typeof userEvent.setup>) {
 describe('Revision plan editing and multiple sessions', () => {
   beforeEach(() => localStorage.clear());
 
-  it('edits plan title and exam date/time while keeping sessions', async () => {
+  it('T05 edits plan title and exam date/time while keeping sessions', async () => {
     const user = userEvent.setup();
     renderRevision();
     await createPlan(user);
@@ -158,7 +161,7 @@ describe('Revision plan editing and multiple sessions', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('confirms and deletes a plan with its sessions from persisted state', async () => {
+  it('T09 cancels, confirms and deletes a plan with its sessions from persisted state', async () => {
     const user = userEvent.setup();
     renderRevision();
     await createPlan(user);
@@ -172,7 +175,14 @@ describe('Revision plan editing and multiple sessions', () => {
       name: "Delete plan 'Physics Final' and its sessions?",
     });
     expect(confirm).toBeInTheDocument();
-    await user.click(within(confirm).getByRole('button', { name: 'Delete plan' }));
+    await user.click(within(confirm).getByRole('button', { name: 'Cancel' }));
+    expect(planRegion).toBeInTheDocument();
+    await user.click(within(editor).getByRole('button', { name: 'Delete plan' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: /Delete plan '/ })).getByRole('button', {
+        name: 'Delete plan',
+      }),
+    );
 
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Physics Final' })).not.toBeInTheDocument(),
@@ -267,4 +277,127 @@ describe('Revision custom date/time picker', () => {
       screen.queryByRole('dialog', { name: 'Revision session date and time picker' }),
     ).not.toBeInTheDocument();
   });
+});
+
+describe('B3 scheduling', () => {
+  beforeEach(() => localStorage.clear());
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+  function begin(exam = '2030-12-20') {
+    renderRevision();
+    click('Plan');
+    change('Revision plan title', 'Study');
+    change('Revision exam at', exam + 'T10:00');
+  }
+  function subjects() {
+    localStorage.setItem(
+      MATERIALS_KEY,
+      JSON.stringify({
+        v: 1,
+        data: {
+          subjects: ['Math', 'Art'].map((name) => ({
+            name,
+            id: name,
+            createdAt: 'now',
+            updatedAt: 'now',
+          })),
+          files: [],
+          folders: [],
+        },
+      }),
+    );
+  }
+  it('T01 T05 T06 persists manual plans and refuses an exam before a session', async () => {
+    const view = renderRevision();
+    await createPlan(userEvent.setup());
+    await waitFor(() =>
+      expect(localStorage.getItem(KEYS.revisionPlans)).toContain('Physics Final'),
+    );
+    view.unmount();
+    renderRevision();
+    click('Edit');
+    change('Edit exam date and time', '2030-12-09T10:00');
+    click('Save plan');
+    expect(screen.getByRole('alert')).toHaveTextContent(/Move sessions/);
+  });
+  it.each([
+    ['2000-01-01', '10:00'],
+    ['2030-12-20', '09:00'],
+    ['2030-12-19', '21:30'],
+    ['2030-12-19', ''],
+  ])('T02 rejects %s %s', (date, time) => {
+    begin();
+    change('Revision session date', date);
+    change('Revision session time', time);
+    click('Create plan');
+    expect(screen.getByRole('alert')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Study' })).toBeNull();
+  });
+  it('T03 saves generated sessions with subject associations', async () => {
+    subjects();
+    begin();
+    fireEvent.click(screen.getByLabelText('Math'));
+    fireEvent.click(screen.getByLabelText('Art'));
+    click('Create plan');
+    await waitFor(() =>
+      expect(localStorage.getItem(KEYS.revisionPlans)).toContain('"subjectId":"Art"'),
+    );
+    expect(
+      JSON.parse(localStorage.getItem(KEYS.revisionPlans)!).data[0].sessions.map(
+        (s: { subjectId: string }) => s.subjectId,
+      ),
+    ).toEqual(['Math', 'Art']);
+  });
+  it('T04 refuses partial automatic schedules', () => {
+    subjects();
+    begin(dayKey(addDays(new Date(), 1)));
+    fireEvent.click(screen.getByLabelText('Math'));
+    fireEvent.click(screen.getByLabelText('Art'));
+    click('Create plan');
+    expect(screen.getByRole('alert')).toHaveTextContent(/separate study day/);
+    expect(screen.queryByRole('region', { name: 'Study' })).toBeNull();
+  });
+  it('T07 T08 reopens sessions and undoes deletion without replacing a newer plan title', async () => {
+    renderRevision();
+    await createPlan(userEvent.setup());
+    click('Complete');
+    click('Undo');
+    expect(screen.getByText('Scheduled')).toBeVisible();
+    click('Delete Physics Final session');
+    click('Edit');
+    change('Edit plan title', 'Changed');
+    click('Save plan');
+    click('Undo');
+    expect(screen.getByRole('region', { name: 'Changed' })).toHaveTextContent('10:00');
+  });
+});
+
+it('B4 T34 T40 moves by week, cancels the draft and restores focus on OK or Escape', async () => {
+  const user = userEvent.setup();
+  const values: string[] = [];
+  render(
+    <RevisionDateTimePicker
+      labelPrefix="Test"
+      date="2030-12-10"
+      time="09:00"
+      onChange={({ date }) => values.push(date)}
+    />,
+  );
+  const trigger = screen.getByRole('button', { name: 'Open Test picker' });
+  await user.click(trigger);
+  expect(screen.getByRole('button', { name: 'Select 10 December 2030' })).toHaveFocus();
+  await user.keyboard('{ArrowDown} ');
+  expect(screen.getByRole('button', { name: 'Select 17 December 2030' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  expect(values).toHaveLength(0);
+  await user.click(trigger);
+  await user.keyboard('{ArrowRight} ');
+  await user.click(screen.getByRole('button', { name: 'OK' }));
+  expect(values).toEqual(['2030-12-11']);
+  expect(trigger).toHaveFocus();
 });

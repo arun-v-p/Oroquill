@@ -154,7 +154,13 @@ describe('SyncCard authentication startup', () => {
   it('imports guest data only after the account holder confirms the merge', async () => {
     const user = userEvent.setup();
     const guestStorage = storageForProfile(null);
-    guestStorage.setItem(KEYS.tasks, JSON.stringify({ v: 2, data: [{ id: 'guest-task' }] }));
+    guestStorage.setItem(
+      KEYS.tasks,
+      JSON.stringify({
+        v: 2,
+        data: [{ id: 'guest-task', title: 'Review notes', completed: false }],
+      }),
+    );
     render(
       <AccountProfileProvider>
         <SyncCard />

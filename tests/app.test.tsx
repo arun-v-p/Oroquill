@@ -1,3 +1,6 @@
+import { setActiveStorageProfile } from '../src/lib/safeStorage';
+import { Modal } from '../src/components/ui/Modal';
+import { waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -447,4 +450,231 @@ describe('theme', () => {
     await user.click(screen.getByRole('button', { name: 'Dark' }));
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
+});
+
+describe('B3 routed interactions', () => {
+  it('T17 propagates a new timetable entry to Today and Calendar', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await openPlan(user);
+    await openDestination(user, 'Timetable');
+    await user.click(await screen.findByRole('button', { name: 'Class' }));
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Shared lecture' } });
+    await user.click(screen.getByRole('button', { name: 'Add class' }));
+    await openSection(user, 'Today');
+    expect(await screen.findByRole('img', { name: /Shared lecture/ })).toBeVisible();
+    await openPlan(user);
+    expect((await screen.findAllByText('Shared lecture')).length).toBeGreaterThan(0);
+  });
+  it('T27 retains a running session across routes and ignores Space on Today', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await openSection(user, 'Study');
+    await heading(/^focus timer$/i);
+    await user.click(screen.getByRole('button', { name: '15/3' }));
+    await user.click(screen.getByRole('button', { name: 'Start' }));
+    await openSection(user, 'Today');
+    await heading(/stay on track today/i);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    await openSection(user, 'Study');
+    await heading(/^focus timer$/i);
+    expect(screen.getByRole('button', { name: 'Pause' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '15/3' })).toHaveAttribute('aria-pressed', 'true');
+  });
+  it('T43 T47 opens with either modifier and navigates to the selected note without a query URL', async () => {
+    loadSampleTerm('replace', true);
+    render(<App />);
+    await heading(/stay on track today/i);
+    for (const modifier of ['metaKey', 'ctrlKey']) {
+      fireEvent.keyDown(window, { key: 'k', [modifier]: true });
+      const input = screen.getByRole('combobox', { name: 'Search' });
+      fireEvent.change(input, { target: { value: 'absentXYZ' } });
+      fireEvent.keyDown(input, { key: 'ArrowDown' });
+      fireEvent.keyDown(input, { key: 'Enter' });
+      expect(screen.getByText(/No matches/)).toBeVisible();
+      if (modifier === 'metaKey') fireEvent.keyDown(window, { key: 'k', metaKey: true });
+    }
+    const input = screen.getByRole('combobox', { name: 'Search' });
+    fireEvent.change(input, { target: { value: 'Carnot cycle' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await heading('Carnot cycle — key relations');
+    expect(location.pathname).toBe('/notes');
+    expect(location.search).toBe('');
+  });
+});
+
+describe('B4 shell and overlays', () => {
+  it('T18 T20 T43 preserves the task draft under Escape in the account menu', async () => {
+    const user = userEvent.setup();
+    setActiveStorageProfile(auth.session.user.id);
+    loadSampleTerm('replace', true);
+    render(<App />);
+    await heading(/stay on track today/i);
+    const edit = screen.getAllByRole('button', { name: /^Edit “/ })[0]!;
+    await user.click(edit);
+    const input = screen.getByLabelText('Task title');
+    expect(input).toHaveFocus();
+    await user.type(input, ' draft');
+    await user.click(screen.getByRole('button', { name: /^Account:/ }));
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect((input as HTMLInputElement).value).toContain('draft');
+    await user.click(input);
+    await user.keyboard('{Escape}');
+    expect(edit).toHaveFocus();
+  });
+  it.each([
+    [390, 844, 'T25 T28'],
+    [1280, 800, 'T29'],
+    [1920, 1080, 'T30'],
+    [320, 800, 'T31'],
+  ])('%i x %i %s keeps all spaces and skip target in the same shell', async (width, height) => {
+    vi.stubGlobal('innerWidth', width);
+    vi.stubGlobal('innerHeight', height);
+    try {
+      render(<App />);
+      await heading(/stay on track today/i);
+      expect(
+        within(screen.getByRole('navigation', { name: 'Main' })).getAllByRole('link'),
+      ).toHaveLength(5);
+      expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveAttribute(
+        'href',
+        '#' + screen.getByRole('main').id,
+      );
+      expect(screen.getByRole('region', { name: 'Daily schedule' })).toHaveAttribute(
+        'tabindex',
+        '0',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('T26 T27 T35 T37 T38 exposes named controls and current spaces across all ten routes', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await user.tab();
+    expect(screen.getByRole('link', { name: 'Skip to main content' })).toHaveFocus();
+    for (const [space, paths] of Object.entries({
+      Today: ['today'],
+      Plan: ['calendar', 'deadlines', 'timetable', 'exams'],
+      Study: ['timer', 'revision'],
+      Library: ['notes', 'materials'],
+      You: ['settings'],
+    })) {
+      await openSection(user, space);
+      for (const [i, path] of paths.entries()) {
+        if (i) await openDestination(user, path);
+        await within(screen.getByRole('navigation', { name: 'Main' })).findByRole(
+          'link',
+          { name: space, current: 'page' },
+          { timeout: ROUTE_LOAD_TIMEOUT },
+        );
+        expect(location.pathname).toBe('/' + path);
+        expect(
+          within(screen.getByRole('navigation', { name: 'Main' })).getByRole('link', {
+            current: 'page',
+          }),
+        ).toHaveTextContent(space);
+        if (paths.length > 1)
+          await waitFor(
+            () =>
+              expect(
+                within(screen.getByRole('navigation', { name: 'Section navigation' })).getByRole(
+                  'link',
+                  { current: 'page' },
+                ),
+              ).toHaveAttribute('href', '/' + path),
+            { timeout: ROUTE_LOAD_TIMEOUT },
+          );
+        if (path === 'timer') {
+          await user.click(await screen.findByText('Custom'));
+          expect(screen.getByLabelText('Custom focus minutes')).toBeEnabled();
+        }
+      }
+    }
+  });
+  it('T42 wraps modal focus and restores the invoking link', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    const link = screen.getByRole('link', { name: 'Study' });
+    link.focus();
+    await user.keyboard('{Control>}k{/Control}');
+    const box = screen.getByRole('combobox', { name: 'Search' });
+    expect(box).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('button', { name: 'Close dialog' })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(box).toHaveFocus();
+    await user.keyboard('{Escape}');
+    expect(link).toHaveFocus();
+    expect(document.body.style.overflow).not.toBe('hidden');
+  });
+  it('T47 T48 checks axe structure on the signed-in shell, menus, forms and palette', async () => {
+    const axe = (await import('axe-core')).default;
+    const scan = async () => {
+      const result = await axe.run(document.body, {
+        runOnly: {
+          type: 'rule',
+          values: [
+            'aria-required-parent',
+            'aria-required-children',
+            'aria-valid-attr-value',
+            'aria-allowed-attr',
+            'button-name',
+            'label',
+            'nested-interactive',
+            'aria-dialog-name',
+            'aria-input-field-name',
+          ],
+        },
+      });
+      expect(result.violations.map((v) => [v.id, v.nodes.map((n) => n.target)])).toEqual([]);
+    };
+    const user = userEvent.setup();
+    render(<App />);
+    await heading(/stay on track today/i);
+    await openSection(user, 'You');
+    await heading('Settings');
+    for (const name of ['Dark', 'Light']) {
+      await user.click(screen.getByRole('button', { name }));
+      await scan();
+    }
+    await user.click(screen.getByRole('button', { name: /^Account:/ }));
+    await scan();
+    await user.keyboard('{Escape}');
+    await user.keyboard('{Control>}k{/Control}');
+    await scan();
+  });
+});
+
+it('B4 T42 closes only the top dialog and restores focus in reverse order', async () => {
+  const user = userEvent.setup();
+  const closeOuter = vi.fn(),
+    closeInner = vi.fn();
+  const dialogs = (inner: boolean) => (
+    <>
+      <Modal open onClose={closeOuter} title="Outer">
+        <button>Open nested</button>
+      </Modal>
+      <Modal open={inner} onClose={closeInner} title="Inner">
+        <button>Done</button>
+      </Modal>
+    </>
+  );
+  const view = render(dialogs(false));
+  const trigger = screen.getByText('Open nested');
+  trigger.focus();
+  view.rerender(dialogs(true));
+  await user.keyboard('{Escape}');
+  expect(closeOuter).not.toHaveBeenCalled();
+  expect(closeInner).toHaveBeenCalledTimes(1);
+  view.rerender(dialogs(false));
+  expect(trigger).toHaveFocus();
+  expect(document.body.style.overflow).toBe('hidden');
+  await user.keyboard('{Escape}');
+  expect(closeOuter).toHaveBeenCalledTimes(1);
 });

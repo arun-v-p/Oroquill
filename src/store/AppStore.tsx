@@ -17,6 +17,7 @@ import {
 import { useCollection, usePersistentState } from './usePersistentState';
 import { ExamTimetableContext, useExamTimetableStore } from './examTimetable';
 import {
+  isValidSettings,
   isValidCalendarEvent,
   isValidDeadline,
   isValidExamNote,
@@ -182,6 +183,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = usePersistentState<Settings>({
     key: KEYS.settings,
     fallback: DEFAULT_SETTINGS,
+    validateItem: isValidSettings,
     onError: onStorageError,
   });
 
@@ -236,7 +238,18 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       tasks,
       deadlines,
       timetable,
-      notes,
+      // Legacy notes can omit fields used by the editor and search.
+      notes: {
+        ...notes,
+        items: notes.items.map((note) => ({
+          ...note,
+          content: note.content ?? '',
+          tags: note.tags ?? [],
+          pinned: note.pinned ?? false,
+          createdAt: note.createdAt ?? '',
+          updatedAt: note.updatedAt ?? '',
+        })),
+      },
       planner,
       revisionPlans,
       calendarEvents,

@@ -77,7 +77,7 @@ beforeEach(() => {
   setActiveStorageProfile(null);
 });
 
-describe('account popover keyboard behavior', () => {
+describe('B4 T13 T14 T15 T18 T22 account popover keyboard behavior', () => {
   it('opens the Topbar menu with Enter and Space, moves focus, and returns focus on Escape', async () => {
     const user = userEvent.setup();
     renderTopbar();
@@ -182,7 +182,7 @@ describe('account popover keyboard behavior', () => {
   });
 });
 
-describe('unconfigured sign-out feedback', () => {
+describe('B4 T23 T44 unconfigured sign-out feedback', () => {
   it('reports a warning from the Topbar instead of silently succeeding', async () => {
     mocks.current = null;
     const user = userEvent.setup();
@@ -211,5 +211,78 @@ describe('unconfigured sign-out feedback', () => {
     expect(screen.getByRole('menu', { name: 'Account menu' })).toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
     expect(mocks.signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe.each([
+  ['top', renderTopbar],
+  ['standalone', renderAccountMenu],
+] as const)('B4 %s', (_, mount) => {
+  it('T13 T14 T15 T24 opens at either end, wraps and describes the account outside menu items', async () => {
+    const user = userEvent.setup();
+    mount();
+    const trigger = await screen.findByRole('button', { name: /^Account:/ });
+    expect(trigger).not.toHaveAttribute('aria-controls');
+    trigger.focus();
+    await user.keyboard('{ArrowUp}');
+    const menu = screen.getByRole('menu');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(menu).toHaveAccessibleDescription(/popover@example.com/);
+    expect(menu.querySelector('p')).toBeNull();
+    expect(items.every((i) => i.tabIndex === -1)).toBe(true);
+    expect(items[items.length - 1]).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(items[0]).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(items[items.length - 1]).toHaveFocus();
+    await user.keyboard('{Home}');
+    expect(items[0]).toHaveFocus();
+    await user.keyboard('{Escape}{ArrowDown}');
+    expect(screen.getAllByRole('menuitem')[0]).toHaveFocus();
+  });
+  it.each([false, true])('T16 T17 leaves the menu on Tab (shift %s)', async (shift) => {
+    const user = userEvent.setup();
+    mount();
+    const trigger = await screen.findByRole('button', { name: /^Account:/ });
+    await user.click(trigger);
+    await user.tab({ shift });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(trigger).not.toHaveFocus();
+  });
+  it('T19 closes on external focus and pointer without grabbing focus', async () => {
+    const user = userEvent.setup();
+    mount();
+    render(<button>Outside</button>);
+    const trigger = await screen.findByRole('button', { name: /^Account:/ });
+    const outside = screen.getByText('Outside');
+    await user.click(trigger);
+    outside.focus();
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await user.click(trigger);
+    await user.click(outside);
+    expect(outside).toHaveFocus();
+    expect(screen.queryByRole('menu')).toBeNull();
+  });
+  it('T21 T22 T23 keeps focus during pending global logout and rejection', async () => {
+    let reject!: (reason: Error) => void;
+    mocks.signOut.mockImplementationOnce(
+      () =>
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+    );
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole('button', { name: /^Account:/ }));
+    await user.keyboard('{End}{Enter}{Enter}');
+    expect(mocks.signOut).toHaveBeenCalledTimes(1);
+    expect(mocks.signOut).toHaveBeenCalledWith({ scope: 'global' });
+    const item = screen.getByRole('menuitem', { name: 'Log out of all devices' });
+    expect(item).toHaveFocus();
+    expect(item).toHaveAttribute('aria-disabled', 'true');
+    reject(new Error('Sign-out rejected'));
+    expect(await screen.findByText('Sign-out rejected')).toBeVisible();
+    expect(item).toHaveFocus();
+    expect(item).toHaveAttribute('aria-disabled', 'false');
   });
 });

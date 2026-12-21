@@ -68,6 +68,15 @@ describe('semester timetable templates', () => {
     expect(template.timetable).toHaveLength(2);
   });
 
+  it('T40 snapshots and appends legacy classes without optional room or note fields', () => {
+    const legacy = JSON.parse(JSON.stringify({ ...entries[0], room: undefined, note: undefined }));
+    const template = createSemesterTemplate('fall', 'Fall', [legacy, entries[1]!]);
+    expect(template.timetable[0]).toMatchObject({ room: '', note: '' });
+    expect(
+      applySemesterTemplate(template, [legacy], [0, 1], 'append', () => 'fresh'),
+    ).toMatchObject({ added: 1, skippedDuplicates: 1 });
+    expect(legacy).not.toHaveProperty('note');
+  });
   it('accepts a stored template shape suitable for backup round-tripping', () => {
     const template: SemesterTemplate = createSemesterTemplate(
       'template-1',

@@ -85,3 +85,11 @@ describe('validatePublishableKey', () => {
     if (!verdict.ok) expect(verdict.reason).not.toContain(secret);
   });
 });
+
+it.each([
+  'https://user:password@project.supabase.co',
+  'https://project.supabase.co:9999',
+  'https://project.supabase.co:443',
+])('T14 rejects decorated project origins %s', (url) => {
+  expect(validateSupabaseUrl(url).ok).toBe(false);
+});

@@ -150,8 +150,9 @@ export function PrivacyPolicyPage() {
           A complete ZIP backup is created in your browser and downloaded for you to store. It
           contains local records, Study Materials metadata, and attachment files. Its SHA-256
           digests help detect changes to archive contents; they are integrity checks, not
-          encryption. Older JSON backups contain metadata only. You can merge a backup into the
-          active local profile or replace its contents. Keep exported files private and secure.
+          encryption. Older JSON backups contain records without attachment files. Merge keeps
+          existing records with matching IDs. Replace overwrites the active local profile’s records
+          and, for ZIP backups, its attachments. Keep exported files private and secure.
         </p>
       </PolicySection>
 

@@ -1,0 +1,223 @@
+[
+  {
+    "scope": "tasks",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "completed": false,
+      "createdAt": "2024-02-29T10:00:00Z",
+      "estimatedMinutes": 5,
+      "subtasks": []
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "deadlines",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "subject": "x",
+      "description": "x",
+      "dueDate": "2024-02-29",
+      "dueTime": "",
+      "priority": "low",
+      "completed": false,
+      "createdAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "timetable",
+    "key": "a",
+    "payload": {
+      "day": 1,
+      "startTime": "10:00",
+      "endTime": "10:00",
+      "subject": "x",
+      "room": "x",
+      "note": "x",
+      "id": "a"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "notes",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "content": "x",
+      "tags": [],
+      "pinned": false,
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "planner",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "date": "2024-02-29",
+      "title": "x",
+      "description": "x",
+      "category": "academic"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "revision_plans",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "examAt": "2024-02-29T10:00",
+      "subjectIds": ["s"],
+      "materialIds": [],
+      "targetSessionMinutes": 30,
+      "status": "active",
+      "sessions": [],
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "calendar_events",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "description": "x",
+      "location": "x",
+      "startDate": "2024-02-29",
+      "endDate": "2024-02-29",
+      "allDay": true,
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "semester_templates",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "name": "x",
+      "timetable": [],
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "study_resources",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "title": "x",
+      "url": "https://example.org:8080/x?q=y",
+      "description": "x",
+      "subject": "x",
+      "category": "x",
+      "tags": [],
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "exam_timetable",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "subject": "x",
+      "date": "2024-02-29",
+      "startTime": "10:00",
+      "endTime": "10:00",
+      "room": "x",
+      "note": "x",
+      "validFrom": "2024-02-29",
+      "validUntil": "2024-02-29"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "exam_notes",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "examId": null,
+      "text": "x",
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "material_subjects",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "name": "x",
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "material_folders",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "subjectId": "a",
+      "parentFolderId": null,
+      "name": "x",
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "material_files",
+    "key": "a",
+    "payload": {
+      "id": "a",
+      "subjectId": "a",
+      "folderId": null,
+      "name": "x",
+      "kind": "pdf",
+      "mimeType": "x",
+      "sizeBytes": 1,
+      "lastModified": 1,
+      "createdAt": "2024-02-29T10:00:00Z",
+      "updatedAt": "2024-02-29T10:00:00Z"
+    },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "calendar_breaks",
+    "key": "a",
+    "payload": { "id": "a", "title": "x", "startDate": "2024-02-29", "endDate": "2024-02-29" },
+    "invalid": { "id": "\u00a0" }
+  },
+  {
+    "scope": "focus_sessions",
+    "key": "abcdef01-1234-4567-8901-123456789012",
+    "payload": {
+      "completedAt": "2024-02-29T10:00:00Z",
+      "localDay": "2024-02-29",
+      "focusSeconds": 60
+    },
+    "invalid": { "localDay": "0000-01-01" }
+  },
+  {
+    "scope": "preference",
+    "key": "theme",
+    "payload": { "value": "dark" },
+    "invalid": { "value": "other" }
+  }
+]

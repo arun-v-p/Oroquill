@@ -1,3 +1,5 @@
+import { InlineDialog } from '../components/ui/Modal';
+import { SearchTarget } from '../components/SearchPalette';
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { format } from 'date-fns';
 import { useStore } from '../store/AppStore';
@@ -6,7 +8,8 @@ import { dayKey, isResolvableDayKey, isValidDayKey, toMinutes } from '../lib/dat
 import { createId } from '../lib/id';
 import { deadlineStatus, sortDeadlines } from '../lib/status';
 import { selectActiveDeadlines } from '../store/selectors';
-import { entriesForDay, nowMinutes } from '../features/timetable/layout';
+import { classPause } from '../features/calendar/coverage';
+import { layoutWeek, entriesForDay, nowMinutes, nowLinePx } from '../features/timetable/layout';
 import {
   completedSubtasks,
   isValidMinutes,
@@ -38,7 +41,7 @@ const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS;
  */
 export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
   const now = useNow(60_000);
-  const { tasks, deadlines, timetable, newTask, toast } = useStore();
+  const { tasks, deadlines, timetable, newTask, toast, settings, calendarEvents } = useStore();
   const [dayOffset, setDayOffset] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
@@ -68,35 +71,15 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       setEditError(null);
       return;
     }
-    if (
-      current.title !== editing.title ||
-      current.dueDate !== editing.dueDate ||
-      current.estimatedMinutes !== editing.estimatedMinutes ||
-      current.actualFocusMinutes !== editing.actualFocusMinutes ||
-      JSON.stringify(current.subtasks) !== JSON.stringify(editing.subtasks)
-    ) {
-      setEditing(current);
-      setEditTitle(current.title);
-      setEditDueDate(current.dueDate ?? '');
-      setEditEstimated(current.estimatedMinutes > 0 ? String(current.estimatedMinutes) : '');
-      setEditActual(current.actualFocusMinutes != null ? String(current.actualFocusMinutes) : '');
-      setEditSubtasks(current.subtasks);
-      setSubtaskDraft('');
-      setEditError(null);
+    // Keep the draft intact while a linked session updates the stored total.
+    if (current.actualFocusMinutes !== editing.actualFocusMinutes) {
+      setEditActual((value) =>
+        value === String(editing.actualFocusMinutes ?? '')
+          ? String(current.actualFocusMinutes ?? '')
+          : value,
+      );
     }
   }, [normalizedTasks, editing]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setEditing(null);
-        setEditError(null);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [editing]);
 
   const today = useMemo(() => {
     const date = new Date(now);
@@ -111,7 +94,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () =>
       normalizedTasks
         .filter((task) => !task.completed)
-        .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
+        .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? '')),
     [normalizedTasks],
   );
   const completedTasks = useMemo(
@@ -123,7 +106,10 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     const completedAt = new Date(task.completedAt);
     return !Number.isNaN(completedAt.getTime()) && dayKey(completedAt) === todayKey;
   }).length;
-  const total = openTasks.length + completedToday;
+  const dailyOpen = openTasks.filter(
+    (task) => task.dueDate === todayKey || (!task.dueDate && isViewingToday),
+  );
+  const total = dailyOpen.length + completedToday;
   const percent = total === 0 ? 0 : Math.round((completedToday / total) * 100);
   const allGoalsDone = total > 0 && completedToday === total;
   const goalRingOffset = GOAL_RING_CIRCUMFERENCE * (1 - (total === 0 ? 0 : completedToday / total));
@@ -140,21 +126,41 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () => sortDeadlines(selectActiveDeadlines(deadlines.items)).slice(0, 5),
     [deadlines.items],
   );
-  const classes = useMemo(
-    () => entriesForDay(timetable.items, today.getDay()),
-    [timetable.items, today],
+  const pause = classPause(
+    today,
+    settings.calendarBreaks,
+    calendarEvents.items,
+    settings.secondFourthSaturdayOff,
   );
+  const {
+    entries: classes,
+    startHour,
+    endHour,
+  } = useMemo(
+    () =>
+      layoutWeek(pause ? [] : entriesForDay(timetable.items, today.getDay()), 0, {
+        minStart: 8,
+        maxEnd: 20,
+      }),
+    [pause, timetable.items, today],
+  );
+  const hours = endHour - startHour;
+  const marker = isViewingToday
+    ? nowLinePx(startHour, endHour, 100 / hours, nowMinutes(now))
+    : null;
   const currentMinutes = nowMinutes(now);
   const nextClass = useMemo(() => {
-    if (!isViewingToday) return classes[0] ?? null;
+    if (!isViewingToday) return todayKey > realTodayKey ? (classes[0] ?? null) : null;
     return (
       classes.find((entry) => {
         const cutoff = toMinutes(entry.endTime) ?? toMinutes(entry.startTime);
         return cutoff == null || cutoff > currentMinutes;
       }) ?? null
     );
-  }, [classes, isViewingToday, currentMinutes]);
-  const laneHeight = Math.max(156, classes.length * 52);
+  }, [classes, isViewingToday, currentMinutes, todayKey, realTodayKey]);
+  const inClass =
+    nextClass && isViewingToday && currentMinutes >= (toMinutes(nextClass.startTime) ?? 1440);
+  const laneHeight = Math.max(156, ...classes.map((entry) => entry.lanes * 52));
 
   const resetAddForm = (defaultDueDate = todayKey) => {
     setDraft('');
@@ -292,12 +298,29 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       closeEdit();
       return;
     }
+    if (
+      current.actualFocusMinutes !== editing.actualFocusMinutes &&
+      actualValue !== current.actualFocusMinutes
+    ) {
+      setEditError(
+        'Recorded focus changed to ' +
+          (current.actualFocusMinutes ?? 0) +
+          ' minutes. Review the new total before saving again.',
+      );
+      setEditing({ ...editing, actualFocusMinutes: current.actualFocusMinutes });
+      return;
+    }
     tasks.update(editing.id, {
-      title: trimmedTitle,
-      dueDate: trimmedDueDate || undefined,
-      estimatedMinutes: estimateValue,
+      title: trimmedTitle === editing.title ? current.title : trimmedTitle,
+      dueDate:
+        trimmedDueDate === (editing.dueDate ?? '') ? current.dueDate : trimmedDueDate || undefined,
+      estimatedMinutes:
+        estimateValue === editing.estimatedMinutes ? current.estimatedMinutes : estimateValue,
       actualFocusMinutes: actualValue,
-      subtasks: editSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
+      subtasks:
+        JSON.stringify(editSubtasks) === JSON.stringify(editing.subtasks)
+          ? current.subtasks
+          : editSubtasks.map((subtask) => ({ ...subtask, title: subtask.title.trim() })),
     });
     closeEdit();
     toast({ message: 'Task updated', tone: 'success' });
@@ -317,6 +340,11 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
 
   return (
     <>
+      <SearchTarget
+        reveal={({ id, kind }) => {
+          if (kind === 'task') setExpandedTaskIds((prev) => ({ ...prev, [id]: true }));
+        }}
+      />
       <div className="hero">
         <div>
           <div className="eb">Your daily plan</div>
@@ -390,8 +418,8 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
             }
           }}
         />
-        <Add label="Note" to="/notes" />
-        <Add label="Deadline" to="/deadlines" />
+        <Add label="Note" to="/notes?compose=1" />
+        <Add label="Deadline" to="/deadlines?compose=1" />
         <Link className="pill" to="/timer">
           Start focus
         </Link>
@@ -557,53 +585,98 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
             </Link>
           }
         />
-        <div className="ax" aria-hidden="true">
-          {Array.from({ length: 13 }, (_, index) => {
-            const hour = 8 + index;
-            return (
-              <span key={index}>
-                {hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}
-              </span>
-            );
-          })}
-        </div>
-        {classes.length === 0 ? (
-          <p className="text-subtle py-1 text-sm">
-            No classes scheduled for {format(today, 'EEEE')}.{' '}
-            <Link to="/timetable" style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}>
-              Add a class in Timetable
-            </Link>
-          </p>
-        ) : (
-          <div className="lane" style={{ '--h': `${laneHeight}px` } as CSSProperties}>
-            {classes.map((entry, index) => {
-              const start = toMinutes(entry.startTime) ?? 8 * 60;
-              const leftPct = Number(
-                Math.min(91.667, Math.max(0, ((start - 480) / 720) * 100)).toFixed(3),
-              );
-              return (
-                <div
-                  key={entry.id}
-                  className="tk"
-                  style={{
-                    left: `${leftPct}%`,
-                    top: `${index * 52}px`,
-                    maxWidth: `calc(100% - ${leftPct}%)`,
-                  }}
+        {/* Horizontal scrolling must be reachable without a pointer. */}
+        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
+        <div role="region" aria-label="Daily schedule" tabIndex={0} style={{ overflowX: 'auto' }}>
+          <div style={{ minWidth: hours * 54 }}>
+            <div className="ax" aria-hidden="true" style={{ position: 'relative', height: 18 }}>
+              {Array.from({ length: hours + 1 }, (_, index) => {
+                const hour = (startHour + index) % 24;
+                return (
+                  <span
+                    key={index}
+                    style={{
+                      position: 'absolute',
+                      left: `${(index * 100) / hours}%`,
+                      transform:
+                        index === 0
+                          ? 'none'
+                          : index === hours
+                            ? 'translateX(-100%)'
+                            : 'translateX(-50%)',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}
+                  </span>
+                );
+              })}
+            </div>
+            {classes.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">
+                No classes scheduled for {format(today, 'EEEE')}. {pause && <span>{pause} · </span>}
+                <Link
+                  to="/timetable"
+                  style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}
                 >
-                  <Icon name="book" />
-                  <span className="tk-label">{entry.subject}</span>
-                  <Chip tone="lo">Class</Chip>
-                </div>
-              );
-            })}
+                  Add a class in Timetable
+                </Link>
+              </p>
+            ) : (
+              <div
+                className="lane"
+                style={{ '--h': `${laneHeight}px`, '--s': `${100 / hours}%` } as CSSProperties}
+              >
+                {marker !== null && (
+                  <div
+                    role="img"
+                    aria-label={`Current time ${format(now, 'HH:mm')}`}
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      bottom: 0,
+                      left: `${marker}%`,
+                      borderLeft: '2px solid var(--sd-danger)',
+                      zIndex: 1,
+                      pointerEvents: 'none',
+                    }}
+                  />
+                )}
+                {classes.map((entry) => {
+                  const duration = toMinutes(entry.endTime)! - toMinutes(entry.startTime)!;
+                  const label = `${entry.subject} · ${entry.startTime}–${entry.endTime}`;
+                  return (
+                    <div
+                      key={entry.id}
+                      className="tk"
+                      role="img"
+                      title={label}
+                      aria-label={label}
+                      style={{
+                        left: `${(entry.topMin / (hours * 60)) * 100}%`,
+                        width: `${(duration / (hours * 60)) * 100}%`,
+                        top: `${entry.lane * 52}px`,
+                        minWidth: 0,
+                        boxSizing: 'border-box',
+                        paddingInline: duration < hours * 12 ? 3 : undefined,
+                      }}
+                    >
+                      {duration >= hours * 12 && <Icon name="book" />}
+                      <span className="tk-label">{entry.subject}</span>
+                      {duration >= hours * 16 && <Chip tone="lo">Class</Chip>}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
-        )}
+        </div>
       </Panel>
 
       <div className="g3" style={{ marginTop: 16, gridTemplateColumns: '1fr 1fr 1fr' }}>
         <section className="gl m1">
           <div className="ct">Deep Work Time</div>
+          <small className="eb">All-time task focus</small>
           <Link
             className="pb"
             to="/timer"
@@ -623,7 +696,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
           </span>
         </section>
         <section className="gl m4">
-          <div className="ct">Next up</div>
+          <div className="ct">{inClass ? 'In class' : 'Next up'}</div>
           <div style={{ fontSize: 22, marginTop: 16 }}>
             {nextClass?.subject ?? 'Nothing scheduled'}
           </div>
@@ -633,7 +706,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
               : 'Your next class will appear here'}
           </div>
           <div className="val" style={{ fontSize: 30 }}>
-            {nextClass ? 'Up next' : '—'}
+            {inClass ? 'In progress' : nextClass ? 'Up next' : '—'}
           </div>
         </section>
       </div>
@@ -642,9 +715,9 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         <Panel>
           <h3>Priority tasks</h3>
           {editing && (
-            <aside
+            <InlineDialog
               className="dw"
-              role="dialog"
+              onDismiss={closeEdit}
               aria-label="Edit task"
               style={{ marginTop: 12, marginBottom: 14 }}
             >
@@ -803,7 +876,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                   Cancel
                 </Pill>
               </p>
-            </aside>
+            </InlineDialog>
           )}
           {openTasks.length === 0 ? (
             <p className="text-subtle py-1 text-sm">No open tasks.</p>
@@ -818,7 +891,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                   ? taskWorkloadLabel(task)
                   : 'No estimate';
               return (
-                <div key={task.id}>
+                <div data-search-row={'task:' + task.id} key={task.id}>
                   <div className="rw">
                     <input
                       type="checkbox"
@@ -906,7 +979,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                 Completed tasks ({completedTasks.length})
               </summary>
               {completedTasks.map((task) => (
-                <div className="rw" key={task.id}>
+                <div className="rw" data-search-row={'task:' + task.id} key={task.id}>
                   <input
                     type="checkbox"
                     checked

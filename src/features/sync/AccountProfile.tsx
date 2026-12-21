@@ -1,6 +1,11 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { setActiveStorageProfile, type StorageProfileId } from '../../lib/safeStorage';
+import { recoverRestore, withRestoreLock } from '../../store/backup';
+import {
+  flushProfile,
+  setActiveStorageProfile,
+  type StorageProfileId,
+} from '../../lib/safeStorage';
 import { supabase } from '../../lib/supabase';
 
 interface AccountProfileValue {
@@ -43,6 +48,14 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
         return;
       }
       const nextRevision = ++revision.current;
+      if (selectedProfile.current !== undefined) {
+        try {
+          flushProfile(selectedProfile.current);
+        } catch {
+          setProfileState({ status: 'error', message: 'Unable to save pending edits.' });
+          return;
+        }
+      }
       setProfileState({ status: 'loading' });
       setTransition({ revision: nextRevision, session });
     };
@@ -78,17 +91,23 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!transition || transition.revision !== revision.current) return;
     const profileId = transition.session?.user.id ?? null;
-    try {
+    let cancelled = false;
+    void withRestoreLock(profileId, async () => {
+      if (cancelled || transition.revision !== revision.current) return;
+      recoverRestore(profileId);
       setActiveStorageProfile(profileId);
       selectedProfile.current = profileId;
       setProfileState({ status: 'ready', session: transition.session });
-    } catch (error) {
+    }).catch((error: unknown) => {
       setProfileState({
         status: 'error',
         message:
           error instanceof Error ? error.message : 'Could not safely select the local profile.',
       });
-    }
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [transition]);
 
   if (profileState.status === 'loading') {

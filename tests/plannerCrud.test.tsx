@@ -1,4 +1,4 @@
-import { addMonths, format } from 'date-fns';
+import { addDays, addMonths, format } from 'date-fns';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -43,13 +43,13 @@ describe('Planner entry CRUD', () => {
     localStorage.clear();
   });
 
-  it('creates a planner entry, updates state, and persists across refresh', async () => {
+  it('T14 creates a planner entry, updates state, and persists across refresh', async () => {
     const user = userEvent.setup();
     const today = new Date();
     const todayStr = dayKey(today);
 
     const view = renderCalendar();
-    await user.click(screen.getByRole('button', { name: 'Event' }));
+    await user.click(screen.getByRole('button', { name: 'Planner entry' }));
 
     const dialog = screen.getByRole('dialog', { name: 'Add planner entry' });
     expect(within(dialog).getByLabelText('Date')).toHaveValue(todayStr);
@@ -88,7 +88,7 @@ describe('Planner entry CRUD', () => {
     const user = userEvent.setup();
     renderCalendar();
 
-    await user.click(screen.getByRole('button', { name: 'Event' }));
+    await user.click(screen.getByRole('button', { name: 'Planner entry' }));
     const dialog = screen.getByRole('dialog', { name: 'Add planner entry' });
 
     await user.type(within(dialog).getByLabelText('Title'), '   ');
@@ -224,4 +224,131 @@ describe('Planner entry CRUD', () => {
     expect(screen.queryByText('Evening workout')).not.toBeInTheDocument();
     expect(screen.getByText('Nothing scheduled for this day.')).toBeInTheDocument();
   });
+});
+
+describe('Calendar events', () => {
+  const today = dayKey(new Date());
+  const tomorrow = dayKey(addDays(new Date(), 1));
+  const event = {
+    id: 'e',
+    title: 'Workshop',
+    startDate: today,
+    endDate: tomorrow,
+    uid: 'source',
+    allDay: true,
+    category: 'Study',
+    description: '',
+    location: '',
+    createdAt: 'then',
+    updatedAt: 'then',
+  };
+  function setup(record = event) {
+    localStorage.setItem(KEYS.calendarEvents, JSON.stringify({ v: 2, data: [record] }));
+    renderCalendar();
+  }
+  const records = () => JSON.parse(localStorage.getItem(KEYS.calendarEvents) ?? '{}').data;
+  beforeEach(() => localStorage.clear());
+  it('T11 creates an event in Events and leaves Plans alone', async () => {
+    renderCalendar();
+    fireEvent.click(screen.getByRole('button', { name: 'Event' }));
+    fireEvent.change(screen.getByLabelText('Event title'), { target: { value: 'Workshop' } });
+    fireEvent.click(screen.getByText('Save event'));
+    expect(screen.getByRole('region', { name: 'Events' })).toHaveTextContent('Workshop');
+    await waitFor(() =>
+      expect(records()?.[0]).toMatchObject({ startDate: today, endDate: tomorrow, allDay: true }),
+    );
+    expect(readStoredPlanner()).toEqual([]);
+  });
+  it('T12 edits a timed event without losing imported identity', async () => {
+    setup();
+    fireEvent.click(screen.getByLabelText('Edit event Workshop'));
+    fireEvent.click(screen.getByLabelText('All day'));
+    fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '12:00' } });
+    fireEvent.change(screen.getByLabelText('End time'), { target: { value: '11:00' } });
+    fireEvent.click(screen.getByText('Save event'));
+    expect(screen.getByRole('alert')).toBeVisible();
+    fireEvent.change(screen.getByLabelText('End time'), { target: { value: '13:00' } });
+    fireEvent.click(screen.getByText('Save event'));
+    await waitFor(() =>
+      expect(records()[0]).toMatchObject({
+        uid: 'source',
+        category: 'Study',
+        id: 'e',
+        allDay: false,
+        startTime: '12:00',
+        endTime: '13:00',
+        createdAt: 'then',
+      }),
+    );
+  });
+  it('T13 confirms deletion and restores the event on Undo', () => {
+    setup();
+    fireEvent.click(screen.getByLabelText('Delete event Workshop'));
+    fireEvent.click(within(screen.getByRole('dialog')).getByText('Delete'));
+    expect(screen.queryByLabelText('Edit event Workshop')).toBeNull();
+    fireEvent.click(screen.getByText('Undo'));
+    expect(screen.getByLabelText('Edit event Workshop')).toBeVisible();
+  });
+  it('T15 filters the Events layer independently of Tasks', () => {
+    setup();
+    fireEvent.click(screen.getByLabelText('Tasks layer'));
+    expect(screen.getByLabelText('Edit event Workshop')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Events layer'));
+    expect(screen.queryByLabelText('Edit event Workshop')).toBeNull();
+  });
+  it('T16 excludes the all-day end', () => {
+    setup({ ...event, startDate: dayKey(addDays(new Date(), -1)), endDate: today });
+    expect(screen.queryByLabelText('Edit event Workshop')).toBeNull();
+  });
+  it('T17 resumes class on the exclusive holiday end', () => {
+    localStorage.setItem(
+      KEYS.timetable,
+      JSON.stringify([
+        {
+          id: 'c',
+          subject: 'Algebra',
+          day: new Date().getDay(),
+          startTime: '09:00',
+          endTime: '10:00',
+        },
+      ]),
+    );
+    setup({
+      ...event,
+      category: 'Holiday',
+      startDate: dayKey(addDays(new Date(), -1)),
+      endDate: today,
+    });
+    expect(screen.getByRole('region', { name: 'Classes' })).toHaveTextContent('Algebra');
+  });
+});
+
+it('T16 covers a legacy single-day record but excludes the timed midnight boundary', () => {
+  const today = dayKey(new Date());
+  const base = {
+    startDate: today,
+    endDate: today,
+    description: '',
+    location: '',
+    createdAt: 'then',
+    updatedAt: 'then',
+  };
+  localStorage.setItem(
+    KEYS.calendarEvents,
+    JSON.stringify([
+      { ...base, id: 'a', title: 'Legacy', allDay: true },
+      {
+        ...base,
+        id: 'b',
+        title: 'Late',
+        allDay: false,
+        startDate: dayKey(addDays(new Date(), -1)),
+        startTime: '22:00',
+        endTime: '00:00',
+      },
+    ]),
+  );
+  renderCalendar();
+  expect(screen.getByLabelText('Edit event Legacy')).toBeVisible();
+  expect(screen.queryByLabelText('Edit event Late')).toBeNull();
 });

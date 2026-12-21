@@ -8,6 +8,7 @@ import {
   Routes,
   useLocation,
 } from 'react-router-dom';
+import { TimerProvider } from './features/timer/TimerProvider';
 import { AppShell } from './components/layout/AppShell';
 import { AppStoreProvider } from './store/AppStore';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -16,6 +17,7 @@ import { useTheme } from './hooks/useTheme';
 import { useStore } from './store/AppStore';
 import { TodayPage } from './pages/TodayPage';
 import { AccountProfileProvider, useAccountProfile } from './features/sync/AccountProfile';
+import { SyncProvider } from './features/sync/SyncProvider';
 import { AuthLandingPage } from './pages/AuthLandingPage';
 
 /**
@@ -109,7 +111,9 @@ function ProfiledApp({ basename }: { basename: string }) {
   const { profileId } = useAccountProfile();
   return (
     <AppStoreProvider key={profileId ?? 'guest'}>
-      <ThemedApp basename={basename} />
+      <SyncProvider>
+        <ThemedApp basename={basename} />
+      </SyncProvider>
     </AppStoreProvider>
   );
 }
@@ -127,7 +131,13 @@ function ThemedApp({ basename }: { basename: string }) {
           <Route path="login" element={<AuthLandingPage />} />
           <Route path="/" element={<AuthLandingPage />} />
           <Route element={<RequireAuthentication />}>
-            <Route element={<AppShell />}>
+            <Route
+              element={
+                <TimerProvider>
+                  <AppShell />
+                </TimerProvider>
+              }
+            >
               <Route
                 path="today"
                 element={

@@ -19,7 +19,8 @@ export type SessionUpdateResult =
     };
 
 export type PlanUpdateResult =
-  { ok: true; plan: RevisionPlan } | { ok: false; reason: 'invalid-title' | 'invalid-exam' };
+  | { ok: true; plan: RevisionPlan }
+  | { ok: false; reason: 'invalid-title' | 'invalid-exam' | 'session-conflict' };
 
 export type AddRevisionSessionResult =
   { ok: true; plan: RevisionPlan } | { ok: false; reason: SessionScheduleReason };
@@ -49,7 +50,7 @@ function validateScheduledSlot(
   return null;
 }
 
-function withUpdatedStatus(
+export function withUpdatedStatus(
   plan: RevisionPlan,
   sessions: RevisionSession[],
   now: string,
@@ -101,6 +102,8 @@ export function editRevisionPlan(
   if (!title) return { ok: false, reason: 'invalid-title' };
   const examAt = patch.examAt ?? plan.examAt;
   if (!isValidExamAt(examAt)) return { ok: false, reason: 'invalid-exam' };
+  if (examAt !== plan.examAt && plan.sessions.some((s) => s.scheduledDate >= examAt.slice(0, 10)))
+    return { ok: false, reason: 'session-conflict' };
   return {
     ok: true,
     plan: { ...plan, title, examAt, updatedAt: now },

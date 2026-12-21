@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MaterialsPage } from '../src/pages/MaterialsPage';
@@ -228,5 +228,106 @@ describe('Materials custom folder actions', () => {
     await user.click(screen.getByRole('heading', { name: 'Folders' }));
     expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('T28 processes dropped files, picker and per-file errors', async () => {
+    renderPage();
+    const choose = screen.getByLabelText('Upload study material');
+    const click = vi.spyOn(choose, 'click');
+    const zone = screen.getByRole('button', { name: /Drop files/ });
+    fireEvent.click(zone);
+    expect(click).toHaveBeenCalled();
+    fireEvent.drop(zone, {
+      dataTransfer: {
+        files: [
+          new File(['bad'], 'bad.exe'),
+          new File(['one'], 'one.md'),
+          new File(['two'], 'two.txt'),
+        ],
+      },
+    });
+    expect(await screen.findByText('two.txt')).toBeVisible();
+    expect(screen.getByText('one.md')).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('bad.exe');
+    fireEvent.change(choose, { target: { files: [new File(['three'], 'three.docx')] } });
+    expect(await screen.findByText('three.docx')).toBeVisible();
+    expect(screen.queryByText('Uploaded')).toBeNull();
+  });
+  it('T29 previews escaped text and revokes its download URL', async () => {
+    const revoke = vi.fn();
+    class PreviewURL extends URL {
+      static createObjectURL = () => 'blob:preview';
+      static revokeObjectURL = revoke;
+    }
+    vi.stubGlobal('URL', PreviewURL);
+    try {
+      blobStore.get.mockResolvedValue(new Blob(['<b>Notes</b>'.padEnd(512)]));
+      renderPage();
+      fireEvent.click(screen.getAllByText('Open')[1]!);
+      expect(await screen.findByText('<b>Notes</b>')).toBeVisible();
+      expect(screen.getByText('Download')).toHaveAttribute('download', 'notes.md');
+      fireEvent.click(screen.getByText('Close preview'));
+      expect(revoke).toHaveBeenCalledWith('blob:preview');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+  it('T30 reports missing bytes and never offers a broken download', async () => {
+    renderPage();
+    fireEvent.click(screen.getAllByText('Open')[0]!);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/missing/);
+    expect(screen.queryByText('Download')).toBeNull();
+  });
+  it('T31 renames and moves a file without changing identity', () => {
+    renderPage();
+    fireEvent.click(screen.getAllByText('Rename')[0]!);
+    fireEvent.change(screen.getByLabelText('File name'), { target: { value: 'Outline.pdf' } });
+    fireEvent.click(screen.getByText('Save name'));
+    fireEvent.change(screen.getByLabelText('Move Outline.pdf to folder'), {
+      target: { value: '' },
+    });
+    expect(storedMaterials().files[0]).toMatchObject({
+      name: 'Outline.pdf',
+      folderId: null,
+      id: 'file-1',
+      blobId: 'blob-1',
+    });
+  });
+  it('T32 restores original metadata and bytes on Undo', async () => {
+    const bytes = new Blob([new Uint8Array(2048)]);
+    blobStore.get.mockResolvedValue(bytes);
+    renderPage();
+    const original = storedMaterials().files;
+    fireEvent.click(screen.getByLabelText('Delete lecture.pdf'));
+    fireEvent.click(await screen.findByText('Undo'));
+    await waitFor(() => expect(storedMaterials().files).toEqual(original));
+    expect(blobStore.put).toHaveBeenCalledWith('blob-1', bytes);
+  });
+  it('T33 distinguishes failed upload and partial cleanup', async () => {
+    blobStore.put.mockRejectedValue(new Error('Quota exhausted'));
+    blobStore.delete.mockRejectedValue(new Error('blocked'));
+    renderPage();
+    fireEvent.change(screen.getByLabelText('Upload study material'), {
+      target: { files: [new File(['x'], 'failed.txt')] },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Quota exhausted');
+    expect(storedMaterials().files).toHaveLength(2);
+    fireEvent.click(screen.getByLabelText('Delete lecture.pdf'));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('cleanup failed'));
+    expect(storedMaterials().files).toHaveLength(1);
+    expect(screen.queryByText('Undo')).toBeNull();
+  });
+  it('T34 / B3 T35 validates links before adding', () => {
+    renderPage();
+    fireEvent.click(screen.getByLabelText('Add resource link'));
+    fireEvent.change(screen.getByLabelText('Link title'), { target: { value: 'Reference' } });
+    const url = screen.getByLabelText('Link URL');
+    fireEvent.change(url, { target: { value: 'ftp://example.org' } });
+    fireEvent.click(screen.getByText('Save link'));
+    expect(screen.getByRole('alert')).toHaveTextContent('HTTPS');
+    fireEvent.change(url, { target: { value: 'https://example.org' } });
+    fireEvent.click(screen.getByText('Save link'));
+    expect(screen.getByRole('link', { name: 'Reference' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add link' })).toBeNull();
   });
 });

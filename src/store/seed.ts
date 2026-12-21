@@ -1,45 +1,16 @@
-/**
- * StudyDesk — sample data seeder
- *
- * WHY THIS EXISTS
- * ---------------
- * A fresh visitor to https://arun-v-p.github.io/StudyDesk/ currently sees a
- * near-black page containing four grey sentences:
- *
- *     "No pending tasks. Add one above."
- *     "No upcoming deadlines."
- *     "No classes today."
- *
- * Every panel is empty, so no feature is visible and the app reads as broken or
- * unfinished. That is the first impression for anyone you send the link to —
- * including anyone evaluating it as a portfolio piece.
- *
- * Seeding a realistic term on first run fixes that instantly: the timetable
- * fills with colour-coded blocks, deadlines group into Overdue / Today /
- * Tomorrow, the calendar shows dots, notes populate, and the Today dashboard
- * has something to summarise.
- *
- * IMPORTANT — dates are generated RELATIVE TO TODAY, so the demo always looks
- * current. Hardcoded dates go stale within a week and are worse than nothing.
- *
- * WIRING
- * ------
- *   1. Call `maybeOfferSample()` once from App.tsx on mount. It shows a
- *      dismissible prompt rather than silently writing to the user's storage —
- *      never surprise someone by populating their planner.
- *   2. Wire `loadSampleTerm()` to a "Load sample term" button in the empty
- *      states and in Settings.
- *   3. `clearAllData()` belongs next to it, behind a ConfirmDialog.
- *
- * These write the CURRENT (unversioned) storage format — plain arrays under
- * `studydesk_*` keys — so they also work against the deployed build today.
- * If you adopt fixes/usePersistentState.ts, switch to `writeEnvelope()` below;
- * its migration path accepts both shapes.
- */
-
+/** Sample records are relative to the local day. Settings requests explicit replacement. */
 import type { Deadline, Note, PlannerEntry, Task, TimetableEntry } from '../types';
 import { dayKey, dayKeyOffset } from '../lib/dates';
-import { storage } from '../lib/safeStorage';
+import { announceLocalStorageChange } from '../lib/localChanges';
+import { migrateStoredValue, SCHEMA_VERSION } from './usePersistentState';
+import {
+  storage,
+  storageForProfile,
+  getActiveStorageProfile,
+  flushProfile,
+  storageFailureCount,
+  suspendPersistence,
+} from '../lib/safeStorage';
 
 export const SEED_KEYS = {
   tasks: 'studydesk.tasks',
@@ -282,23 +253,10 @@ export function buildSamplePlanner(now = new Date()): PlannerEntry[] {
 /* Write / clear                                                               */
 /* -------------------------------------------------------------------------- */
 
-/** Plain-array format — what the deployed build reads today. */
-function writeRaw(key: string, value: unknown): boolean {
-  // storage.setItem swallows the throw and reports persistence failure.
-  return storage.setItem(key, JSON.stringify(value));
-}
-
-/**
- * Envelope format for fixes/usePersistentState.ts. Its `migrate()` accepts both
- * this and the plain-array shape, so switching over later is safe.
- */
-function writeEnvelope(key: string, value: unknown, schemaVersion = 1): boolean {
-  return writeRaw(key, { v: schemaVersion, data: value });
-}
-
 export interface SeedResult {
   ok: boolean;
   counts: Record<string, number>;
+  error?: string;
 }
 
 /**
@@ -313,7 +271,6 @@ export function loadSampleTerm(
   envelope = false,
 ): SeedResult {
   const now = new Date();
-  const write = envelope ? writeEnvelope : writeRaw;
 
   const collections: [string, unknown[]][] = [
     [SEED_KEYS.tasks, buildSampleTasks(now)],
@@ -324,18 +281,60 @@ export function loadSampleTerm(
   ];
 
   const counts: Record<string, number> = {};
-  let ok = true;
-
-  for (const [key, items] of collections) {
-    if (mode === 'merge' && hasData(key)) {
-      counts[key] = -1; // skipped
-      continue;
+  const profileId = getActiveStorageProfile();
+  const target = storageForProfile(profileId);
+  const entries: Array<{ key: string; original: string | null; value: string }> = [];
+  const failures = storageFailureCount();
+  try {
+    flushProfile(profileId);
+    for (const [key, items] of collections) {
+      const original = target.getItem(key);
+      const current = original === null ? [] : migrateStoredValue(JSON.parse(original));
+      if (!Array.isArray(current) || storageFailureCount() !== failures)
+        throw new Error('Cannot verify existing records.');
+      if (mode === 'merge' && current.length) {
+        counts[key] = -1;
+        continue;
+      }
+      entries.push({
+        key,
+        original,
+        value: JSON.stringify(envelope ? { v: SCHEMA_VERSION, data: items } : items),
+      });
+      counts[key] = items.length;
     }
-    if (!write(key, items)) ok = false;
-    counts[key] = items.length;
+  } catch {
+    return {
+      ok: false,
+      counts,
+      error: 'Cannot safely replace existing records. Check storage and app version.',
+    };
   }
-
-  return { ok, counts };
+  const resume = suspendPersistence(profileId);
+  try {
+    const written: typeof entries = [];
+    for (const entry of entries) {
+      if (!target.setItem(entry.key, entry.value)) {
+        let recovered = true;
+        for (const { key, original } of written.reverse()) {
+          if (!(original === null ? target.removeItem(key) : target.setItem(key, original)))
+            recovered = false;
+        }
+        return {
+          ok: false,
+          counts,
+          error: recovered
+            ? 'Sample term could not be saved. Existing records were kept.'
+            : 'Sample term failed and recovery was incomplete. Check your records.',
+        };
+      }
+      written.push(entry);
+    }
+    for (const { key, value } of entries) announceLocalStorageChange({ key, value, profileId });
+    return { ok: true, counts };
+  } finally {
+    resume();
+  }
 }
 
 /** True when a key holds a non-empty array. */

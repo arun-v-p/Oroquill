@@ -1,3 +1,4 @@
+import { act } from '@testing-library/react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
@@ -107,6 +108,7 @@ describe('Universal Template Importer UI', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'Import Physics' })).toBeChecked();
     expect(within(dialog).getByRole('checkbox', { name: 'Import Lab' })).toBeChecked();
 
+    await user.click(within(dialog).getByRole('checkbox', { name: /Also save selected/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Import 2 items' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -165,8 +167,7 @@ describe('Universal Template Importer UI', () => {
     const saveTemplate = within(dialog).getByRole('checkbox', {
       name: 'Also save selected classes as a reusable semester template',
     });
-    expect(saveTemplate).toBeChecked();
-    await user.click(saveTemplate);
+    expect(saveTemplate).not.toBeChecked();
     await user.click(within(dialog).getByRole('button', { name: 'Import 1 item' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -224,6 +225,7 @@ describe('Universal Template Importer UI', () => {
       within(dialog).getByText(/2 items · 1 selected · 1 possible duplicate skipped by default/),
     ).toBeInTheDocument();
 
+    await user.click(within(dialog).getByRole('checkbox', { name: /Also save selected/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Import 1 item' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -252,6 +254,7 @@ describe('Universal Template Importer UI', () => {
     );
     expect(within(dialog).getByRole('checkbox', { name: 'Import Physics' })).toBeEnabled();
     expect(within(dialog).getByRole('checkbox', { name: 'Import Physics' })).toBeChecked();
+    await user.click(within(dialog).getByRole('checkbox', { name: /Also save selected/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Import 2 items' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -314,6 +317,7 @@ describe('Universal Template Importer UI', () => {
 
     await user.click(chemistry);
     expect(within(dialog).getByRole('button', { name: 'Import 1 item' })).toBeEnabled();
+    await user.click(within(dialog).getByRole('checkbox', { name: /Also save selected/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Import 1 item' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -507,6 +511,7 @@ describe('Universal Template Importer UI', () => {
     );
     expect(within(dialog).getByText('autumn')).toBeInTheDocument();
     expect(within(dialog).getByText(/Weekly classes · 1 item · 1 selected/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: /Also save selected/ }));
     await user.click(within(dialog).getByRole('button', { name: 'Import 1 item' }));
     await waitFor(() =>
       expect(screen.queryByRole('dialog', { name: 'Import template' })).not.toBeInTheDocument(),
@@ -566,4 +571,24 @@ describe('Universal Template Importer UI', () => {
     expect(summary.calendarEvents).toEqual([]);
     expect(summary.templates).toEqual([]);
   });
+});
+
+it('T39 never lets a delayed file replace a newer typed preview', async () => {
+  const user = userEvent.setup();
+  renderPanel();
+  const dialog = await openImporter(user);
+  let finish!: (s: string) => void;
+  const text = new Promise<string>((resolve) => {
+    finish = resolve;
+  });
+  fireEvent.change(screen.getByLabelText('Choose a template file'), {
+    target: { files: [{ size: 1, text: () => text }] },
+  });
+  await previewTemplate(user, dialog, weeklyJson);
+  await act(async () => {
+    finish('invalid');
+    await text;
+  });
+  expect(within(dialog).getByRole('button', { name: 'Import 2 items' })).toBeEnabled();
+  expect(getSummary().timetable).toHaveLength(0);
 });

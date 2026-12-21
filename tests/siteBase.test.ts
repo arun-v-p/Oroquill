@@ -1,3 +1,4 @@
+import { verifyCspHtml } from '../scripts/verify-csp.mjs';
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { renderNotFoundHtml, resolveBase, resolveSiteUrl } from '../scripts/site-base.mjs';
@@ -63,7 +64,7 @@ describe('renderNotFoundHtml', () => {
     expect(root).not.toContain('/StudyDesk/');
   });
 
-  it('preserves the deep-link path, query, and hash inside the derived base', () => {
+  it('T21 preserves the deep-link path, query, and hash inside the derived base', () => {
     const html = renderNotFoundHtml('/StudyDesk/');
     const expected =
       '/StudyDesk/?studydesk-path=' + encodeURIComponent('/deadlines?view=upcoming#top');
@@ -88,4 +89,40 @@ describe('renderNotFoundHtml', () => {
     const html = renderNotFoundHtml('/custom-repo');
     expect(html).toContain('var target = "/custom-repo/";');
   });
+});
+
+it('T18 hashes the exact redirect without granting backend access', () => {
+  const html = renderNotFoundHtml('/custom/');
+  expect(verifyCspHtml(html, { redirect: true })).toEqual([]);
+  expect(verifyCspHtml(html.replace('var target', 'let target'), { redirect: true })).not.toEqual(
+    [],
+  );
+  expect(html).not.toContain('supabase.co');
+});
+it('T19 T20 keeps deployment and canonical paths aligned', () => {
+  expect(resolveSiteUrl({ GITHUB_REPOSITORY: 'owner/owner.github.io' })).toBe(
+    'https://owner.github.io/',
+  );
+  expect(resolveSiteUrl({ GITHUB_REPOSITORY: 'owner/repo', VITE_BASE: 'custom' })).toBe(
+    'https://owner.github.io/custom/',
+  );
+  expect(resolveBase({ VITE_SITE_URL: 'https://example.test/preview' })).toBe('/preview/');
+  expect(() =>
+    resolveSiteUrl({ VITE_BASE: '/repo/', VITE_SITE_URL: 'https://example.test/' }),
+  ).toThrow();
+});
+it('T22 confines redirects to an unambiguous local path', () => {
+  for (const base of [
+    '//other.test',
+    '../escape',
+    'https://example.test/',
+    '/path?x',
+    '/a/./b',
+    '/a/%2e%2e',
+  ])
+    expect(() => resolveBase({ VITE_BASE: base })).toThrow();
+  for (const pathname of ['/other/path', '/base//outside.test'])
+    expect(
+      notFoundRedirect(renderNotFoundHtml('/base/'), { pathname, search: '?token', hash: '#part' }),
+    ).toBe('/base/');
 });

@@ -1,7 +1,7 @@
 import { addDays, format } from 'date-fns';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { examCountdownDays, ExamTimetablePage } from '../src/pages/ExamTimetablePage';
 import { AppStoreProvider } from '../src/store/AppStore';
 import { EXAM_TIMETABLE_KEY } from '../src/store/examTimetable';
@@ -139,5 +139,80 @@ describe('Exam timetable past-date consistency', () => {
     expect(document.querySelectorAll('.exam-running-clock')).toHaveLength(2);
     expect(document.querySelectorAll('.exam-running-clock .exam-clock-hand')).toHaveLength(2);
     expect(metricCard('Completed exams')).toHaveClass('exam-completed-card');
+  });
+});
+
+describe('Local exam times', () => {
+  const date = '2026-05-06';
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 4, 6, 9, 59));
+  });
+  afterEach(() => vi.useRealTimers());
+  it('T18 changes the countdown at local midnight', () => {
+    vi.setSystemTime(new Date(2026, 4, 5, 23, 59));
+    persistExams([exam('a', 'Math', date)]);
+    renderPage();
+    expect(screen.getByText('1 day')).toBeVisible();
+    act(() => vi.advanceTimersByTime(60100));
+    expect(screen.getByText('600 min')).toBeVisible();
+  });
+  it('T19 rolls through scheduled, running and past without changing completion', () => {
+    persistExams([exam('a', 'Math', date)]);
+    renderPage();
+    expect(screen.getByText('1 min')).toBeVisible();
+    act(() => vi.advanceTimersByTime(60000));
+    expect(screen.getByText('In progress')).toBeVisible();
+    act(() => vi.advanceTimersByTime(3600000));
+    expect(screen.getByText('Past')).toBeVisible();
+    expect(screen.getByText('1 past unconfirmed')).toBeVisible();
+  });
+  it('T20 orders equal dates by start', () => {
+    persistExams([
+      { ...exam('a', 'Late', date), startTime: '12:00', endTime: '14:00' },
+      exam('b', 'Early', date),
+    ]);
+    renderPage();
+    expect(screen.getByText('Next: Early')).toBeVisible();
+  });
+  const change = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const saved = () => JSON.parse(localStorage.getItem(EXAM_TIMETABLE_KEY)!).data[0];
+  it('T21 persists entered times, room and note with date-scoped validity', () => {
+    renderPage();
+    fireEvent.click(screen.getByLabelText('Add exam'));
+    change('Subject', 'Math');
+    change('Exam date', date);
+    change('Start time', '14:10');
+    change('End time', '15:30');
+    change('Room', 'A8');
+    change('Exam note', 'Pen');
+    fireEvent.click(screen.getByText('Add exam'));
+    act(() => vi.advanceTimersByTime(200));
+    expect(saved()).toMatchObject({
+      validFrom: date,
+      validUntil: date,
+      startTime: '14:10',
+      endTime: '15:30',
+      room: 'A8',
+      note: 'Pen',
+    });
+  });
+  it('T22 validates times and preserves imported validity windows', () => {
+    persistExams([exam('a', 'Math', date)]);
+    renderPage();
+    fireEvent.click(screen.getByLabelText('Edit Math'));
+    change('End time', '09:00');
+    fireEvent.click(screen.getByText('Save changes'));
+    expect(screen.getByRole('alert')).toHaveTextContent('after start');
+    change('End time', '12:00');
+    fireEvent.click(screen.getByText('Save changes'));
+    act(() => vi.advanceTimersByTime(200));
+    expect(saved()).toMatchObject({
+      validFrom: '2020-01-01',
+      validUntil: '2099-12-31',
+      endTime: '12:00',
+    });
   });
 });

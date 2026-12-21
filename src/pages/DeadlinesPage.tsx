@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { SearchTarget } from '../components/SearchPalette';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
+import { useNow } from '../hooks/useNow';
+import { useRef, useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { useStore } from '../store/AppStore';
 import { deadlineStatus, relativeDue, sortDeadlines } from '../lib/status';
@@ -104,7 +107,22 @@ export function parseQuickAdd(
   };
 }
 
+function FocusQuickAdd({ input }: { input: React.RefObject<HTMLInputElement | null> }) {
+  const [params, setParams] = useSearchParams();
+  useEffect(() => {
+    if (!params.has('compose')) return;
+    input.current?.focus();
+    const next = new URLSearchParams(params);
+    next.delete('compose');
+    setParams(next, { replace: true });
+  }, [input, params, setParams]);
+  return null;
+}
+
 export function DeadlinesPage() {
+  const now = useNow();
+  const routed = useInRouterContext();
+  const quickInput = useRef<HTMLInputElement>(null);
   const { deadlines, newDeadline, toast } = useStore();
   const [quick, setQuick] = useState('');
   const [filter, setFilter] = useState<'All' | 'Overdue' | 'Today' | 'Upcoming'>('All');
@@ -126,28 +144,10 @@ export function DeadlinesPage() {
     setSelected(deadline);
     setEditTitle(deadline.title);
     setEditDueDate(deadline.dueDate);
-    setEditDueTime(deadline.dueTime);
-    setEditPriority(deadline.priority);
+    setEditDueTime(deadline.dueTime ?? '');
+    setEditPriority(deadline.priority ?? 'medium');
     setEditError(null);
   };
-
-  // Keep the editor bound to a real row whenever one exists. A stale selection
-  // was the reason the editor could show a deadline while Save said none was
-  // selected.
-  useEffect(() => {
-    if (active.length === 0) {
-      setSelected(null);
-      return;
-    }
-    if (!selected || !active.some((item) => item.id === selected.id)) {
-      const first = active[0]!;
-      setSelected(first);
-      setEditTitle(first.title);
-      setEditDueDate(first.dueDate);
-      setEditDueTime(first.dueTime);
-      setEditPriority(first.priority);
-    }
-  }, [active, selected]);
 
   const selectRow = (row: Row) => {
     if (!row.deadline) return;
@@ -155,31 +155,27 @@ export function DeadlinesPage() {
   };
 
   const groups: { heading: string; rows: Row[] }[] = useMemo(() => {
-    const headings: Record<string, Deadline[]> = {
-      Overdue: [],
-      Today: [],
-      Tomorrow: [],
-      Upcoming: [],
-    };
-    active
-      .filter((deadline) => {
-        if (filter === 'All') return true;
-        const status = deadlineStatus(deadline);
-        if (filter === 'Upcoming') return status === 'tomorrow' || status === 'upcoming';
-        return status === filter.toLowerCase();
-      })
-      .forEach((deadline) => {
-        const status = deadlineStatus(deadline);
-        const heading =
-          status === 'overdue'
-            ? 'Overdue'
-            : status === 'today'
-              ? 'Today'
-              : status === 'tomorrow'
-                ? 'Tomorrow'
-                : 'Upcoming';
-        headings[heading]!.push(deadline);
-      });
+    const headings = new Map<string, Deadline[]>();
+    for (const deadline of active) {
+      const status = deadlineStatus(deadline, now);
+      if (
+        filter !== 'All' &&
+        !(filter === 'Upcoming'
+          ? status === 'tomorrow' || status === 'upcoming'
+          : status === filter.toLowerCase())
+      )
+        continue;
+      const priority = deadline.priority ?? 'medium';
+      const heading =
+        groupBy === 'Subject'
+          ? deadline.subject?.trim() || 'Unassigned'
+          : groupBy === 'Priority'
+            ? priority[0]!.toUpperCase() + priority.slice(1) + ' priority'
+            : status[0]!.toUpperCase() + status.slice(1);
+      if (!headings.has(heading)) headings.set(heading, []);
+      headings.get(heading)!.push(deadline);
+    }
+    const priorities = ['High priority', 'Medium priority', 'Low priority'];
     const rowFor = (deadline: Deadline): Row => ({
       id: deadline.id,
       title: deadline.title,
@@ -187,28 +183,52 @@ export function DeadlinesPage() {
         deadline.subject,
         format(parseISO(deadline.dueDate), 'd MMM'),
         deadline.dueTime,
-        relativeDue(deadline),
+        !deadline.completed && relativeDue(deadline, now),
       ]
         .filter(Boolean)
         .join(' · '),
       chips: [
-        { tone: PRIORITY_TONE[deadline.priority], label: `${deadline.priority} priority` },
         {
-          tone: deadlineStatus(deadline) === 'overdue' ? 'hp' : 'am',
-          label: deadlineStatus(deadline),
+          tone: PRIORITY_TONE[deadline.priority ?? 'medium'],
+          label: `${deadline.priority ?? 'medium'} priority`,
+        },
+        {
+          tone: deadlineStatus(deadline, now) === 'overdue' ? 'hp' : 'am',
+          label: deadlineStatus(deadline, now),
         },
       ],
       deadline,
     });
-    const grouped = Object.entries(headings)
-      .filter(([, deadlines]) => deadlines.length > 0)
+    const grouped = [...headings]
+      .sort(([a], [b]) =>
+        groupBy === 'Subject'
+          ? a.localeCompare(b)
+          : groupBy === 'Priority'
+            ? priorities.indexOf(a) - priorities.indexOf(b)
+            : 0,
+      )
       .map(([heading, deadlines]) => ({ heading, rows: deadlines.map(rowFor) }));
     if (filter === 'All') {
       const completed = sortDeadlines(deadlines.items.filter((deadline) => deadline.completed));
       if (completed.length) grouped.push({ heading: 'Completed', rows: completed.map(rowFor) });
     }
     return grouped;
-  }, [active, deadlines.items, filter]);
+  }, [active, deadlines.items, filter, groupBy, now]);
+
+  useEffect(() => {
+    const rows = groups.flatMap((group) => group.rows);
+    if (selected && deadlines.items.some((d) => d.id === selected.id)) {
+      const dirty =
+        editTitle !== selected.title ||
+        editDueDate !== selected.dueDate ||
+        editDueTime !== (selected.dueTime ?? '') ||
+        editPriority !== (selected.priority ?? 'medium');
+      if (dirty || rows.some((row) => row.id === selected.id)) return;
+    }
+    const first = rows.find((row) => !row.deadline?.completed)?.deadline;
+    if (first) bindEditor(first);
+    else if (selected) setSelected(null);
+  }, [groups, selected, deadlines.items, editTitle, editDueDate, editDueTime, editPriority]);
 
   const addQuick = () => {
     const parsed = parseQuickAdd(quick);
@@ -217,6 +237,7 @@ export function DeadlinesPage() {
       return;
     }
     const item = newDeadline({ ...parsed, subject: '', description: '' });
+    setFilter('All');
     deadlines.add(item);
     bindEditor(item);
     setQuick('');
@@ -257,7 +278,7 @@ export function DeadlinesPage() {
   const remove = (deadline = selected) => {
     if (!deadline) return;
     const removed = deadlines.remove(deadline.id);
-    setSelected(null);
+    if (selected?.id === deadline.id) setSelected(null);
     if (removed)
       toast({
         message: `Deleted “${removed.item.title}”`,
@@ -269,6 +290,14 @@ export function DeadlinesPage() {
 
   return (
     <>
+      {routed && <FocusQuickAdd input={quickInput} />}
+      <SearchTarget
+        reveal={({ id }) => {
+          setFilter('All');
+          const row = deadlines.items.find((d) => d.id === id);
+          if (row) bindEditor(row);
+        }}
+      />
       <SectionNav items={PLAN_NAV} active="/deadlines" />
       <div className="wh">
         <div>
@@ -278,15 +307,13 @@ export function DeadlinesPage() {
           <h2 className="t">Deadlines</h2>
         </div>
         <span className="sp" />
-        <Add
-          label="New deadline"
-          onClick={() => toast({ message: 'Use the quick-add field below.', tone: 'info' })}
-        />
+        <Add label="New deadline" onClick={() => quickInput.current?.focus()} />
       </div>
 
       <div className="dr">
         <div style={{ flex: 1, maxWidth: 520 }}>
           <input
+            ref={quickInput}
             aria-label="Quick add"
             placeholder="Quick add: OS assignment fri 6pm !high"
             style={{ margin: 0, borderRadius: 999 }}
@@ -337,12 +364,12 @@ export function DeadlinesPage() {
             <p className="text-subtle py-1 text-sm">No deadlines in this view.</p>
           )}
           {groups.map((group) => (
-            <div key={group.heading}>
+            <div key={group.rows[0]?.id}>
               <h3 style={group.heading !== groups[0]?.heading ? { marginTop: 20 } : undefined}>
                 {group.heading}
               </h3>
               {group.rows.map((row) => (
-                <div className="rw c" key={row.id}>
+                <div className="rw c" data-search-row={'deadline:' + row.id} key={row.id}>
                   <input
                     type="checkbox"
                     checked={row.deadline?.completed ?? false}

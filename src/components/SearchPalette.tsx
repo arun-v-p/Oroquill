@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useLocation, useInRouterContext } from 'react-router-dom';
 import {
   CalendarRange,
   CornerDownLeft,
@@ -11,12 +11,42 @@ import {
 import { Modal } from './ui/Modal';
 import { useStore } from '../store/AppStore';
 
-interface Hit {
-  id: string;
-  label: string;
-  detail: string;
-  path: string;
-  kind: 'deadline' | 'note' | 'task' | 'planner' | 'class' | 'page';
+import { searchIndex, type Hit } from '../features/search/searchIndex';
+import { getActiveStorageProfile } from '../lib/safeStorage';
+import { inspectMetadata } from '../store/materials';
+import { useExamTimetable } from '../store/examTimetable';
+
+type Target = Pick<Hit, 'kind' | 'id'>;
+export function SearchTarget(props: { reveal?: (target: Target) => void }) {
+  return useInRouterContext() ? <RoutedTarget {...props} /> : null;
+}
+function RoutedTarget({ reveal }: { reveal?: (target: Target) => void }) {
+  const location = useLocation();
+  const callback = useRef(reveal);
+  callback.current = reveal;
+  useEffect(() => {
+    const target = location.state?.searchTarget;
+    if (!target || typeof target.kind !== 'string' || typeof target.id !== 'string') return;
+    let focus = 0;
+    const timer = window.setTimeout(() => {
+      callback.current?.(target);
+      focus = window.requestAnimationFrame(() => {
+        const row = Array.from(document.querySelectorAll<HTMLElement>('[data-search-row]')).find(
+          (el) => el.dataset.searchRow === target.kind + ':' + target.id,
+        );
+        if (row) {
+          if (!row.hasAttribute('tabindex')) row.tabIndex = -1;
+          row.focus();
+          row.scrollIntoView?.({ block: 'nearest' });
+        }
+      });
+    }, 0);
+    return () => {
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(focus);
+    };
+  }, [location.key, location.state]);
+  return null;
 }
 
 /**
@@ -27,13 +57,12 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  const { deadlines, notes, tasks, planner, timetable } = useStore();
+  const store = useStore();
+  const exams = useExamTimetable();
 
   useEffect(() => {
-    if (open) {
-      setQuery('');
-      setActive(0);
-    }
+    setQuery('');
+    setActive(0);
   }, [open]);
 
   const pages: Hit[] = useMemo(
@@ -51,7 +80,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         label: 'Timetable',
         detail: 'Plan · Weekly classes',
         path: '/timetable',
-        kind: 'class',
+        kind: 'page',
       },
       {
         id: 'p-calendar',
@@ -106,60 +135,29 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     [],
   );
 
-  const hits = useMemo<Hit[]>(() => {
-    const q = query.trim().toLowerCase();
-    const all: Hit[] = [
-      ...pages,
-      ...deadlines.items.map<Hit>((d) => ({
-        id: d.id,
-        label: d.title,
-        detail: [d.subject, d.dueDate, d.completed ? 'Completed deadline' : 'Active deadline']
-          .filter(Boolean)
-          .join(' · '),
-        path: '/deadlines',
-        kind: 'deadline',
-      })),
-      ...notes.items.map<Hit>((n) => ({
-        id: n.id,
-        label: n.title,
-        detail: n.content.slice(0, 60),
-        path: '/notes',
-        kind: 'note',
-      })),
-      ...tasks.items.map<Hit>((t) => ({
-        id: t.id,
-        label: t.title,
-        detail: t.completed ? 'Completed task' : 'Open task',
-        path: '/today',
-        kind: 'task',
-      })),
-      ...planner.items.map<Hit>((p) => ({
-        id: p.id,
-        label: p.title,
-        detail: `${p.date} · ${p.category}`,
-        path: '/calendar',
-        kind: 'planner',
-      })),
-      ...timetable.items.map<Hit>((t) => ({
-        id: t.id,
-        label: t.subject,
-        detail: `${t.startTime}–${t.endTime}${t.room ? ` · ${t.room}` : ''}`,
-        path: '/timetable',
-        kind: 'class',
-      })),
-    ];
-    if (!q) return pages;
-    return all
-      .filter((h) => h.label.toLowerCase().includes(q) || h.detail.toLowerCase().includes(q))
-      .slice(0, 12);
-  }, [query, pages, deadlines.items, notes.items, tasks.items, planner.items, timetable.items]);
-
+  const hits = useMemo(() => {
+    if (!open) return [];
+    if (!query.trim()) return pages;
+    const meta = inspectMetadata(getActiveStorageProfile());
+    return searchIndex(
+      query,
+      pages,
+      store,
+      exams.items,
+      meta.status === 'verified' ? meta.data : undefined,
+    );
+  }, [open, query, pages, store, exams.items]);
   useEffect(() => setActive(0), [query]);
-
+  useEffect(() => {
+    if (active >= hits.length) setActive(0);
+    else document.getElementById('search-option-' + active)?.scrollIntoView?.({ block: 'nearest' });
+  }, [active, hits]);
   const choose = (hit: Hit | undefined) => {
     if (!hit) return;
     onClose();
-    navigate(hit.path);
+    navigate(hit.path, {
+      state: hit.kind === 'page' ? null : { searchTarget: { id: hit.id, kind: hit.kind } },
+    });
   };
 
   return (
@@ -171,12 +169,15 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         />
         <input
           type="search"
+          role="combobox"
+          aria-expanded={hits.length > 0}
+          aria-autocomplete="list"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'ArrowDown') {
               e.preventDefault();
-              setActive((i) => Math.min(i + 1, hits.length - 1));
+              setActive((i) => Math.max(0, Math.min(i + 1, hits.length - 1)));
             } else if (e.key === 'ArrowUp') {
               e.preventDefault();
               setActive((i) => Math.max(i - 1, 0));
@@ -185,36 +186,54 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
               choose(hits[active]);
             }
           }}
-          placeholder="Search tasks, deadlines, notes, classes…"
+          placeholder="Search pages, tasks, schedules, notes and materials…"
+          aria-controls="search-results"
+          aria-activedescendant={hits[active] ? 'search-option-' + active : undefined}
           aria-label="Search"
           className="field-input pl-9"
           autoComplete="off"
         />
       </div>
 
-      <ul className="mt-3 max-h-72 overflow-y-auto" role="listbox" aria-label="Search results">
-        {hits.length === 0 && (
-          <li className="text-subtle px-3 py-6 text-center text-sm">No matches for “{query}”.</li>
-        )}
+      {hits.length === 0 && (
+        <p role="status" className="text-subtle px-3 py-6 text-center text-sm">
+          No matches for “{query}”.
+        </p>
+      )}
+      <ul
+        className="mt-3 max-h-72 overflow-y-auto"
+        id="search-results"
+        hidden={!hits.length}
+        role="listbox"
+        aria-label="Search results"
+      >
         {hits.map((h, i) => (
-          <li key={`${h.kind}-${h.id}`} role="option" aria-selected={i === active}>
-            <button
-              type="button"
-              onClick={() => choose(h)}
-              onMouseEnter={() => setActive(i)}
-              className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors ${
-                i === active ? 'bg-accent-soft' : 'hover:bg-raised'
-              }`}
-            >
-              <KindIcon kind={h.kind} />
-              <span className="min-w-0 flex-1">
-                <span className="text-fg block truncate text-sm font-medium">{h.label}</span>
-                {h.detail && <span className="text-subtle block truncate text-xs">{h.detail}</span>}
-              </span>
-              {i === active && (
-                <CornerDownLeft className="text-subtle h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              )}
-            </button>
+          <li
+            key={`${h.kind}-${h.id}`}
+            id={'search-option-' + i}
+            role="option"
+            aria-selected={i === active}
+            tabIndex={-1}
+            onClick={() => choose(h)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                choose(h);
+              }
+            }}
+            onMouseEnter={() => setActive(i)}
+            className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors ${
+              i === active ? 'bg-accent-soft' : 'hover:bg-raised'
+            }`}
+          >
+            <KindIcon kind={h.kind} />
+            <span className="min-w-0 flex-1">
+              <span className="text-fg block truncate text-sm font-medium">{h.label}</span>
+              {h.detail && <span className="text-muted block truncate text-xs">{h.detail}</span>}
+            </span>
+            {i === active && (
+              <CornerDownLeft className="text-subtle h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+            )}
           </li>
         ))}
       </ul>

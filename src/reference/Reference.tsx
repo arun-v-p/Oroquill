@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 
@@ -378,6 +379,60 @@ export function Progress({ percent, style }: { percent: number; style?: CSSPrope
   return (
     <div className="pg" style={style}>
       <i style={{ width: `${percent}%` }} />
+    </div>
+  );
+}
+
+/** Shared seven-column keyboard model for month views. Selection follows activation. */
+export function DayGrid({
+  label,
+  className,
+  headings,
+  children,
+  initialIndex,
+}: {
+  label: string;
+  className: string;
+  headings: ReactNode;
+  children: (focus: (position: number) => { tabIndex: number; onFocus: () => void }) => ReactNode[];
+  initialIndex: number;
+}) {
+  const [cursor, setCursor] = useState(initialIndex);
+  const index = Math.max(0, cursor);
+  const cells = children((position) => ({
+    tabIndex: position === index ? 0 : -1,
+    onFocus: () => setCursor(position),
+  }));
+  return (
+    <div
+      role="grid"
+      tabIndex={-1}
+      aria-label={label}
+      className={className}
+      onKeyDown={(event) => {
+        const moves: Record<string, number> = {
+          ArrowLeft: index - 1,
+          ArrowRight: index + 1,
+          ArrowUp: index - 7,
+          ArrowDown: index + 7,
+          Home: index - (index % 7),
+          End: index - (index % 7) + 6,
+        };
+        const next = moves[event.key];
+        if (typeof next !== 'number') return;
+        event.preventDefault();
+        const targets = event.currentTarget.querySelectorAll<HTMLElement>(
+          '[role=gridcell][tabindex], [role=gridcell] button',
+        );
+        targets[next]?.focus();
+      }}
+    >
+      <div role="row">{headings}</div>
+      {Array.from({ length: cells.length / 7 }, (_, week) => (
+        <div role="row" key={week}>
+          {cells.slice(week * 7, week * 7 + 7)}
+        </div>
+      ))}
     </div>
   );
 }

@@ -11,16 +11,10 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateSupabaseUrl } from './validate-supabase-env.mjs';
 
-const REQUIRED_DIRECTIVES = [
-  "default-src 'self'",
-  // Unanchored: the policy string begins with default-src, not script-src.
-  /script-src 'self'( 'sha256-[^']+')+/,
-  "frame-src 'self' blob:",
-  "worker-src 'self'",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-];
+import { JSDOM } from 'jsdom';
+
+import { buildCspPolicy, computeInlineScriptHashes, redirectPolicy } from './csp-policy.mjs';
+import { resolveBase, renderNotFoundHtml } from './site-base.mjs';
 
 /**
  * Collect every HTML document under a directory (recursive).
@@ -42,12 +36,16 @@ function collectHtml(dir) {
  * @returns {string | null}
  */
 export function extractPolicy(html) {
-  // The policy value itself contains single quotes ('self'), so the closing
-  // delimiter must match the opening one, not "any quote".
-  const match = html.match(
-    /<meta\s+http-equiv=["']Content-Security-Policy["']\s+content=(?:"([^"]*)"|'([^']*)')/i,
-  );
-  return match?.[1] ?? match?.[2] ?? null;
+  const document = new JSDOM(html).window.document;
+  const metas = document.querySelectorAll('meta[http-equiv="Content-Security-Policy" i]');
+  const meta = metas[0];
+  if (
+    metas.length !== 1 ||
+    !document.head.contains(meta) ||
+    document.querySelector('script,meta[http-equiv="Content-Security-Policy" i]') !== meta
+  )
+    return null;
+  return meta.content;
 }
 
 /**
@@ -65,7 +63,10 @@ function directiveValue(policy, name) {
  * @param {{ supabaseUrl?: string, requireSupabase?: boolean }} [options]
  * @returns {string[]} Problems found in this document (empty = clean).
  */
-export function verifyCspHtml(html, { supabaseUrl, requireSupabase = false } = {}) {
+export function verifyCspHtml(
+  html,
+  { supabaseUrl, requireSupabase = false, redirect = false } = {},
+) {
   const problems = [];
   if (html.includes('__STUDYDESK_CSP__')) {
     problems.push('CSP placeholder was not resolved');
@@ -76,10 +77,13 @@ export function verifyCspHtml(html, { supabaseUrl, requireSupabase = false } = {
     problems.push('no Content-Security-Policy meta tag found');
     return problems;
   }
-  for (const required of REQUIRED_DIRECTIVES) {
-    const ok = typeof required === 'string' ? policy.includes(required) : required.test(policy);
-    if (!ok) problems.push(`missing directive: ${required}`);
-  }
+  const scriptHashes = computeInlineScriptHashes(html);
+  if (!scriptHashes.length) problems.push('expected an inline script');
+  const expected = redirect
+    ? redirectPolicy(scriptHashes)
+    : buildCspPolicy({ supabaseUrl, scriptHashes });
+  if (policy !== expected) problems.push('unexpected directives or inline script hashes');
+  if (redirect) return problems;
   if (/script-src[^;]*'unsafe-inline'/.test(policy)) {
     problems.push("script-src must not allow 'unsafe-inline'");
   }
@@ -126,13 +130,19 @@ export function verifyCspHtml(html, { supabaseUrl, requireSupabase = false } = {
  * @returns {string[]} Problems found in this file (empty = clean).
  */
 function verifyFile(file, options) {
-  return verifyCspHtml(readFileSync(file, 'utf8'), options);
+  const html = readFileSync(file, 'utf8');
+  const redirect = file === options.redirectPath;
+  const problems = verifyCspHtml(html, { ...options, redirect });
+  if (redirect && html !== renderNotFoundHtml(options.base))
+    problems.push('404 redirect differs from expected deployment base');
+  return problems;
 }
 
 /**
  * @returns {number} Process exit code.
  */
-function runCli() {
+async function runCli() {
+  const { loadEnv } = await import('vite');
   const args = process.argv.slice(2);
   const requireSupabase =
     args.includes('--require-supabase') ||
@@ -140,24 +150,27 @@ function runCli() {
     process.env.REQUIRE_SUPABASE_CSP === '1';
   const dirs = args.filter((arg) => !arg.startsWith('--'));
   if (dirs.length === 0) dirs.push('dist');
-  const files = dirs
-    .flatMap((dir) => (existsSync(dir) ? collectHtml(dir) : []))
-    .filter((file) => !/node_modules/.test(file))
-    // public/ files are copied verbatim by Vite; 404.html is the generated
-    // SPA-routing passthrough, not an app-shell page.
-    .filter((file) => !/(^|[\\/])404\.html$/i.test(file));
-  if (files.length === 0) {
-    console.error('::error::No HTML documents found to verify.');
-    return 1;
+  const env = loadEnv('production', process.cwd());
+  const base = resolveBase({ ...process.env, ...env });
+  const files = [];
+  for (const dir of dirs) {
+    if (!existsSync(dir)) {
+      console.error('::error::Missing build directory');
+      return 1;
+    }
+    const found = collectHtml(dir);
+    for (const entry of ['index.html', 'privacy/index.html', 'terms/index.html', '404.html']) {
+      if (!found.includes(join(dir, entry))) {
+        console.error('::error::Missing ' + entry);
+        return 1;
+      }
+    }
+    for (const file of found) files.push({ file, redirectPath: join(dir, '404.html') });
   }
-
-  const options = {
-    supabaseUrl: process.env.VITE_SUPABASE_URL,
-    requireSupabase,
-  };
+  const options = { supabaseUrl: env.VITE_SUPABASE_URL, requireSupabase, base };
   let failures = 0;
-  for (const file of files) {
-    const problems = verifyFile(file, options);
+  for (const { file, redirectPath } of files) {
+    const problems = verifyFile(file, { ...options, redirectPath });
     if (problems.length > 0) {
       failures += 1;
       for (const problem of problems) console.error(`::error::${file}: ${problem}.`);
@@ -169,5 +182,5 @@ function runCli() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  process.exit(runCli());
+  process.exit(await runCli());
 }

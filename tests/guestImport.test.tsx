@@ -80,6 +80,7 @@ function mockBlobs(stores: Record<string, Store>) {
     );
 }
 
+const subject = { id: 'subject-1', name: 'Math', createdAt: 'now', updatedAt: 'now' };
 function materialFile(id: string, blobId: string, name: string) {
   return {
     id,
@@ -89,7 +90,7 @@ function materialFile(id: string, blobId: string, name: string) {
     name,
     kind: 'txt',
     mimeType: 'text/plain',
-    sizeBytes: 9,
+    sizeBytes: name === 'guest.txt' ? 11 : name === 'account.txt' ? 13 : 5,
     lastModified: 1,
     createdAt: '2026-12-01T00:00:00.000Z',
     updatedAt: '2026-12-01T00:00:00.000Z',
@@ -150,14 +151,14 @@ describe('guest-to-account data continuity', () => {
     );
     storageForProfile(null).setItem(
       KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ id: 'guest-task', title: 'Guest task' }] }),
+      JSON.stringify({ v: 2, data: [{ id: 'guest-task', completed: false, title: 'Guest task' }] }),
     );
     storageForProfile(null).setItem(
       MATERIALS_KEY,
       JSON.stringify({
         v: 1,
         data: {
-          subjects: [],
+          subjects: [subject],
           folders: [],
           files: [materialFile('guest-file', 'guest-blob', 'guest.txt')],
         },
@@ -177,7 +178,7 @@ describe('guest-to-account data continuity', () => {
       JSON.stringify({
         v: 1,
         data: {
-          subjects: [],
+          subjects: [subject],
           folders: [],
           files: [materialFile('account-file', 'account-blob', 'account.txt')],
         },
@@ -205,7 +206,9 @@ describe('guest-to-account data continuity', () => {
       { id: 'shared', title: 'Account shared' },
       guestOnlyNote,
     ]);
-    expect(records(KEYS.tasks, 'account-a')).toEqual([{ id: 'guest-task', title: 'Guest task' }]);
+    expect(records(KEYS.tasks, 'account-a')).toEqual([
+      { id: 'guest-task', completed: false, title: 'Guest task' },
+    ]);
     expect(JSON.parse(storageForProfile('account-a').getItem(KEYS.settings)!).data).toMatchObject({
       theme: 'dark',
       displayName: 'Account',
@@ -234,7 +237,7 @@ describe('guest-to-account data continuity', () => {
       MATERIALS_KEY,
       JSON.stringify({
         v: 1,
-        data: { subjects: [], folders: [], files: [materialFile('f', 'b', 'f.txt')] },
+        data: { subjects: [subject], folders: [], files: [materialFile('f', 'b', 'f.txt')] },
       }),
     );
     const guestBlobs = blobStore({ b: new Blob(['bytes']) });
@@ -269,7 +272,7 @@ describe('guest-to-account data continuity', () => {
     );
     storageForProfile(null).setItem(
       KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ id: 'guest-task', title: 'Task' }] }),
+      JSON.stringify({ v: 2, data: [{ id: 'guest-task', completed: false, title: 'Task' }] }),
     );
     const accountBlobs = blobStore({ 'account-blob': new Blob(['keep']) });
     mockBlobs({ guest: blobStore(), 'account-a': accountBlobs });
@@ -298,7 +301,13 @@ describe('guest-to-account data continuity', () => {
     );
     storageForProfile(null).setItem(
       KEYS.tasks,
-      JSON.stringify({ v: 2, data: [{ title: 'No id' }, { title: 'No id' }] }),
+      JSON.stringify({
+        v: 2,
+        data: [
+          { id: 'dup', title: 'Task', completed: false },
+          { id: 'dup', title: 'Task', completed: false },
+        ],
+      }),
     );
     mockBlobs({ guest: blobStore(), 'account-a': blobStore() });
 
@@ -319,7 +328,7 @@ describe('guest-to-account data continuity', () => {
       MATERIALS_KEY,
       JSON.stringify({
         v: 1,
-        data: { subjects: [], folders: [], files: [materialFile('f', 'b', 'f.txt')] },
+        data: { subjects: [subject], folders: [], files: [materialFile('f', 'b', 'f.txt')] },
       }),
     );
     storageForProfile(null).setItem(
@@ -349,4 +358,27 @@ describe('guest-to-account data continuity', () => {
     expect(accountBlobs.store.size).toBe(0);
     expect(otherBlobs.store.size).toBe(0);
   });
+});
+
+it('F17-T09 tracks copied blobs before checking for an account switch', async () => {
+  setActiveStorageProfile('account-a');
+  storageForProfile(null).setItem(
+    MATERIALS_KEY,
+    JSON.stringify({
+      v: 1,
+      data: { subjects: [subject], folders: [], files: [materialFile('f', 'b', 'f.txt')] },
+    }),
+  );
+  const target = blobStore();
+  const put = target.put.getMockImplementation()!;
+  target.put.mockImplementationOnce(async (id, blob) => {
+    await put(id, blob);
+    setActiveStorageProfile('account-b');
+    return id;
+  });
+  mockBlobs({ guest: blobStore({ b: new Blob(['bytes']) }), 'account-a': target });
+  await expect(importGuestProfileIntoActive()).rejects.toThrow(/account changed/);
+  expect(target.delete).toHaveBeenCalledTimes(1);
+  expect(target.store.size).toBe(0);
+  expect(storageForProfile('account-a').getItem(MATERIALS_KEY)).toBeNull();
 });

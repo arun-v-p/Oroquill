@@ -8,6 +8,7 @@ export const APP_SHELL_CACHE_PREFIX = 'studydesk-shell-';
 export const APP_SHELL_PUBLIC_FILES = [
   'manifest.webmanifest',
   'favicon.svg',
+  'icon-192.png',
   'icon-512.png',
   'apple-touch-icon.png',
 ];
@@ -18,50 +19,64 @@ export const APP_SHELL_PUBLIC_FILES = [
  * @returns {string} Generated sw.js source.
  */
 export function serviceWorkerSource(buildId, files) {
-  return `const CACHE_PREFIX = '${APP_SHELL_CACHE_PREFIX}';
+  return `const SCOPE_URL = self.registration.scope;
+const CACHE_PREFIX = '${APP_SHELL_CACHE_PREFIX}' + encodeURIComponent(SCOPE_URL) + ':';
 const CACHE_NAME = CACHE_PREFIX + '${buildId}';
-const SCOPE_URL = self.registration.scope;
 const APP_SHELL_URL = new URL('./', SCOPE_URL).href;
 const PRECACHE_URLS = [APP_SHELL_URL, ...${JSON.stringify(files)}.map((file) => new URL(file, SCOPE_URL).href)];
 const STATIC_PATHS = new Set(PRECACHE_URLS.map((url) => new URL(url).pathname));
-const SHELL_URL = APP_SHELL_URL;
+// Only this registration's immutable app chunks may fall back to an older generation.
+async function olderCaches() {
+ return (await caches.keys()).filter(key => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME);
+}
+async function cached(request, name=CACHE_NAME) {
+ try {
+  const cache=await caches.open(name);
+  return await cache.match(request,{ignoreSearch:true,ignoreVary:true});
+ } catch {return undefined}
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
+    const existed=await caches.has(CACHE_NAME);
     const cache = await caches.open(CACHE_NAME);
-    await Promise.all(PRECACHE_URLS.map(async (url) => {
+    const results=await Promise.allSettled(PRECACHE_URLS.map(async (url) => {
       // Reload avoids installing a stale HTML shell from the HTTP cache that
       // could reference hashed assets missing from this build's precache.
       const response = await fetch(url, { cache: 'reload' });
-      if (!response.ok) {
+      if (!response.ok || response.redirected) {
         throw new Error('Precache failed: ' + url + ' (' + response.status + ')');
       }
       await cache.put(url, response);
     }));
+    const failed=results.find(result=>result.status==='rejected');
+    if(failed){
+      if(!existed)await caches.delete(CACHE_NAME).catch(()=>{});
+      throw failed.reason;
+    }
   })());
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keys = await caches.keys();
-    await Promise.all(keys
-      .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
-      .map((key) => caches.delete(key)));
+    // Preserve one generation for tabs that still reference old lazy chunks.
+    const previous=await olderCaches().catch(()=>[]);
+    await Promise.allSettled(previous.slice(0,-1).map(key=>caches.delete(key)));
     await self.clients.claim();
   })());
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data && event.data.type === 'SKIP_WAITING') event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  if(!request.url.startsWith(SCOPE_URL))return;
   if (request.mode === 'navigate') {
     event.respondWith((async () => {
-      const cache = await caches.open(CACHE_NAME);
-      const shell = await cache.match(SHELL_URL, { ignoreSearch: true, ignoreVary: true });
+      const shell=await cached(APP_SHELL_URL);
       if (shell) return shell;
       try {
         return await fetch(request);
@@ -74,11 +89,19 @@ self.addEventListener('fetch', (event) => {
     })());
     return;
   }
-  if (!STATIC_PATHS.has(new URL(request.url).pathname)) return;
-  event.respondWith(caches.open(CACHE_NAME).then(async (cache) => {
-    const cached = await cache.match(request, { ignoreSearch: true, ignoreVary: true });
-    return cached || fetch(request);
-  }));
+  const path=new URL(request.url).pathname;
+  if (STATIC_PATHS.has(path)) {
+    event.respondWith(cached(request).then(response=>response || fetch(request)));
+    return;
+  }
+  const relative=path.slice(new URL(SCOPE_URL).pathname.length);
+  if(/^assets\\/[\\w.-]+-[\\w-]{8,}\\.(js|css)$/.test(relative)){
+    event.respondWith((async()=>{
+      const previous=await olderCaches().catch(()=>[]);
+      const old=previous[previous.length-1];
+      return (old&&await cached(request,old))||fetch(request);
+    })());
+  }
 });
 `;
 }

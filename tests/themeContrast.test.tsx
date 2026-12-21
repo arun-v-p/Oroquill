@@ -80,7 +80,7 @@ afterEach(() => {
 });
 
 describe('theme token cascade', () => {
-  it('loads stylesheets in theme, reference, override order with a light-safe dark token scope', () => {
+  it('B4 T01 loads stylesheets in theme, reference, override order with a light-safe dark token scope', () => {
     const main = readSource('main.tsx');
     const themeImport = main.indexOf("import './theme.css'");
     const dsImport = main.indexOf("import './reference/ds.css'");
@@ -122,7 +122,7 @@ describe('theme token cascade', () => {
     }
   });
 
-  it('computes light tokens over the reference dark block and restores dark defaults', () => {
+  it('B4 T02 T03 computes light tokens over the reference dark block and restores dark defaults', () => {
     installTokenStylesheet();
     const root = document.documentElement;
     const computed = () => getComputedStyle(root);
@@ -165,7 +165,7 @@ describe('theme token cascade', () => {
     expect(computed().getPropertyValue('--sd-bg').trim()).toBe('#060607');
   });
 
-  it('keeps text and focus-ring tokens above contrast thresholds in both themes', () => {
+  it('B4 T09 T12 keeps text and focus-ring tokens above contrast thresholds in both themes', () => {
     installTokenStylesheet();
     const root = document.documentElement;
     const token = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
@@ -195,6 +195,7 @@ describe('theme token cascade', () => {
     ];
     const focusPairs: Array<[string, number]> = [
       ['--sd-ring/--sd-bg', 3],
+      ['--sd-border-input/--sd-sunken', 3],
       ['--sd-ring/--sd-surface', 3],
     ];
 
@@ -217,7 +218,7 @@ describe('theme token cascade', () => {
     expect(referenceCss).not.toContain('outline: 2px solid #ffbb45');
   });
 
-  it('switches the resolved theme and computed tokens from the Settings appearance tiles', async () => {
+  it('B4 T08 switches the resolved theme and computed tokens from the Settings appearance tiles', async () => {
     installTokenStylesheet();
     const user = userEvent.setup();
     renderThemedSettings();
@@ -228,6 +229,10 @@ describe('theme token cascade', () => {
     await user.click(screen.getByRole('button', { name: 'Light' }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('light'));
     expect(screen.getByTestId('resolved-theme')).toHaveTextContent('light');
+    const group = within(screen.getByRole('group', { name: 'Appearance' }));
+    expect(group.getByRole('button', { pressed: true })).toHaveTextContent('Light');
+    expect(group.getByRole('button', { pressed: true })).toHaveClass('tile', 'on');
+    expect(group.getAllByRole('button', { pressed: false })).toHaveLength(2);
     expect(getComputedStyle(document.documentElement).getPropertyValue('--sd-bg').trim()).toBe(
       '#fafaf8',
     );
@@ -240,7 +245,7 @@ describe('theme token cascade', () => {
     );
   });
 
-  it('gives every appearance tile an explicit contrast-safe foreground', async () => {
+  it('B4 T07 gives every appearance tile an explicit contrast-safe foreground', async () => {
     renderThemedSettings();
     await screen.findByRole('heading', { name: 'Settings' });
 
@@ -254,5 +259,33 @@ describe('theme token cascade', () => {
     const systemLabel = within(systemTile).getByText('System');
     expect(systemLabel.style.background).toBe('var(--sd-surface)');
     expect(systemLabel.style.color).toBe('var(--sd-fg)');
+  });
+});
+
+describe('B4 Glass component overrides', () => {
+  const css = readSource('reference', 'reference.css');
+  it('T10 bounds both gradient stops and backs Glass labels', () => {
+    const stops = css
+      .match(/sg button\.on\s*\{[^}]+linear-gradient\(180deg, (#[a-f0-9]+), (#[a-f0-9]+)/)
+      ?.slice(1);
+    expect(stops).toHaveLength(2);
+    for (const color of stops ?? [])
+      expect(contrastRatio('#ffffff', color)).toBeGreaterThanOrEqual(4.5);
+    expect(css).toMatch(/\.gl:is\(\.m1, \.m2\)[^{]+\{[^}]+background: rgba\(6, 6, 7, 0.72\)/);
+  });
+  it('T11 avoids multiplying adjacent day text by low opacity', () => {
+    expect(css).toMatch(/\.cal \.d\.o\s*\{\s*opacity: 1/);
+    expect(css.match(/\.rdt-day\.outside\s*\{[^}]+/)?.[0]).toContain('var(--sd-muted)');
+  });
+  it('T45 sizes native controls independently of field widths', () => {
+    expect(css).toMatch(
+      /input:is\(\[type='radio'\], \[type='checkbox'\]\)\s*\{\s*width: 1.5rem;\s*height: 1.5rem/,
+    );
+  });
+  it('T46 keeps reduced motion overrides for metrics and transitions', () => {
+    expect(css).toMatch(
+      /prefers-reduced-motion: reduce[\s\S]+today-ring-progress\s*\{\s*transition: none/,
+    );
+    expect(readSource('theme.css')).toContain('prefers-reduced-motion: reduce');
   });
 });

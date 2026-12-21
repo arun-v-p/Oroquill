@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,7 +48,7 @@ describe('scanForSecrets', () => {
     expect(findings[0]?.pattern).toMatch(/JWT/i);
   });
 
-  it('does not flag a legacy anon JWT', () => {
+  it('T24 does not flag a legacy anon JWT', () => {
     expect(scanForSecrets(fakeJwt({ role: 'anon' }))).toEqual([]);
   });
 
@@ -67,7 +68,7 @@ describe('scanForSecrets', () => {
     expect(finding?.index).toBe(8);
   });
 
-  it('covers emitted source maps (.map) in directory collection and scanning', () => {
+  it('T23 covers emitted source maps (.map) in directory collection and scanning', () => {
     const dir = mkdtempSync(join(tmpdir(), 'studydesk-scan-'));
     try {
       mkdirSync(join(dir, 'assets'));
@@ -88,3 +89,85 @@ describe('scanForSecrets', () => {
     }
   });
 });
+
+it('T17 T25 T26 rejects incomplete output, maps and secrets without echoing values', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-artifacts-'));
+  const run = (script = 'scan-dist-secrets') =>
+    spawnSync(process.execPath, ['scripts/' + script + '.mjs', dir], { encoding: 'utf8' });
+  try {
+    expect(run().status).toBe(1);
+    writeFileSync(join(dir, 'index.html'), '<html></html>');
+    expect(run('verify-csp').stderr).toContain('Missing privacy/index.html');
+    writeFileSync(join(dir, 'main.js'), 'const key="sb_publishable_abcdefghijabcdefghij"');
+    expect(run().status).toBe(0);
+    for (const name of ['manifest.webmanifest', 'config.json', 'mark.svg', 'app.js.map']) {
+      const path = join(dir, name);
+      writeFileSync(path, FAKE_SECRET);
+      const result = run();
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('possible');
+      expect(result.stderr).not.toContain(FAKE_SECRET);
+      writeFileSync(path, '{}');
+    }
+    expect(run().stderr).toContain('Source map');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 20000);
+
+it('B6 T10 T16 emits accurate policy descriptions and no sync RPCs even with staging flags in production', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'sd-production-'));
+  const ref = 'abcdefghijklmnopqrst';
+  try {
+    const build = spawnSync(
+      process.execPath,
+      [
+        'node_modules/vite/bin/vite.js',
+        'build',
+        '--mode',
+        'production',
+        '--outDir',
+        dir,
+        '--logLevel',
+        'error',
+      ],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          NODE_ENV: 'production',
+          VITE_ENABLE_RECORD_SYNC: 'true',
+          VITE_RECORD_SYNC_STAGING_REF: ref,
+          VITE_SUPABASE_URL: 'https://' + ref + '.supabase.co',
+          VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_' + ref,
+        },
+      },
+    );
+    expect(build.status, build.stderr).toBe(0);
+    for (const [route, title] of [
+      ['privacy', 'Privacy Policy'],
+      ['terms', 'Terms of Service'],
+    ] as const) {
+      const html = readFileSync(join(dir, route, 'index.html'), 'utf8');
+      const doc = new DOMParser().parseFromString(html, 'text/html');
+      const tags = doc.head.querySelectorAll<HTMLMetaElement>(
+        'meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]',
+      );
+      expect(tags).toHaveLength(3);
+      for (const tag of Array.from(tags)) {
+        expect(tag.content).toContain(title);
+        expect(tag.content).toContain('records stored in this browser');
+        expect(tag.content).toContain('manual ZIP backups');
+        expect(tag.content).toContain('Cloud record sync is disabled in v1');
+        expect(tag.content).not.toMatch(/optional|automatically/i);
+      }
+    }
+    const scripts = collectFiles(dir).filter((file) => /\.m?js$/.test(file));
+    expect(scripts.some((file) => file.endsWith('sw.js'))).toBe(true);
+    expect(scripts.some((file) => file.includes('index-'))).toBe(true);
+    for (const file of scripts)
+      expect(/f18_(apply|pull|ack)_v1/.test(readFileSync(file, 'utf8')), file).toBe(false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60000);

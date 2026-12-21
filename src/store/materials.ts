@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createId } from '../lib/id';
 import {
+  restoring,
+  persistenceEpoch,
+  profileGeneration,
   getActiveStorageProfile,
   storageForProfile,
   type StorageProfileId,
@@ -30,31 +33,90 @@ export function materialKind(file: File): MaterialKind | null {
   return ext === 'pdf' || ext === 'txt' || ext === 'md' || ext === 'docx' ? ext : null;
 }
 
-function readMetadata(profileId: StorageProfileId = getActiveStorageProfile()): MaterialsMetadata {
-  try {
-    const raw = storageForProfile(profileId).getItem(MATERIALS_KEY);
-    if (!raw) return EMPTY_MATERIALS;
-    const parsed = JSON.parse(raw) as { v?: number; data?: MaterialsMetadata };
-    if (parsed.v !== MATERIALS_SCHEMA_VERSION || !parsed.data) return EMPTY_MATERIALS;
-    return {
-      subjects: Array.isArray(parsed.data.subjects)
-        ? parsed.data.subjects.filter(isValidMaterialSubject)
-        : [],
-      folders: Array.isArray(parsed.data.folders)
-        ? parsed.data.folders.filter(isValidMaterialFolder)
-        : [],
-      files: Array.isArray(parsed.data.files) ? parsed.data.files.filter(isValidMaterialFile) : [],
-    };
-  } catch (error) {
-    console.error('[studydesk] could not read material metadata', error);
-    return EMPTY_MATERIALS;
+export function validMaterials(value: unknown): value is MaterialsMetadata {
+  const m = value as MaterialsMetadata;
+  if (
+    !m ||
+    !Array.isArray(m.subjects) ||
+    !m.subjects.every(isValidMaterialSubject) ||
+    !Array.isArray(m.folders) ||
+    !m.folders.every(isValidMaterialFolder) ||
+    !Array.isArray(m.files) ||
+    !m.files.every(isValidMaterialFile)
+  )
+    return false;
+  const subjects = new Set(m.subjects.map((s) => s.id));
+  const folders = new Map(m.folders.map((f) => [f.id, f]));
+  if (
+    subjects.size !== m.subjects.length ||
+    folders.size !== m.folders.length ||
+    subjects.has('') ||
+    folders.has('')
+  )
+    return false;
+  const done = new Set<string>();
+  for (const folder of m.folders) {
+    if (!subjects.has(folder.subjectId)) return false;
+    const seen = new Set<string>();
+    let current = folder;
+    while (!done.has(current.id)) {
+      if (seen.has(current.id)) return false;
+      seen.add(current.id);
+      if (current.parentFolderId === null) break;
+      const parent = folders.get(current.parentFolderId);
+      if (!parent || parent.subjectId !== folder.subjectId) return false;
+      current = parent;
+    }
+    for (const id of seen) done.add(id);
   }
+  return (
+    new Set(m.files.map((f) => f.blobId)).size === m.files.length &&
+    m.files.every(
+      (f) =>
+        f.blobId &&
+        Number.isSafeInteger(f.sizeBytes) &&
+        subjects.has(f.subjectId) &&
+        (f.folderId === null || folders.get(f.folderId)?.subjectId === f.subjectId),
+    )
+  );
 }
-
+export function inspectMetadata(profileId: StorageProfileId) {
+  const store = storageForProfile(profileId);
+  try {
+    const raw = store.getItem(MATERIALS_KEY);
+    if (!store.persistent) return { status: 'unreadable' } as const;
+    if (raw === null) return { status: 'missing' } as const;
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.v === 'number' && parsed.v !== MATERIALS_SCHEMA_VERSION)
+      return { status: 'unsupported' } as const;
+    if (parsed?.v === MATERIALS_SCHEMA_VERSION && validMaterials(parsed.data))
+      return { status: 'verified', data: parsed.data as MaterialsMetadata, raw } as const;
+    // Keep individually readable files visible for recovery, but never use a
+    // partial view for writes, traversal of invalid graphs, or blob deletion.
+    if (parsed?.v === MATERIALS_SCHEMA_VERSION && Array.isArray(parsed.data?.files)) {
+      const files: StudyMaterialFile[] = parsed.data.files.filter(isValidMaterialFile);
+      const graph = { subjects: parsed.data.subjects, folders: parsed.data.folders, files: [] };
+      const data = validMaterials(graph) ? { ...graph, files } : { ...EMPTY_MATERIALS, files };
+      return { status: 'malformed', data } as const;
+    }
+  } catch {
+    return { status: 'malformed' } as const;
+  }
+  return { status: 'malformed' } as const;
+}
+function readMetadata(id: StorageProfileId): MaterialsMetadata {
+  return inspectMetadata(id).data ?? EMPTY_MATERIALS;
+}
 function writeMetadata(
   metadata: MaterialsMetadata,
   profileId: StorageProfileId = getActiveStorageProfile(),
 ): boolean {
+  if (
+    !validMaterials(metadata) ||
+    restoring(profileId) ||
+    !['missing', 'verified'].includes(inspectMetadata(profileId).status)
+  )
+    return false;
   const value = JSON.stringify({ v: MATERIALS_SCHEMA_VERSION, data: metadata });
   const profileStorage = storageForProfile(profileId);
   const ok = profileStorage.setItem(MATERIALS_KEY, value);
@@ -183,13 +245,14 @@ export const materialBlobs = {
  */
 export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boolean> {
   return new Promise((resolve) => {
-    if (!globalThis.indexedDB) {
-      // No IndexedDB means no attachment database can exist to delete.
-      resolve(true);
-      return;
-    }
     try {
-      const request = globalThis.indexedDB.deleteDatabase(databaseName(profileId));
+      const db = globalThis.indexedDB;
+      if (!db) {
+        // No IndexedDB means no attachment database can exist to delete.
+        resolve(true);
+        return;
+      }
+      const request = db.deleteDatabase(databaseName(profileId));
       request.onsuccess = () => resolve(true);
       request.onerror = () => {
         console.error('[studydesk] could not clear material storage', request.error);
@@ -206,15 +269,21 @@ export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boo
   });
 }
 
-export async function cleanupOrphanMaterialBlobs(metadata = readMetadata()): Promise<number> {
-  const referenced = new Set(metadata.files.map((file) => file.blobId));
-  const ids = await materialBlobs.listIds();
+// A blob can exist briefly before its metadata is committed.
+const pendingBlobs = new Set<string>();
+export async function cleanupOrphanMaterialBlobs(id: StorageProfileId = getActiveStorageProfile()) {
+  const initial = inspectMetadata(id);
+  if (initial.status !== 'verified' || restoring(id)) return 0;
+  const epoch = persistenceEpoch(id);
+  const blobs = materialBlobs.forProfile(id);
+  const referenced = new Set(initial.data.files.map((f) => f.blobId));
   let removed = 0;
-  for (const id of ids) {
-    if (!referenced.has(id)) {
-      await materialBlobs.delete(id);
-      removed++;
-    }
+  for (const key of await blobs.listIds()) {
+    if (referenced.has(key) || pendingBlobs.has(key)) continue;
+    if (restoring(id) || epoch !== persistenceEpoch(id) || inspectMetadata(id).raw !== initial.raw)
+      break;
+    await blobs.delete(key);
+    removed++;
   }
   return removed;
 }
@@ -228,20 +297,10 @@ export function useMaterials() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const referenced = new Set(metadata.files.map((file) => file.blobId));
-    void profileBlobs
-      .listIds()
-      .then(async (ids) => {
-        for (const id of ids) {
-          if (!referenced.has(id)) {
-            await profileBlobs.delete(id);
-          }
-        }
-      })
-      .catch((reason: unknown) => {
-        console.error('[studydesk] could not clean material blobs', reason);
-      });
-  }, [metadata, profileBlobs]);
+    void cleanupOrphanMaterialBlobs(profileId).catch((reason: unknown) => {
+      console.error('[studydesk] could not clean material blobs', reason);
+    });
+  }, [metadata, profileId]);
 
   useEffect(() => {
     const onLocalChange = (event: Event) => {
@@ -275,15 +334,25 @@ export function useMaterials() {
         createdAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       };
-      await profileBlobs.put(blobId, file);
-      const base = metadataRef.current;
-      const next = { ...base, files: [...base.files, record] };
-      if (!writeMetadata(next, profileId)) {
-        await profileBlobs.delete(blobId).catch(() => undefined);
-        throw new Error('Material metadata could not be saved. Check browser storage.');
+      if (restoring(profileId)) throw new Error('Restore in progress.');
+      const epoch = persistenceEpoch(profileId);
+      pendingBlobs.add(blobId);
+      try {
+        await profileBlobs.put(blobId, file);
+        // Include folder moves, renames and other uploads committed during the write.
+        const base = readMetadata(profileId);
+        const next = { ...base, files: [...base.files, record] };
+        if (epoch !== persistenceEpoch(profileId) || !writeMetadata(next, profileId)) {
+          await profileBlobs.delete(blobId).catch(() => {
+            throw new Error('File was not saved and temporary bytes could not be removed.');
+          });
+          throw new Error('Material metadata could not be saved. Check browser storage.');
+        }
+        metadataRef.current = next;
+        setMetadata(next);
+      } finally {
+        pendingBlobs.delete(blobId);
       }
-      metadataRef.current = next;
-      setMetadata(next);
       return record;
     },
     [profileBlobs, profileId],
@@ -408,7 +477,10 @@ export function useMaterials() {
       if (!folder) throw new Error('Folder no longer exists.');
       if (parentFolderId === folderId) throw new Error('A folder cannot contain itself.');
       let parent = parentFolderId;
+      const visited = new Set<string>();
       while (parent) {
+        if (visited.has(parent)) throw new Error('Folder cycle.');
+        visited.add(parent);
         if (parent === folderId) throw new Error('A folder cannot be moved into its own child.');
         parent = metadata.folders.find((item) => item.id === parent)?.parentFolderId ?? null;
       }
@@ -428,14 +500,64 @@ export function useMaterials() {
 
   const deleteFile = useCallback(
     async (fileId: string) => {
-      const file = metadata.files.find((item) => item.id === fileId);
-      if (!file) return;
-      const next = { ...metadata, files: metadata.files.filter((item) => item.id !== fileId) };
+      const original = metadataRef.current.files.find((f) => f.id === fileId);
+      if (!original) throw new Error('Material no longer exists.');
+      const generation = profileGeneration();
+      const epoch = persistenceEpoch(profileId);
+      const check = () => {
+        if (
+          generation !== profileGeneration() ||
+          profileId !== getActiveStorageProfile() ||
+          epoch !== persistenceEpoch(profileId) ||
+          restoring(profileId)
+        )
+          throw new Error('Workspace changed. Reopen Study materials.');
+      };
+      const blob = await profileBlobs.get(original.blobId);
+      check();
+      const base = readMetadata(profileId);
+      const index = base.files.findIndex((f) => f.id === fileId && f.blobId === original.blobId);
+      const file = base.files[index];
+      if (!file) throw new Error('Material changed. Try again.');
+      const next = { ...base, files: base.files.filter((f) => f.id !== fileId) };
       if (!writeMetadata(next, profileId)) throw new Error('Material could not be deleted.');
+      metadataRef.current = next;
       setMetadata(next);
-      await profileBlobs.delete(file.blobId);
+      let cleanupFailed = false;
+      try {
+        await profileBlobs.delete(file.blobId);
+      } catch {
+        cleanupFailed = true;
+      }
+      const undo =
+        blob && blob.size === file.sizeBytes
+          ? async () => {
+              check();
+              const current = readMetadata(profileId);
+              const files = [...current.files];
+              files.splice(index, 0, file);
+              const restored = { ...current, files };
+              if (current.files.some((f) => f.id === fileId) || !validMaterials(restored))
+                throw new Error('The original file or folder changed. Cannot undo.');
+              pendingBlobs.add(file.blobId);
+              try {
+                await profileBlobs.put(file.blobId, blob);
+                check();
+                if (
+                  JSON.stringify(readMetadata(profileId)) !== JSON.stringify(current) ||
+                  !writeMetadata(restored, profileId)
+                )
+                  throw new Error('Could not restore file metadata.');
+                metadataRef.current = restored;
+                setMetadata(restored);
+              } finally {
+                pendingBlobs.delete(file.blobId);
+              }
+            }
+          : undefined;
+      return { file, undo, cleanupFailed };
     },
-    [metadata, profileBlobs, profileId],
+    [profileBlobs, profileId],
   );
 
   const replaceFile = useCallback(
@@ -447,6 +569,7 @@ export function useMaterials() {
       if (replacement.size > MAX_MATERIAL_SIZE_BYTES)
         throw new Error('This file is larger than the 50 MiB Study Materials limit.');
       const previousBlob = await profileBlobs.get(current.blobId);
+      if (restoring(profileId)) throw new Error('Restore in progress.');
       await profileBlobs.put(current.blobId, replacement);
       const next = {
         ...metadata,
@@ -477,13 +600,12 @@ export function useMaterials() {
     (folderId: string) => {
       if (!metadata.folders.some((folder) => folder.id === folderId)) return;
       const ids = new Set<string>();
-      const collect = (parentId: string) => {
-        ids.add(parentId);
-        metadata.folders
-          .filter((folder) => folder.parentFolderId === parentId)
-          .forEach((folder) => collect(folder.id));
-      };
-      collect(folderId);
+      const queue = [folderId];
+      for (const id of queue) {
+        if (ids.has(id)) continue;
+        ids.add(id);
+        for (const child of metadata.folders) if (child.parentFolderId === id) queue.push(child.id);
+      }
       // Deleting a folder only reorganises metadata: contained files move to
       // Unfiled and their IndexedDB blobs are never deleted.
       const next = {

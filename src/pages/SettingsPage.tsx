@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { ConfirmDialog } from '../components/ui/Modal';
+import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
+import { useState, useRef, useEffect } from 'react';
 import { useStore } from '../store/AppStore';
 import { useAccountProfile } from '../features/sync/AccountProfile';
+import { useRecordSync } from '../features/sync/SyncProvider';
 import {
   clearAllData,
   downloadBackup,
@@ -32,6 +35,11 @@ export function clearAllFeedback(result: ClearAllResult): {
   message: string;
   tone: 'info' | 'danger';
 } {
+  if (result.syncOk === false)
+    return {
+      message: 'Some local sync data could not be cleared. Reloading anyway.',
+      tone: 'danger',
+    };
   if (result.ok) {
     return { message: 'All local data cleared — reloading', tone: 'info' };
   }
@@ -60,6 +68,7 @@ export function SettingsPage() {
   const exams = useExamTimetable();
   const materials = useMaterials();
   const { profileId } = useAccountProfile();
+  const recordSync = useRecordSync();
   const guestRecords = profileId === null ? 0 : guestProfileRecordCount();
   const [importMode, setImportMode] = useState<'Merge' | 'Replace'>('Merge');
   const [confirmGuestImport, setConfirmGuestImport] = useState(false);
@@ -72,13 +81,28 @@ export function SettingsPage() {
   const [preferencesOpen, setPreferencesOpen] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
 
-  const exportBackup = () => {
+  const exporting = useRef(false);
+  const picker = useRef(0);
+  useEffect(
+    () => () => {
+      picker.current++;
+    },
+    [profileId],
+  );
+  const exportBackup = async () => {
+    if (exporting.current) return;
+    exporting.current = true;
     try {
-      void downloadBackup();
+      await downloadBackup();
       toast({ message: 'Backup downloaded', tone: 'success' });
     } catch (error) {
       console.error(error);
-      toast({ message: 'Export failed — see console', tone: 'danger' });
+      toast({
+        message: error instanceof Error ? 'Export failed — ' + error.message : 'Export failed',
+        tone: 'danger',
+      });
+    } finally {
+      exporting.current = false;
     }
   };
 
@@ -86,25 +110,45 @@ export function SettingsPage() {
     // Capture the mode before the async file picker so a later UI change cannot alter it.
     const mode = importMode === 'Merge' ? 'merge' : 'replace';
     setConfirmRestore(false);
+    const target = getActiveStorageProfile(),
+      generation = profileGeneration(),
+      request = ++picker.current;
+    const current = () =>
+      target === getActiveStorageProfile() &&
+      generation === profileGeneration() &&
+      picker.current === request;
     void pickBackupFile().then((file) => {
-      if (!file) return;
-      void importBackup(file, undefined, mode).then((result) => {
+      if (!file || !current()) return;
+      void importBackup(file, undefined, mode, target, current).then((result) => {
+        if (!current()) return;
         if (!result.ok) {
           toast({ message: result.error, tone: 'danger', duration: 6000 });
           return;
         }
         let reloadTimeout: number | undefined;
         toast({
-          message: `${result.mode === 'merge' ? 'Merged' : 'Imported'} ${result.keys} collection(s) — reloading`,
-          tone: 'success',
+          message: `${result.mode === 'merge' ? 'Merged' : 'Imported'} ${result.keys} collection(s) — reloading${result.warning ? ' · ' + result.warning : ''}`,
+          tone: result.warning ? 'warning' : 'success',
           undoLabel: 'Undo import',
           duration: IMPORT_TOAST_DURATION,
           onUndo: () => {
             if (reloadTimeout != null) window.clearTimeout(reloadTimeout);
-            void restoreSnapshot(result.snapshot).then(() => window.location.reload());
+            if (!current()) return;
+            void restoreSnapshot(result.snapshot)
+              .then(() => {
+                if (current()) window.location.reload();
+              })
+              .catch(() =>
+                toast({
+                  message: 'Could not undo import. Reload to check recovery.',
+                  tone: 'danger',
+                }),
+              );
           },
         });
-        reloadTimeout = window.setTimeout(() => window.location.reload(), IMPORT_TOAST_DURATION);
+        reloadTimeout = window.setTimeout(() => {
+          if (current()) window.location.reload();
+        }, IMPORT_TOAST_DURATION);
       });
     });
   };
@@ -145,12 +189,26 @@ export function SettingsPage() {
     materialFiles: materials.metadata.files,
   });
 
+  const [sampleTarget, setSampleTarget] = useState<{
+    profile: typeof profileId;
+    generation: number;
+  } | null>(null);
   const loadSample = () => {
-    const result = loadSampleTerm('replace', true);
-    if (result.ok) {
-      toast({ message: 'Sample term loaded — reloading', tone: 'success' });
-      window.setTimeout(() => window.location.reload(), 700);
+    setSampleTarget(null);
+    if (
+      !sampleTarget ||
+      sampleTarget.profile !== getActiveStorageProfile() ||
+      sampleTarget.generation !== profileGeneration()
+    ) {
+      toast({ message: 'Profile changed. Sample term cancelled.', tone: 'warning' });
+      return;
     }
+    const result = loadSampleTerm('replace', true);
+    toast(
+      result.ok
+        ? { message: 'Sample term loaded', tone: 'success' }
+        : { message: result.error ?? 'Could not load sample term.', tone: 'danger' },
+    );
   };
 
   const clearData = () => {
@@ -164,6 +222,15 @@ export function SettingsPage() {
 
   return (
     <>
+      <ConfirmDialog
+        open={sampleTarget !== null}
+        title="Replace your data with a sample term?"
+        description="This replaces tasks, deadlines, timetable classes, notes and planner entries in this profile. Export a backup first if you want to keep them."
+        confirmLabel="Replace with sample term"
+        undoHint={false}
+        onConfirm={loadSample}
+        onCancel={() => setSampleTarget(null)}
+      />
       <div className="wh">
         <div>
           <div className="eb">Account &amp; preferences</div>
@@ -180,9 +247,10 @@ export function SettingsPage() {
               key={section}
               style={
                 (index === 0 && !preferencesOpen) || (section === 'Preferences' && preferencesOpen)
-                  ? { outline: '1px solid var(--sd-accent)' }
+                  ? { boxShadow: 'inset 0 0 0 1px var(--sd-accent)' }
                   : undefined
               }
+              aria-expanded={section === 'Preferences' ? preferencesOpen : undefined}
               role={section === 'Preferences' ? 'button' : undefined}
               tabIndex={section === 'Preferences' ? 0 : undefined}
               aria-label={section === 'Preferences' ? 'Preferences' : undefined}
@@ -209,8 +277,9 @@ export function SettingsPage() {
           <Panel style={{ margin: 0 }}>
             <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
             <span className="eb">
-              StudyDesk v1 stores this profile locally in this browser. Cloud record sync is
-              disabled in v1; use manual ZIP export/import to back up or move data between devices.
+              {recordSync
+                ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
+                : 'StudyDesk v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
             </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
@@ -223,12 +292,12 @@ export function SettingsPage() {
                 <p style={{ color: 'var(--sd-fg)' }}>
                   {importMode === 'Merge'
                     ? 'Merge backup into this profile?'
-                    : 'Replace all StudyDesk data?'}
+                    : 'Replace data in this profile?'}
                 </p>
                 <p style={{ marginTop: 8 }}>
                   {importMode === 'Merge'
                     ? 'Merge is non-destructive: it adds records that are not already present and keeps your existing notes, tasks, settings and attachments. Records with the same ID are kept unchanged.'
-                    : 'Restoring replaces the current profile’s records and attachments. Export a backup first if you may need the current data.'}
+                    : 'Replace overwrites this profile’s records. ZIP also replaces attachments. Older JSON contains no attachment files. Export a backup first.'}
                 </p>
                 <p style={{ marginTop: 12 }}>
                   <Pill onClick={importSelected}>
@@ -275,37 +344,42 @@ export function SettingsPage() {
             <Panel style={{ margin: 0 }}>
               <h3>Appearance</h3>
               <div
+                role="group"
+                aria-label="Appearance"
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
                   gap: 12,
                   marginTop: 12,
                 }}
               >
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'dark' ? 'on' : ''}`}
+                  className={settings.theme === 'dark' ? 'tile on' : 'tile'}
                   style={{
                     background:
-                      'radial-gradient(circle at 80% 40%,rgba(255,170,50,.7),transparent 50%),#0d1118',
+                      'radial-gradient(circle at 80% 40%,rgba(255,170,50,.48),transparent 50%),#0d1118',
                     color: '#f2f1ee',
                   }}
+                  aria-pressed={settings.theme === 'dark'}
                   onClick={() => setTheme('dark')}
                 >
                   Dark
                 </button>
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'light' ? 'on' : ''}`}
+                  className={settings.theme === 'light' ? 'tile on' : 'tile'}
                   style={{ background: '#e9e8e4', color: '#171918' }}
+                  aria-pressed={settings.theme === 'light'}
                   onClick={() => setTheme('light')}
                 >
                   Light
                 </button>
                 <button
                   type="button"
-                  className={`tile${settings.theme === 'system' ? 'on' : ''}`}
+                  className={settings.theme === 'system' ? 'tile on' : 'tile'}
                   style={{ background: 'linear-gradient(110deg,#0d1118 50%,#e9e8e4 50%)' }}
+                  aria-pressed={settings.theme === 'system'}
                   onClick={() => setTheme('system')}
                 >
                   <span
@@ -320,9 +394,7 @@ export function SettingsPage() {
                       color: 'var(--sd-fg)',
                       fontSize: 12,
                       lineHeight: 1.35,
-                      whiteSpace: 'nowrap',
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
+                      overflowWrap: 'anywhere',
                     }}
                   >
                     System
@@ -341,9 +413,27 @@ export function SettingsPage() {
                   onChange={(event) => updateSettings({ displayName: event.target.value })}
                 />
               </label>
-              <p>
-                <Chip tone="lo">Cloud record sync disabled in v1</Chip>
-              </p>
+              {recordSync ? (
+                <>
+                  <label className="rw c">
+                    <span className="g1">Enable staging record sync</span>
+                    <input
+                      type="checkbox"
+                      checked={recordSync.enabled}
+                      onChange={(event) => recordSync.setEnabled(event.target.checked)}
+                    />
+                  </label>
+                  <p className="eb">
+                    Downloads test records and sends queued test edits for this account. Your
+                    workspace and attachments stay separate.
+                  </p>
+                  {recordSync.message && <p role="status">{recordSync.message}</p>}
+                </>
+              ) : (
+                <p>
+                  <Chip tone="lo">Cloud record sync disabled in v1</Chip>
+                </p>
+              )}
               {guestRecords > 0 && (
                 <div style={{ marginTop: 12 }}>
                   <p className="eb">Previous guest workspace on this browser</p>
@@ -415,7 +505,7 @@ export function SettingsPage() {
               <dl
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'repeat(3, minmax(0, 1fr))',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
                   gap: 8,
                   marginTop: 12,
                 }}
@@ -446,7 +536,13 @@ export function SettingsPage() {
                 </p>
               )}
               <p style={{ marginTop: 16 }}>
-                <Pill dark onClick={loadSample} small>
+                <Pill
+                  dark
+                  onClick={() =>
+                    setSampleTarget({ profile: profileId, generation: profileGeneration() })
+                  }
+                  small
+                >
                   Load sample term
                 </Pill>{' '}
                 <Pill dark small onClick={() => setConfirmClear((open) => !open)}>

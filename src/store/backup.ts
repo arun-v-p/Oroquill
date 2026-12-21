@@ -5,26 +5,35 @@
  * per-browser: clearing site data, switching browser, or moving the site to a
  * custom domain loses everything permanently and silently.
  */
+import { clearSyncProfile } from '../features/sync/syncGate';
 import { KEYS } from './AppStore';
 import {
+  isEnvelope,
   migrateStoredValue,
   SCHEMA_VERSION,
   UnsupportedEnvelopeVersionError,
   type Migration,
 } from './usePersistentState';
 import {
+  storageFailureCount,
+  flushProfile,
+  profileGeneration,
+  restoreKey,
+  suspendPersistence,
   getActiveStorageProfile,
   storageForProfile,
   type StorageProfileId,
 } from '../lib/safeStorage';
 import { EXAM_TIMETABLE_KEY } from './examTimetable';
-import { deleteMaterialDatabase, MATERIALS_KEY, materialBlobs } from './materials';
+import { validMaterials, deleteMaterialDatabase, MATERIALS_KEY, materialBlobs } from './materials';
 import { TIMER_STORAGE_KEY } from '../features/timer/usePomodoro';
 import { TASK_MIGRATIONS } from '../features/tasks/workload';
 import { createArchive, parseArchive, type ArchiveProgress, type BlobEntry } from './archive';
 import { createId } from '../lib/id';
 import { announceLocalStorageChange } from '../lib/localChanges';
 import {
+  isValidTimerStats,
+  isValidSettings,
   isValidCalendarEvent,
   isValidDeadline,
   isValidExamNote,
@@ -62,6 +71,7 @@ export type ImportResult =
       legacy: boolean;
       mode: ImportMode;
       snapshot: RestoreSnapshot;
+      warning?: string;
     }
   | { ok: false; error: string };
 
@@ -72,12 +82,14 @@ export type ClearAllResult = {
   storageOk: boolean;
   /** False when the attachment database could not be deleted. */
   attachmentsOk: boolean;
+  syncOk?: boolean;
 };
 
 // These are all localStorage records. Material bytes are added separately to complete ZIP archives.
 const BACKUP_KEYS = [...Object.values(KEYS), EXAM_TIMETABLE_KEY, MATERIALS_KEY, TIMER_STORAGE_KEY];
 
 export function exportBackup(profileId: StorageProfileId = getActiveStorageProfile()): Backup {
+  flushProfile(profileId);
   const data: Record<string, unknown> = {};
   const profileStorage = storageForProfile(profileId);
   for (const key of BACKUP_KEYS) {
@@ -97,24 +109,39 @@ export function exportBackup(profileId: StorageProfileId = getActiveStorageProfi
   };
 }
 
-export async function downloadBackup(
-  onProgress?: (progress: ArchiveProgress) => void,
-): Promise<void> {
+let downloading = false;
+export async function downloadBackup(onProgress?: (progress: ArchiveProgress) => void) {
+  if (downloading) throw new Error('Backup already in progress.');
+  downloading = true;
+  try {
+    await initiateDownload(onProgress);
+  } finally {
+    downloading = false;
+  }
+}
+async function initiateDownload(onProgress?: (progress: ArchiveProgress) => void): Promise<void> {
   const profileId = getActiveStorageProfile();
+  const data = exportBackup(profileId).data;
+  if (!storageForProfile(profileId).persistent)
+    throw new Error('Cannot verify persistent storage.');
   const blob = await createArchive(
-    exportBackup(profileId).data,
+    validateData(data, SCHEMA_VERSION),
     import.meta.env.VITE_APP_VERSION,
     onProgress,
     profileId,
   );
+  assertActiveProfile(profileId);
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
   a.download = `studydesk-backup-${new Date().toISOString().slice(0, 10)}.zip`;
   document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  try {
+    a.click();
+  } finally {
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 /**
@@ -138,9 +165,7 @@ const RECORD_VALIDATORS: Record<string, (value: unknown) => boolean> = {
 const isRecordValue = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 
-type BackupEnvelope = { v: number; data: unknown } & Record<string, unknown>;
-
-const asEnvelope = (v: unknown): v is BackupEnvelope => isRecordValue(v) && 'v' in v && 'data' in v;
+type BackupEnvelope = { v: number; data: unknown };
 
 /**
  * Migrations shared with the store. Only collections with a real schema bump
@@ -190,10 +215,8 @@ function validateData(data: unknown, backupSchemaVersion: number): Record<string
     // The envelope version selects the migration path for that collection.
     let envelope: BackupEnvelope | null = null;
     let payload: unknown = value;
-    if (asEnvelope(value)) {
+    if (isEnvelope(value)) {
       envelope = value;
-      if (!Number.isInteger(value.v) || value.v < 1)
-        throw new Error(`Backup record "${key}" has an invalid schema version.`);
       if (value.v > SCHEMA_VERSION)
         throw new Error(
           `Backup record "${key}" uses a newer StudyDesk format (v${value.v}); update the app before importing it.`,
@@ -213,25 +236,19 @@ function validateData(data: unknown, backupSchemaVersion: number): Record<string
         if (!Array.isArray(meta[field]) || !meta[field]!.every(validator))
           throw new Error(`Backup contains invalid Study Materials ${field}.`);
       }
+      if (!validMaterials(meta))
+        throw new Error('Invalid material folder hierarchy or attachment references.');
       validated.push([key, value]);
       continue;
     }
-
     if (key === TIMER_STORAGE_KEY) {
-      if (!isRecordValue(payload)) throw new Error('Backup contains invalid timer statistics.');
-      if (payload.day !== undefined && typeof payload.day !== 'string')
-        throw new Error('Backup contains invalid timer statistics.');
-      for (const field of ['completed', 'focusSeconds']) {
-        const n = payload[field];
-        if (n !== undefined && (typeof n !== 'number' || !Number.isFinite(n) || n < 0))
-          throw new Error('Backup contains invalid timer statistics.');
-      }
-      validated.push([key, value]);
+      if (!isValidTimerStats(payload)) throw new Error('Backup contains invalid timer statistics.');
+      validated.push([key, payload]);
       continue;
     }
 
     if (key === KEYS.settings) {
-      if (!isRecordValue(payload)) throw new Error('Backup contains invalid settings.');
+      if (!isValidSettings(payload)) throw new Error('Backup contains invalid settings.');
       validated.push([key, value]);
       continue;
     }
@@ -259,6 +276,27 @@ function validateData(data: unknown, backupSchemaVersion: number): Record<string
 
 export const downloadCompleteBackup = downloadBackup;
 
+function checkDestination(snapshot: Record<string, string | null>) {
+  for (const [key, raw] of Object.entries(snapshot)) {
+    if (raw === null) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      if (BACKUP_KEYS.includes(key)) throw new Error(`Cannot verify existing data for "${key}".`);
+      continue;
+    }
+    if (isEnvelope(parsed) && parsed.v > (key === MATERIALS_KEY ? 1 : SCHEMA_VERSION))
+      throw new Error(`Existing "${key}" uses a newer StudyDesk format.`);
+  }
+}
+
+function validatedValue(key: string, raw: string | null) {
+  if (raw === null) return undefined;
+  const value = validateData({ [key]: JSON.parse(raw) }, SCHEMA_VERSION)[key];
+  return isEnvelope(value) ? value.data : value;
+}
+
 function snapshotStorage(profileId: StorageProfileId): Record<string, string | null> {
   const profileStorage = storageForProfile(profileId);
   const keys = new Set(BACKUP_KEYS);
@@ -269,13 +307,35 @@ function snapshotStorage(profileId: StorageProfileId): Record<string, string | n
   return Object.fromEntries([...keys].map((key) => [key, profileStorage.getItem(key)]));
 }
 
-async function snapshotBlobs(profileId: StorageProfileId): Promise<BlobEntry[]> {
+async function snapshotBlobs(
+  profileId: StorageProfileId,
+  raw: string | null,
+  legacy: boolean,
+): Promise<BlobEntry[] | undefined> {
+  const files = materialsData(validatedValue(MATERIALS_KEY, raw)).files;
+  if (legacy && !files.length) return undefined;
   const profileBlobs = materialBlobs.forProfile(profileId);
-  const ids = await profileBlobs.listIds();
-  const results = await Promise.all(
-    ids.map(async (id) => ({ id, blob: await profileBlobs.get(id) })),
+  const expected = new Map(files.map((file) => [file.blobId as string, file.sizeBytes]));
+  const ids = legacy ? [...expected.keys()] : await profileBlobs.listIds();
+  const entries = await Promise.all(
+    ids.map(async (id) => {
+      const blob = await profileBlobs.get(id);
+      if (!(blob instanceof Blob) || (expected.has(id) && blob.size !== expected.get(id)))
+        throw new Error('Cannot create a complete Undo snapshot. Missing or invalid attachment.');
+      expected.delete(id);
+      return { id, blob };
+    }),
   );
-  return results.filter((entry): entry is BlobEntry => entry.blob instanceof Blob);
+  if (expected.size) throw new Error('Cannot create a complete Undo snapshot. Missing attachment.');
+  return entries;
+}
+
+async function deleteAttachments(
+  blobs: ReturnType<typeof materialBlobs.forProfile>,
+  ids: string[],
+) {
+  const results = await Promise.allSettled(ids.map(async (id) => blobs.delete(id)));
+  return results.every((result) => result.status === 'fulfilled');
 }
 
 type MaterialsData = {
@@ -354,7 +414,7 @@ async function prepareMerge(
 
   for (const [key, rawIncoming] of Object.entries(data)) {
     const rawLocal = profileStorage.getItem(key);
-    const localValue = decodedValue(rawLocal);
+    const localValue = validatedValue(key, rawLocal);
     const incomingValue = decodedValue(JSON.stringify(rawIncoming));
     let merged: unknown;
 
@@ -401,103 +461,216 @@ async function prepareMerge(
   return { data: mergedData, blobs: blobWrites, attachments: blobWrites.length };
 }
 
+// Fresh IDs leave the original generation intact until marker removal commits.
+function stageReplacement(data: Record<string, unknown>, blobs: BlobEntry[]) {
+  const ids = new Map(blobs.map((b) => [b.id, createId()]));
+  const meta = data[MATERIALS_KEY] as { data: MaterialsData } | undefined;
+  if (meta) for (const file of meta.data.files) file.blobId = ids.get(file.blobId as string);
+  return {
+    data,
+    blobs: blobs.map((b) => ({ ...b, id: ids.get(b.id)! })),
+    attachments: blobs.length,
+  };
+}
+export function recoverRestore(id: StorageProfileId) {
+  const store = storageForProfile(id);
+  const marker = restoreKey(id);
+  const failures = storageFailureCount();
+  const raw = store.getItem(marker);
+  if (failures !== storageFailureCount()) throw new Error('Could not read restore transaction.');
+  if (raw === null) return false;
+  const record = JSON.parse(raw);
+  if (record.version !== 1 || record.profileId !== id || !isRecordValue(record.original))
+    throw new Error('Unreadable restore transaction.');
+  const entries = Object.entries(record.original);
+  for (const [key, value] of entries) {
+    if (
+      !key.startsWith('studydesk.') ||
+      key.startsWith('studydesk.sync.') ||
+      key.startsWith('studydesk.profile.') ||
+      (value !== null && typeof value !== 'string')
+    )
+      throw new Error('Invalid restore snapshot.');
+  }
+  for (const [key] of entries)
+    if (!store.removeItem(key)) throw new Error('Could not reset interrupted restore.');
+  for (const [key, value] of entries)
+    if (typeof value === 'string' && !store.setItem(key, value))
+      throw new Error('Could not recover interrupted restore.');
+  if (!store.removeItem(marker)) throw new Error('Could not finish recovery.');
+  return true;
+}
+export function withRestoreLock<T>(id: StorageProfileId, work: () => Promise<T>): Promise<T> {
+  return navigator.locks ? navigator.locks.request(restoreKey(id), work) : work();
+}
 async function commitRestore(
   data: Record<string, unknown>,
   blobs: BlobEntry[],
   legacy: boolean,
   profileId: StorageProfileId,
   mode: ImportMode,
+  check: () => void,
   onProgress?: (progress: ArchiveProgress) => void,
 ): Promise<ImportResult> {
   const profileStorage = storageForProfile(profileId);
   const profileBlobs = materialBlobs.forProfile(profileId);
-  // Legacy JSON never contained files. Keep the existing blob store untouched so it
-  // cannot silently delete a user's local attachments.
-  const snapshot: RestoreSnapshot = legacy
-    ? { storage: snapshotStorage(profileId), profileId }
-    : { storage: snapshotStorage(profileId), blobs: await snapshotBlobs(profileId), profileId };
-  const stagedBlobIds: string[] = [];
+  check();
+  const failures = storageFailureCount();
+  flushProfile(profileId);
+  const resume = suspendPersistence(profileId);
   try {
-    const prepared =
-      mode === 'merge'
-        ? await prepareMerge(data, blobs, profileId)
-        : { data, blobs, attachments: legacy ? 0 : blobs.length };
-    if (mode === 'merge') stagedBlobIds.push(...prepared.blobs.map((entry) => entry.id));
-    onProgress?.({
-      phase: 'writing',
-      completed: 0,
-      total: prepared.blobs.length,
-      message: mode === 'merge' ? 'Merging local data…' : 'Replacing local data…',
-    });
-    if (mode === 'replace') {
-      for (const key of Object.keys(snapshot.storage))
-        if (!profileStorage.removeItem(key))
-          throw new Error(profileStorage.reason ?? `Could not clear "${key}".`);
-    }
-    const announcements: Array<{ key: string; value: string | null }> = [];
-    const writtenKeys = new Set<string>();
-    for (const [key, value] of Object.entries(prepared.data)) {
-      const raw = JSON.stringify(value);
-      if (!profileStorage.setItem(key, raw)) {
-        throw new Error(profileStorage.reason ?? `Could not persist "${key}".`);
-      }
-      writtenKeys.add(key);
-      announcements.push({ key, value: raw });
-    }
-    if (mode === 'replace') {
-      // Keys that were removed by the replacement must also clear mounted stores.
-      for (const key of Object.keys(snapshot.storage)) {
-        if (!writtenKeys.has(key)) announcements.push({ key, value: null });
-      }
-      if (!legacy) await profileBlobs.replaceAll(prepared.blobs);
-    } else {
-      for (const entry of prepared.blobs) await profileBlobs.put(entry.id, entry.blob);
-    }
-    // Refresh mounted stores only after metadata and attachments are consistent.
-    for (const change of announcements) announceLocalStorageChange({ ...change, profileId });
-    onProgress?.({
-      phase: 'complete',
-      completed: prepared.blobs.length,
-      total: prepared.blobs.length,
-      message: mode === 'merge' ? 'Merge complete.' : 'Restore complete.',
-    });
-    return {
-      ok: true,
-      keys: Object.keys(prepared.data).length,
-      attachments: prepared.attachments,
-      legacy,
-      mode,
-      snapshot,
+    const storage = snapshotStorage(profileId);
+    checkDestination(storage);
+    const snapshot: RestoreSnapshot = {
+      storage,
+      profileId,
+      blobs: await snapshotBlobs(profileId, storage[MATERIALS_KEY] ?? null, legacy),
     };
-  } catch (error) {
-    // Only blobs created by this import are removed; the snapshot then restores
-    // the complete original storage and attachment state.
-    if (mode === 'merge') {
-      for (const id of stagedBlobIds) {
-        try {
-          await profileBlobs.delete(id);
-        } catch {
-          // Best effort: the snapshot restore below is authoritative.
+    const marker = restoreKey(profileId);
+    if (failures !== storageFailureCount()) throw new Error('Persistent storage unavailable.');
+    const verifyOriginal = () => {
+      if (
+        Object.entries(storage).some(([key, raw]) => profileStorage.getItem(key) !== raw) ||
+        failures !== storageFailureCount()
+      )
+        throw new Error('Local data changed or could not be read during restore.');
+    };
+    let started = false;
+    const stagedBlobIds: string[] = [];
+    try {
+      const prepared =
+        mode === 'merge'
+          ? await prepareMerge(data, blobs, profileId)
+          : legacy
+            ? { data, blobs, attachments: 0 }
+            : stageReplacement(data, blobs);
+      check();
+      if (mode === 'merge') validateData(prepared.data, SCHEMA_VERSION);
+      if (
+        legacy &&
+        mode === 'replace' &&
+        materialsData((data[MATERIALS_KEY] as BackupEnvelope)?.data).files.length
+      )
+        throw new Error('JSON backup lacks attachment bytes. Use a ZIP backup.');
+      const originalIds = new Set(snapshot.blobs?.map((b) => b.id));
+      verifyOriginal();
+      if (prepared.blobs.some((b) => originalIds.has(b.id)))
+        throw new Error('Staging ID collision.');
+      if (
+        !profileStorage.setItem(
+          marker,
+          JSON.stringify({
+            version: 1,
+            profileId,
+            original: snapshot.storage,
+            staged: prepared.blobs.map((b) => b.id),
+          }),
+        )
+      )
+        throw new Error('Cannot save restore transaction.');
+      started = true;
+      for (const entry of prepared.blobs) {
+        await profileBlobs.put(entry.id, entry.blob);
+        stagedBlobIds.push(entry.id);
+        if ((await profileBlobs.get(entry.id))?.size !== entry.blob.size)
+          throw new Error('Could not verify staged attachment.');
+        check();
+      }
+
+      onProgress?.({
+        phase: 'writing',
+        completed: 0,
+        total: prepared.blobs.length,
+        message: mode === 'merge' ? 'Merging local data…' : 'Replacing local data…',
+      });
+      check();
+      verifyOriginal();
+      if (mode === 'replace') {
+        for (const key of Object.keys(snapshot.storage))
+          if (!profileStorage.removeItem(key))
+            throw new Error(profileStorage.reason ?? `Could not clear "${key}".`);
+      }
+      const announcements: Array<{ key: string; value: string | null }> = [];
+      const writtenKeys = new Set<string>();
+      for (const [key, value] of Object.entries(prepared.data)) {
+        const raw = JSON.stringify(value);
+        if (!profileStorage.setItem(key, raw)) {
+          throw new Error(profileStorage.reason ?? `Could not persist "${key}".`);
+        }
+        writtenKeys.add(key);
+        announcements.push({ key, value: raw });
+      }
+      if (mode === 'replace') {
+        // Keys that were removed by the replacement must also clear mounted stores.
+        for (const key of Object.keys(snapshot.storage)) {
+          if (!writtenKeys.has(key)) announcements.push({ key, value: null });
         }
       }
+      check();
+      // Removing the write-ahead record is the commit point. Until then the
+      // old blob IDs and all original metadata remain recoverable.
+      if (!profileStorage.removeItem(marker)) throw new Error('Could not complete restore.');
+      started = false;
+      // The replacement is durable. Cleanup and observers cannot roll it back.
+      const warnings: string[] = [];
+      if (
+        mode === 'replace' &&
+        !legacy &&
+        !(await deleteAttachments(profileBlobs, [...originalIds]))
+      )
+        warnings.push('Some old attachments could not be removed.');
+      for (const change of announcements) {
+        try {
+          announceLocalStorageChange({ ...change, profileId });
+        } catch {
+          warnings.push('Reload to refresh local data.');
+          break;
+        }
+      }
+      try {
+        onProgress?.({
+          phase: 'complete',
+          completed: prepared.blobs.length,
+          total: prepared.blobs.length,
+          message: mode === 'merge' ? 'Merge complete.' : 'Restore complete.',
+        });
+      } catch {
+        warnings.push('Could not display import progress.');
+      }
+      return {
+        ok: true,
+        ...(warnings.length ? { warning: warnings.join(' ') } : {}),
+        keys: Object.keys(prepared.data).length,
+        attachments: prepared.attachments,
+        legacy,
+        mode,
+        snapshot,
+      };
+    } catch (error) {
+      let rollbackError: unknown = null;
+      if (started) {
+        try {
+          if (!recoverRestore(profileId)) throw new Error('Restore transaction is missing.');
+          if (!(await deleteAttachments(profileBlobs, stagedBlobIds)))
+            throw new Error('Could not remove all staged attachments.');
+        } catch (cause) {
+          rollbackError = cause;
+        }
+      }
+      const detail = error instanceof Error ? error.message : '';
+      return {
+        ok: false,
+        error: `${mode === 'merge' ? 'Merge' : 'Restore'} failed; ${
+          rollbackError
+            ? `rollback also failed: ${
+                rollbackError instanceof Error ? rollbackError.message : 'unknown error'
+              }`
+            : 'your existing data was kept'
+        }. ${detail}`.trim(),
+      };
     }
-    let rollbackError: unknown = null;
-    try {
-      await restoreSnapshotForProfile(snapshot, profileId);
-    } catch (cause) {
-      rollbackError = cause;
-    }
-    const detail = error instanceof Error ? error.message : '';
-    return {
-      ok: false,
-      error: `${mode === 'merge' ? 'Merge' : 'Restore'} failed; ${
-        rollbackError
-          ? `rollback also failed: ${
-              rollbackError instanceof Error ? rollbackError.message : 'unknown error'
-            }`
-          : 'your existing data was kept'
-      }. ${detail}`.trim(),
-    };
+  } finally {
+    resume();
   }
 }
 
@@ -505,8 +678,20 @@ export async function importBackup(
   file: File,
   onProgress?: (progress: ArchiveProgress) => void,
   mode: ImportMode = 'replace',
+  profileId: StorageProfileId = getActiveStorageProfile(),
+  current: () => boolean = () => true,
 ): Promise<ImportResult> {
-  const profileId = getActiveStorageProfile();
+  const generation = profileGeneration();
+  function check() {
+    assertActiveProfile(profileId);
+    if (!current() || generation !== profileGeneration())
+      throw new Error('Import cancelled because the profile changed.');
+  }
+  const commit = (data: Record<string, unknown>, blobs: BlobEntry[], legacy: boolean) =>
+    withRestoreLock(profileId, () =>
+      commitRestore(data, blobs, legacy, profileId, mode, check, onProgress),
+    );
+
   if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip') {
     try {
       // ZIP data.json has no top-level schemaVersion; archive format v1 only
@@ -517,7 +702,7 @@ export async function importBackup(
         (data) => validateData(data, SCHEMA_VERSION),
         onProgress,
       );
-      return commitRestore(parsed.data, parsed.blobs, false, profileId, mode, onProgress);
+      return await commit(parsed.data, parsed.blobs, false);
     } catch (error) {
       return {
         ok: false,
@@ -537,7 +722,7 @@ export async function importBackup(
     if (backup.app !== 'studydesk' || !backup.data || typeof backup.data !== 'object')
       return { ok: false, error: 'That file is not a StudyDesk backup.' };
     const version = assertSupportedBackupVersion(backup.schemaVersion);
-    return commitRestore(validateData(backup.data, version), [], true, profileId, mode, onProgress);
+    return await commit(validateData(backup.data, version), [], true);
   } catch (error) {
     return {
       ok: false,
@@ -635,8 +820,26 @@ export async function importGuestProfileIntoActive(
   assertActiveProfile(profileId);
   const guestStorage = storageForProfile(null);
   const profileStorage = storageForProfile(profileId);
-  const guestMaterials = materialsData(decodedValue(guestStorage.getItem(MATERIALS_KEY)));
-  const profileMaterials = materialsData(decodedValue(profileStorage.getItem(MATERIALS_KEY)));
+  flushProfile(profileId);
+  const failures = storageFailureCount();
+  const inputs = BACKUP_KEYS.flatMap((key) => {
+    const guestRaw = guestStorage.getItem(key);
+    if (guestRaw === null) return [];
+    const targetRaw = profileStorage.getItem(key);
+    return [
+      {
+        key,
+        guestRaw,
+        targetRaw,
+        guestValue: validatedValue(key, guestRaw),
+        targetValue: validatedValue(key, targetRaw),
+      },
+    ];
+  });
+  if (failures !== storageFailureCount()) throw new Error('Cannot read guest or account storage.');
+  const materials = inputs.find((input) => input.key === MATERIALS_KEY);
+  const guestMaterials = materialsData(materials?.guestValue);
+  const profileMaterials = materialsData(materials?.targetValue);
 
   onProgress?.({ phase: 'reading', message: 'Reading guest data…' });
   const claimed = new Set(
@@ -673,6 +876,7 @@ export async function importGuestProfileIntoActive(
         `Guest attachment "${String(file.name ?? file.id)}" is missing; no data was imported.`,
       );
     }
+    if (blob.size !== file.sizeBytes) throw new Error('Guest attachment size mismatch.');
     let nextBlobId = createId();
     while (usedBlobIds.has(nextBlobId)) nextBlobId = createId();
     usedBlobIds.add(nextBlobId);
@@ -682,12 +886,7 @@ export async function importGuestProfileIntoActive(
 
   const changes = new Map<string, string>();
   let importedRecords = 0;
-  for (const key of BACKUP_KEYS) {
-    const guestRaw = guestStorage.getItem(key);
-    if (guestRaw === null) continue;
-    const targetRaw = profileStorage.getItem(key);
-    const guestValue = decodedValue(guestRaw);
-    const targetValue = decodedValue(targetRaw);
+  for (const { key, guestRaw, targetRaw, guestValue, targetValue } of inputs) {
     let merged: unknown;
 
     if (key === MATERIALS_KEY) {
@@ -718,24 +917,34 @@ export async function importGuestProfileIntoActive(
       merged = targetValue == null ? guestValue : targetValue;
       importedRecords += targetValue == null ? 1 : 0;
     }
-    changes.set(key, encodedValue(targetRaw ?? guestRaw, merged));
+    const encoded = encodedValue(targetRaw ?? guestRaw, merged);
+    const validated = validateData({ [key]: JSON.parse(encoded) }, SCHEMA_VERSION);
+    changes.set(key, JSON.stringify(validated[key]));
   }
 
-  const previous = new Map([...changes.keys()].map((key) => [key, profileStorage.getItem(key)]));
+  const previous = new Map<string, string | null>();
   const copiedBlobIds: string[] = [];
   onProgress?.({ phase: 'writing', message: 'Merging guest data into this account…' });
   try {
     assertActiveProfile(profileId);
     for (const entry of blobWrites) {
       await profileBlobs.put(entry.id, entry.blob);
-      assertActiveProfile(profileId);
       copiedBlobIds.push(entry.id);
-    }
-    for (const [key, value] of changes) {
       assertActiveProfile(profileId);
+    }
+    flushProfile(profileId);
+    if (
+      inputs.some(({ key, targetRaw }) => profileStorage.getItem(key) !== targetRaw) ||
+      failures !== storageFailureCount()
+    )
+      throw new Error('Account data changed or could not be verified during import.');
+    for (const { key, targetRaw } of inputs) {
+      assertActiveProfile(profileId);
+      const value = changes.get(key)!;
       if (!profileStorage.setItem(key, value)) {
         throw new Error(profileStorage.reason ?? `Could not persist "${key}".`);
       }
+      previous.set(key, targetRaw);
     }
     for (const [key, value] of changes) announceLocalStorageChange({ key, value, profileId });
   } catch (error) {
@@ -746,8 +955,7 @@ export async function importGuestProfileIntoActive(
       } else if (!profileStorage.setItem(key, value))
         rollbackProblems.push(`could not restore "${key}"`);
     }
-    const deleted = await Promise.allSettled(copiedBlobIds.map((id) => profileBlobs.delete(id)));
-    if (deleted.some((result) => result.status === 'rejected'))
+    if (!rollbackProblems.length && !(await deleteAttachments(profileBlobs, copiedBlobIds)))
       rollbackProblems.push('could not remove all staged attachments');
     const detail = error instanceof Error ? error.message : '';
     throw new Error(
@@ -765,38 +973,50 @@ export async function importGuestProfileIntoActive(
 export async function clearAllData(): Promise<ClearAllResult> {
   const profileId = getActiveStorageProfile();
   const profileStorage = storageForProfile(profileId);
-  let storageOk = true;
+  const resume = suspendPersistence(profileId);
+  try {
+    const sync = profileId === null ? undefined : clearSyncProfile(profileId);
+    let storageOk = true;
 
-  const clearKey = (target: typeof profileStorage, key: string, scope: string) => {
-    try {
-      if (!target.removeItem(key)) {
+    const clearKey = (target: typeof profileStorage, key: string, scope: string) => {
+      try {
+        if (!target.removeItem(key)) {
+          storageOk = false;
+          console.error(`[studydesk] could not clear ${scope} "${key}" from persistent storage`);
+        }
+      } catch (err) {
         storageOk = false;
-        console.error(`[studydesk] could not clear ${scope} "${key}" from persistent storage`);
+        console.error(`[studydesk] could not clear ${scope} "${key}"`, err);
       }
-    } catch (err) {
-      storageOk = false;
-      console.error(`[studydesk] could not clear ${scope} "${key}"`, err);
-    }
-  };
+    };
 
-  for (const key of BACKUP_KEYS) clearKey(profileStorage, key, 'active-profile');
-  const remainingKeys = Array.from({ length: profileStorage.length }, (_, index) =>
-    profileStorage.key(index),
-  ).filter((key): key is string => key != null && key.startsWith('studydesk.'));
-  for (const key of remainingKeys) clearKey(profileStorage, key, 'active-profile');
-  if (profileId !== null) {
-    const guestStorage = storageForProfile(null);
-    for (const key of [
-      `studydesk.sync.shadow.${profileId}`,
-      `studydesk.sync.outbox.${profileId}`,
-      `studydesk.sync.outbox.${profileId}.recovery`,
-      `studydesk.sync.initialization.${profileId}`,
-    ]) {
-      clearKey(guestStorage, key, 'guest-sync');
+    for (const key of BACKUP_KEYS) clearKey(profileStorage, key, 'active-profile');
+    const remainingKeys = Array.from({ length: profileStorage.length }, (_, index) =>
+      profileStorage.key(index),
+    ).filter((key): key is string => key != null && key.startsWith('studydesk.'));
+    for (const key of remainingKeys) clearKey(profileStorage, key, 'active-profile');
+    if (profileId !== null) {
+      const guestStorage = storageForProfile(null);
+      for (const key of [
+        `studydesk.sync.shadow.${profileId}`,
+        `studydesk.sync.outbox.${profileId}`,
+        `studydesk.sync.outbox.${profileId}.recovery`,
+        `studydesk.sync.initialization.${profileId}`,
+      ]) {
+        clearKey(guestStorage, key, 'guest-sync');
+      }
     }
+    const attachmentsOk = await deleteMaterialDatabase(profileId);
+    const syncOk = await sync;
+    return {
+      ok: storageOk && attachmentsOk && syncOk !== false,
+      storageOk,
+      attachmentsOk,
+      ...(syncOk === false ? { syncOk } : {}),
+    };
+  } finally {
+    resume();
   }
-  const attachmentsOk = await deleteMaterialDatabase(profileId);
-  return { ok: storageOk && attachmentsOk, storageOk, attachmentsOk };
 }
 
 function isRestoreSnapshot(
@@ -812,7 +1032,42 @@ export async function restoreSnapshot(
   if (profileId !== undefined && profileId !== getActiveStorageProfile()) {
     throw new Error('The active profile changed before this backup could be restored.');
   }
-  await restoreSnapshotForProfile(snapshot, profileId ?? getActiveStorageProfile());
+  const id = profileId ?? getActiveStorageProfile();
+  await withRestoreLock(id, async () => {
+    assertActiveProfile(id);
+    const failures = storageFailureCount();
+    flushProfile(id);
+    const resume = suspendPersistence(id);
+    try {
+      const store = storageForProfile(id);
+      const original = snapshotStorage(id);
+      checkDestination(original);
+      const marker = restoreKey(id);
+      if (
+        failures !== storageFailureCount() ||
+        !store.setItem(marker, JSON.stringify({ version: 1, profileId: id, original, staged: [] }))
+      )
+        throw new Error('Could not save undo transaction.');
+      try {
+        await restoreSnapshotForProfile(snapshot, id);
+        if (!store.removeItem(marker)) throw new Error('Could not complete undo.');
+      } catch (error) {
+        try {
+          if (!recoverRestore(id)) throw new Error('Undo transaction is missing.');
+        } catch (recovery) {
+          throw new Error(
+            `Undo failed (${String(error)}). Recovery also failed (${String(recovery)}).`,
+          );
+        }
+        throw error;
+      }
+      const committed = isRestoreSnapshot(snapshot) ? snapshot.storage : snapshot;
+      for (const [key, value] of Object.entries(committed))
+        announceLocalStorageChange({ key, value, profileId: id });
+    } finally {
+      resume();
+    }
+  });
 }
 
 async function restoreSnapshotForProfile(
@@ -821,6 +1076,14 @@ async function restoreSnapshotForProfile(
 ): Promise<void> {
   const profileStorage = storageForProfile(profileId);
   const storageSnapshot = isRestoreSnapshot(snapshot) ? snapshot.storage : snapshot;
+  // Restored originals have disjoint IDs from the newly staged generation.
+  // Keep both until metadata is committed so interrupted Undo is recoverable.
+  if (isRestoreSnapshot(snapshot) && snapshot.blobs) {
+    const blobs = materialBlobs.forProfile(profileId);
+    for (const entry of snapshot.blobs) await blobs.put(entry.id, entry.blob);
+    assertActiveProfile(profileId);
+  }
+
   for (const [key, value] of Object.entries(storageSnapshot)) {
     if (value == null) {
       if (!profileStorage.removeItem(key))
@@ -828,12 +1091,6 @@ async function restoreSnapshotForProfile(
     } else if (!profileStorage.setItem(key, value))
       throw new Error(profileStorage.reason ?? `Could not restore "${key}".`);
   }
-  if (isRestoreSnapshot(snapshot) && snapshot.blobs)
-    await materialBlobs.forProfile(profileId).replaceAll(snapshot.blobs);
-  // Undo and rollback are external writes too: refresh mounted stores to the
-  // restored values instead of leaving imported state in memory.
-  for (const [key, value] of Object.entries(storageSnapshot))
-    announceLocalStorageChange({ key, value, profileId });
 }
 
 export function pickBackupFile(): Promise<File | null> {

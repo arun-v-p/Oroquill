@@ -29,7 +29,9 @@ export function computeInlineScriptHashes(html) {
     const content = match[2] ?? '';
     if (/\bsrc\s*=/i.test(attrs)) continue;
     if (content.trim() === '') continue;
-    const digest = createHash('sha256').update(content, 'utf8').digest('base64');
+    const digest = createHash('sha256')
+      .update(content.replace(/\r\n?/g, '\n'), 'utf8')
+      .digest('base64');
     hashes.push(`'sha256-${digest}'`);
   }
   return hashes;
@@ -69,4 +71,14 @@ export function buildCspPolicy({ supabaseUrl, scriptHashes }) {
     `form-action 'self'`,
   ];
   return directives.join('; ');
+}
+
+export function redirectPolicy(hashes) {
+  return [
+    "default-src 'none'",
+    'script-src ' + hashes.join(' '),
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+  ].join('; ');
 }

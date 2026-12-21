@@ -7,6 +7,7 @@ import { serviceWorkerSource } from '../scripts/app-shell-sw.mjs';
 const ORIGIN = 'https://arun-v-p.github.io';
 const SCOPE = `${ORIGIN}/StudyDesk/`;
 const ASSETS = ['assets/index-abc123.js', 'assets/index-def456.css', 'manifest.webmanifest'];
+const prefix = 'studydesk-shell-' + encodeURIComponent(SCOPE) + ':';
 const BUILD_ID = 'build00000000001';
 
 interface FakeResponse {
@@ -47,6 +48,7 @@ class OfflineResponse {
 
 function createWorkerHarness(
   options: {
+    cacheFailure?: 'open' | 'match' | 'put' | 'delete';
     fetchFailure?: boolean;
     failingUrl?: string;
     existingCaches?: string[];
@@ -70,7 +72,11 @@ function createWorkerHarness(
   });
 
   const caches = {
+    async has(name: string) {
+      return cacheStore.has(name);
+    },
     async open(name: string) {
+      if (options.cacheFailure === 'open') throw new Error('open');
       let entries = cacheStore.get(name);
       if (!entries) {
         entries = new Map();
@@ -78,9 +84,11 @@ function createWorkerHarness(
       }
       return {
         async put(url: string, response: FakeResponse) {
+          if (options.cacheFailure === 'put') throw new Error('put');
           entries.set(url, response);
         },
         async match(request: string | FakeRequest, matchOptions?: { ignoreSearch?: boolean }) {
+          if (options.cacheFailure === 'match') throw new Error('match');
           const raw = typeof request === 'string' ? request : request.url;
           const target = matchOptions?.ignoreSearch ? raw.split('?')[0]! : raw;
           for (const [key, value] of entries) {
@@ -97,6 +105,7 @@ function createWorkerHarness(
       return [...cacheStore.keys()];
     },
     async delete(name: string) {
+      if (options.cacheFailure === 'delete') throw new Error('delete');
       return cacheStore.delete(name);
     },
   };
@@ -145,7 +154,7 @@ function createWorkerHarness(
   }
 
   function dispatchMessage(data: unknown) {
-    listeners.get('message')?.({ data });
+    listeners.get('message')?.({ data, waitUntil: () => {} });
   }
 
   return {
@@ -164,11 +173,11 @@ function createWorkerHarness(
 }
 
 describe('generated app-shell service worker', () => {
-  it('precaches the shell, assets, and public files under the deployed base path', async () => {
+  it('T27 precaches the shell, assets, and public files under the deployed base path', async () => {
     const worker = createWorkerHarness();
     await worker.dispatchLifecycle('install');
 
-    const cacheName = `studydesk-shell-${BUILD_ID}`;
+    const cacheName = prefix + BUILD_ID;
     const entries = worker.cacheStore.get(cacheName);
     expect(entries).toBeDefined();
     expect([...(entries?.keys() ?? [])].sort()).toEqual(
@@ -180,7 +189,7 @@ describe('generated app-shell service worker', () => {
     expect(worker.fetchCalls.every((call) => call.init?.cache === 'reload')).toBe(true);
   });
 
-  it('fails installation when a shell asset cannot be precached', async () => {
+  it('T29 fails installation when a shell asset cannot be precached', async () => {
     const failingUrl = `${SCOPE}assets/index-abc123.js`;
     const worker = createWorkerHarness({ failingUrl });
     await expect(worker.dispatchLifecycle('install')).rejects.toThrow(
@@ -188,12 +197,19 @@ describe('generated app-shell service worker', () => {
     );
   });
 
-  it('removes previous StudyDesk caches on activation and claims clients', async () => {
+  it('T34 removes only obsolete caches for this scope on activation and claims clients', async () => {
     const worker = createWorkerHarness({
-      existingCaches: ['studydesk-shell-old', 'unrelated-cache'],
+      existingCaches: [
+        prefix + 'old',
+        prefix + 'previous',
+        'studydesk-shell-old',
+        'unrelated-cache',
+      ],
     });
     await worker.dispatchLifecycle('activate');
-    expect(worker.cacheStore.has('studydesk-shell-old')).toBe(false);
+    expect(worker.cacheStore.has(prefix + 'old')).toBe(false);
+    expect(worker.cacheStore.has(prefix + 'previous')).toBe(true);
+    expect(worker.cacheStore.has('studydesk-shell-old')).toBe(true);
     expect(worker.cacheStore.has('unrelated-cache')).toBe(true);
     expect(worker.claimCalls).toBe(1);
   });
@@ -244,7 +260,7 @@ describe('generated app-shell service worker', () => {
     expect(worker.fetchCalls).toHaveLength(0);
   });
 
-  it('ignores non-GET, cross-origin, and unknown static requests', async () => {
+  it('T35 ignores non-GET, cross-origin, and unknown static requests', async () => {
     const worker = createWorkerHarness();
     await worker.dispatchLifecycle('install');
 
@@ -285,4 +301,46 @@ describe('PWA static assets and theme metadata', () => {
     expect(indexHtml).toContain('--boot-bg: #060607;');
     expect(indexHtml).not.toContain('--boot-bg: #151714;');
   });
+});
+
+it('T28 fingerprints the worker generation and precache list', () => {
+  expect(serviceWorkerSource('a', ASSETS)).not.toBe(serviceWorkerSource('b', ASSETS));
+  expect(serviceWorkerSource('a', ASSETS)).not.toBe(
+    serviceWorkerSource('a', [...ASSETS, 'new.js']),
+  );
+});
+it('T29 removes only the failed generation after partial writes', async () => {
+  const worker = createWorkerHarness({
+    existingCaches: [prefix + 'previous'],
+    failingUrl: SCOPE + ASSETS[0],
+  });
+  await expect(worker.dispatchLifecycle('install')).rejects.toThrow();
+  expect([...worker.cacheStore.keys()]).toEqual([prefix + 'previous']);
+});
+it.each(['open', 'match'] as const)(
+  'T30 T31 T32 T33 handles cache %s failure with and without network',
+  async (cacheFailure) => {
+    const worker = createWorkerHarness({ cacheFailure });
+    const nav = { method: 'GET', mode: 'navigate', url: SCOPE + 'today' };
+    expect(await worker.dispatchFetch(nav)).toMatchObject({ status: 200 });
+    expect(await worker.dispatchFetch({ method: 'GET', url: SCOPE + ASSETS[0] })).toMatchObject({
+      status: 200,
+    });
+    expect(
+      await createWorkerHarness({ cacheFailure, fetchFailure: true }).dispatchFetch(nav),
+    ).toMatchObject({ status: 503 });
+  },
+);
+it('T34 cleanup failures do not block activation', async () => {
+  const w = createWorkerHarness({
+    existingCaches: [prefix + 'a', prefix + 'b'],
+    cacheFailure: 'delete',
+  });
+  await w.dispatchLifecycle('activate');
+  expect(w.claimCalls).toBe(1);
+});
+it('T35 does not intercept private or out-of-scope requests', async () => {
+  const w = createWorkerHarness();
+  for (const url of [SCOPE + 'backup.zip', SCOPE + 'api/profile', ORIGIN + '/other/app.js'])
+    expect(await w.dispatchFetch({ method: 'GET', url })).toBeUndefined();
 });

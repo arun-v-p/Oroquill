@@ -9,7 +9,7 @@
 // classifier (r.startsWith("sb_secret_")). Patterns are therefore
 // length-qualified so only actual key-shaped material is flagged.
 //
-// Detection output names the file, pattern, and byte offset only — never
+// Detection output names the file, pattern, and character offset only — never
 // the matched content.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -48,7 +48,7 @@ function decodeJwtPayload(token) {
 /**
  * @typedef {Object} Finding
  * @property {string} pattern Human-readable pattern name.
- * @property {number} index Byte offset of the match (content is never reported).
+ * @property {number} index Character offset of the match (content is never reported).
  */
 
 /**
@@ -91,7 +91,7 @@ export function collectFiles(dir) {
   for (const entry of readdirSync(dir)) {
     const full = join(dir, entry);
     if (statSync(full).isDirectory()) out.push(...collectFiles(full));
-    else if (/\.(js|mjs|html|css|map)$/i.test(entry)) out.push(full);
+    else if (/\.(js|mjs|html|css|map|json|webmanifest|svg|txt)$/i.test(entry)) out.push(full);
   }
   return out;
 }
@@ -111,20 +111,33 @@ function runCli() {
   }
 
   let violations = 0;
+  if (
+    !files.includes(join(dir, 'index.html')) ||
+    !files.some((file) => file.endsWith('.js') && file !== join(dir, 'sw.js'))
+  ) {
+    console.error('::error::Incomplete build output. Expected index.html and application JS.');
+    violations++;
+  }
   for (const file of files) {
     const text = readFileSync(file, 'utf8');
+    if (/\.map$/i.test(file) || /sourceMappingURL=data:/i.test(text)) {
+      violations++;
+      console.error('::error::Source map in deployment output: ' + file);
+    }
+    if (/\.m?js$/i.test(file) && /f18_(?:apply|pull|ack)_v1/.test(text)) {
+      violations++;
+      console.error('::error::Dormant sync RPC in ' + file);
+    }
     for (const finding of scanForSecrets(text)) {
       violations += 1;
       console.error(
-        `::error::${file}: possible ${finding.pattern} at byte offset ${finding.index} (matched content is not displayed).`,
+        `::error::${file}: possible ${finding.pattern} at character offset ${finding.index} (matched content is not displayed).`,
       );
     }
   }
 
   if (violations > 0) {
-    console.error(
-      '::error::Secret-shaped material was found in the build output; deployment blocked.',
-    );
+    console.error('::error::Build output verification failed; deployment blocked.');
     return 1;
   }
   console.log(`Build output scan clean (${files.length} file${files.length === 1 ? '' : 's'}).`);

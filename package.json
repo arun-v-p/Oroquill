@@ -4,7 +4,7 @@
   "version": "2.1.0",
   "type": "module",
   "engines": {
-    "node": "^20.19.0 || >=22.12.0"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "description": "A local-first study planner: tasks, deadlines, timetable, calendar, notes and a Pomodoro timer.",
   "license": "MIT",
@@ -21,10 +21,13 @@
     "lint": "eslint . --ext .ts,.tsx",
     "lint:fix": "eslint . --ext .ts,.tsx --fix",
     "format": "prettier --write .",
-    "format:check": "prettier --check .",
+    "format:check": "prettier --check . --end-of-line auto",
     "test": "vitest run",
+    "test:broker": "npm --prefix broker/attachments test",
     "test:watch": "vitest",
-    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run test && npm run build",
+    "ci": "npm run lint && npm run format:check && npm run typecheck && npm run test -- --maxWorkers=1 && npm run test:broker && npm run build && npm run verify:dist && npm run verify:pwa",
+    "verify:dist": "node scripts/verify-csp.mjs dist && npm run scan:dist",
+    "verify:pwa": "node scripts/verify-pwa.mjs",
     "scan:dist": "node scripts/scan-dist-secrets.mjs dist",
     "build:preview": "vite build --config vite.preview.config.ts",
     "verify:preview": "node scripts/verify-preview.mjs preview-dist/index.html"

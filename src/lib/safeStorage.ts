@@ -44,6 +44,34 @@ function physicalKey(profileId: StorageProfileId, key: string): string {
     : key;
 }
 
+const restores = new Set<StorageProfileId>();
+const epochs = new Map<StorageProfileId, number>();
+export const persistenceEpoch = (id: StorageProfileId) => epochs.get(id) ?? 0;
+export const restoreKey = (id: StorageProfileId) => 'sd-restore:' + JSON.stringify(id);
+export function restoring(id: StorageProfileId) {
+  return restores.has(id) || backend.getItem(restoreKey(id)) !== null;
+}
+export function suspendPersistence(id: StorageProfileId) {
+  if (restoring(id)) throw new Error('A restore is already in progress.');
+  restores.add(id);
+  epochs.set(id, persistenceEpoch(id) + 1);
+  return () => {
+    restores.delete(id);
+  };
+}
+const flushers = new Set<(profile: StorageProfileId) => void>();
+export function registerFlush(fn: (profile: StorageProfileId) => void) {
+  flushers.add(fn);
+  return () => {
+    flushers.delete(fn);
+  };
+}
+export function flushProfile(id: StorageProfileId) {
+  if (restoring(id)) throw new Error('Restore in progress.');
+  for (const flush of flushers) flush(id);
+}
+let generation = 0;
+export const profileGeneration = () => generation;
 let activeProfileId: StorageProfileId = null;
 
 export function getActiveStorageProfile(): StorageProfileId {
@@ -54,7 +82,11 @@ export function setActiveStorageProfile(profileId: StorageProfileId): void {
   if (profileId !== null && (profileId.length === 0 || profileId.length > 200)) {
     throw new Error('The active StudyDesk profile ID is invalid.');
   }
-  activeProfileId = profileId;
+  if (activeProfileId !== profileId) {
+    if (!restoring(activeProfileId)) flushProfile(activeProfileId);
+    generation++;
+    activeProfileId = profileId;
+  }
 }
 
 export function getProfileStorageKey(
@@ -83,6 +115,8 @@ class ProfileStorage implements SafeStorage {
   }
 
   setItem(key: string, value: string): boolean {
+    if (this.getProfileId === getActiveStorageProfile && restoring(this.getProfileId()))
+      return false;
     return this.backend.setItem(physicalKey(this.getProfileId(), key), value);
   }
 
@@ -170,7 +204,14 @@ class MemoryStorage implements SafeStorage {
   }
 }
 
+// A sticky degradation warning protects cleanup. Explicit restores also
+// need to distinguish a fresh read failure from a prior quota warning.
+let failures = 0;
+export function storageFailureCount() {
+  return failures;
+}
 class DomStorage implements SafeStorage {
+  failure?: Error;
   private degraded: string | null = null;
   private fallback: MemoryStorage | null = null;
 
@@ -191,7 +232,9 @@ class DomStorage implements SafeStorage {
       s.removeItem(probe);
       return s;
     } catch (err) {
-      this.degraded = describe(err);
+      failures++;
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return null;
     }
   }
@@ -202,12 +245,13 @@ class DomStorage implements SafeStorage {
   }
 
   getItem(key: string): string | null {
-    const s = this.store;
-    if (!s) return this.memory().getItem(key);
     try {
-      return s.getItem(key);
+      // Full storage can still be read. A write probe here can hide real data.
+      return window.localStorage.getItem(key);
     } catch (err) {
-      this.degraded = describe(err);
+      failures++;
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return this.memory().getItem(key);
     }
   }
@@ -223,7 +267,9 @@ class DomStorage implements SafeStorage {
       s.setItem(key, value);
       return true;
     } catch (err) {
-      this.degraded = describe(err);
+      failures++;
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       console.error(`[studydesk] could not persist "${key}"`, err);
       // Keep the app working for this session even though the write was lost.
       this.memory().setItem(key, value);
@@ -241,7 +287,9 @@ class DomStorage implements SafeStorage {
       s.removeItem(key);
       return true;
     } catch (err) {
-      this.degraded = describe(err);
+      failures++;
+      this.failure = storageFailureError(err);
+      this.degraded = this.failure.message;
       return false;
     }
   }
@@ -275,35 +323,27 @@ class DomStorage implements SafeStorage {
   }
 }
 
-function describe(err: unknown): string {
-  if (err instanceof DOMException) {
-    if (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED') {
-      return 'Browser storage is full.';
-    }
-    if (err.name === 'SecurityError') {
-      return 'Browser storage is blocked in this context.';
-    }
-  }
-  return 'Browser storage is unavailable.';
-}
-
-/**
- * Converts a storage failure reason into an error whose `name` preserves the
- * quota distinction. `safeStorage.setItem` reports failures by returning
- * `false` instead of throwing, so consumers need a typed error to show the
- * correct message.
- */
-export function storageFailureError(reason: string | null): Error {
-  const message = reason ?? 'Browser storage is unavailable.';
-  const error = new Error(message);
-  error.name = message.startsWith('Browser storage is full.')
-    ? 'QuotaExceededError'
-    : 'StorageWriteError';
+export function storageFailureError(cause: unknown): Error {
+  const name = cause instanceof DOMException ? cause.name : '';
+  const quota = name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED';
+  const error = new Error(
+    quota
+      ? 'Browser storage is full.'
+      : name === 'SecurityError'
+        ? 'Browser storage is blocked in this context.'
+        : 'Browser storage is unavailable.',
+  );
+  Object.assign(error, { cause });
+  error.name = quota ? 'QuotaExceededError' : 'StorageWriteError';
   return error;
 }
 
-/** Probe once, then reuse — probing on every call is wasteful. */
-const backend: SafeStorage = new DomStorage();
+const backend = new DomStorage();
+
+export function lastStorageError(): Error {
+  return backend.failure ?? storageFailureError(null);
+}
+
 const fixedProfileStores = new Map<string, SafeStorage>();
 
 /** Storage for a specific profile, useful for safe cross-profile transfers. */

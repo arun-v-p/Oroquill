@@ -66,6 +66,7 @@ export function relativeDue(
   else due.setHours(23, 59, 59, 999);
 
   const diffMs = due.getTime() - now.getTime();
+  if (diffMs === 0) return 'Due now';
   const abs = Math.abs(diffMs);
   const past = diffMs < 0;
   const MIN = 60_000;

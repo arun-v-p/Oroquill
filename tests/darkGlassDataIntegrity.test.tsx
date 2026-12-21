@@ -1,6 +1,8 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { storageForProfile } from '../src/lib/safeStorage';
+import { SEED_KEYS } from '../src/store/seed';
+import { act, within, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, vi, describe, expect, it } from 'vitest';
 import { AppStoreProvider, KEYS } from '../src/store/AppStore';
 import { AccountProfileProvider } from '../src/features/sync/AccountProfile';
 import { SCHEMA_VERSION } from '../src/store/usePersistentState';
@@ -198,5 +200,143 @@ describe('dark-glass data integrity corrections', () => {
     renderPage(<RevisionPage />);
     expect(screen.getByText('Calculus final')).toBeInTheDocument();
     expect(screen.getByText('1 plan · 0 of 1 sessions complete')).toBeInTheDocument();
+  });
+});
+
+describe('Note interactions', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 3, 1, 10));
+    localStorage.setItem(
+      KEYS.notes,
+      JSON.stringify({
+        v: 2,
+        data: Array.from({ length: 10 }, (_, i) => ({
+          id: String(i),
+          title: 'Memo ' + i,
+          updatedAt: i === 9 ? 'bad' : new Date().toISOString(),
+          content: 'Body ' + i,
+          tags: ['tag' + i],
+          pinned: false,
+        })),
+      }),
+    );
+    renderPage(<NotesPage />);
+  });
+  afterEach(() => vi.useRealTimers());
+  const click = (title: string) => fireEvent.click(screen.getByText(title));
+  const edit = () => fireEvent.click(screen.getByLabelText('Edit note'));
+  it('T23 visibly edits and validates a title', () => {
+    click('Memo 0');
+    expect(screen.getByText('Edit')).toBeVisible();
+    edit();
+    const input = screen.getByLabelText('Note title');
+    fireEvent.change(input, { target: { value: '  ' } });
+    click('Save note');
+    expect(screen.getByRole('alert')).toHaveTextContent('required');
+    fireEvent.change(input, { target: { value: 'Edited' } });
+    click('Save note');
+    act(() => vi.advanceTimersByTime(200));
+    expect(stored(KEYS.notes).data[0]).toMatchObject({ title: 'Edited' });
+  });
+  it('T24 promotes a pinned note beyond the first eight and allows unpinning', () => {
+    click('Memo 9');
+    expect(screen.getByText('Update time unavailable')).toBeVisible();
+    click('Pin');
+    expect(screen.getAllByRole('button', { name: /Memo/ })[0]).toHaveTextContent('Memo 9');
+    click('Unpin');
+    expect(screen.queryByText('Pinned')).toBeNull();
+  });
+  it('T25 trims and deduplicates tags and searches body and tags', () => {
+    click('Memo 0');
+    edit();
+    fireEvent.change(screen.getByLabelText('Note tags'), {
+      target: { value: ' math, math, , lab ' },
+    });
+    click('Save note');
+    expect(screen.getAllByText('lab')).toHaveLength(1);
+    for (const value of ['LAB', 'body 0']) {
+      fireEvent.change(screen.getByLabelText('Search notes'), { target: { value } });
+      expect(screen.getAllByRole('button', { name: /Memo/ })).toHaveLength(1);
+    }
+  });
+  it('T26 closes stale drafts and restores the deleted record', () => {
+    click('Memo 0');
+    edit();
+    click('Memo 1');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    click('Delete');
+    expect(screen.queryByText('Memo 1')).toBeNull();
+    click('Undo');
+    expect(screen.getByText('Memo 1')).toBeVisible();
+  });
+  it('T27 updates relative time and distinguishes no results from no notes', () => {
+    click('Memo 0');
+    act(() => vi.advanceTimersByTime(120000));
+    expect(screen.getByText(/Updated 2 minutes ago/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText('Search notes'), { target: { value: 'no match' } });
+    expect(screen.getByText('No matching notes.')).toBeVisible();
+  });
+});
+
+describe('Settings safeguards', () => {
+  async function settings() {
+    render(
+      <AccountProfileProvider>
+        <AppStoreProvider>
+          <SettingsPage />
+        </AppStoreProvider>
+      </AccountProfileProvider>,
+    );
+    fireEvent.click(await screen.findByText('Preferences'));
+    return screen.findByText('Load sample term');
+  }
+  beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+  it('T35 explains merge, scoped replacement and manual transfers', async () => {
+    await settings();
+    fireEvent.click(screen.getByText('Import backup'));
+    expect(screen.getByText(/same ID/)).toBeVisible();
+    fireEvent.click(screen.getByText('Replace'));
+    expect(screen.getByText(/Older JSON contains no attachment/)).toBeVisible();
+    expect(screen.getByText(/Cloud record sync is disabled in v1/)).toBeVisible();
+  });
+  it('T37 cancels sample replacement without writing sample data', async () => {
+    const trigger = await settings();
+    const writes = vi.spyOn(storageForProfile(null), 'setItem');
+    fireEvent.click(trigger);
+    const dialog = screen.getByRole('dialog', { name: /sample term/ });
+    expect(dialog).toHaveTextContent(/planner entries/);
+    fireEvent.click(within(dialog).getByText('Cancel'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(writes).not.toHaveBeenCalled();
+  });
+  it('T38 replaces only the five listed collections after confirmation', async () => {
+    localStorage.setItem(KEYS.settings, JSON.stringify({ v: 2, data: { theme: 'dark' } }));
+    fireEvent.click(await settings());
+    fireEvent.click(screen.getByText('Replace with sample term'));
+    expect(screen.getByText('Sample term loaded')).toBeVisible();
+    for (const key of Object.values(SEED_KEYS)) {
+      expect(stored(key).v).toBe(SCHEMA_VERSION);
+      expect(stored(key).data.length).toBeGreaterThan(0);
+    }
+    expect(stored(KEYS.settings).data).toMatchObject({ theme: 'dark' });
+  });
+  it('T38 rolls back earlier writes if storage rejects a collection', async () => {
+    localStorage.setItem(
+      KEYS.tasks,
+      JSON.stringify([{ id: 'saved', title: 'Original', completed: false }]),
+    );
+    fireEvent.click(await settings());
+    const store = storageForProfile(null);
+    const write = store.setItem.bind(store);
+    vi.spyOn(store, 'setItem').mockImplementation((key, value) =>
+      key === KEYS.notes ? false : write(key, value),
+    );
+    const original = store.getItem(KEYS.tasks);
+    fireEvent.click(screen.getByText('Replace with sample term'));
+    expect(screen.getByText(/Existing records were kept/)).toBeVisible();
+    expect(store.getItem(KEYS.tasks)).toBe(original);
   });
 });

@@ -1,5 +1,10 @@
 # Credentials & Configuration Inventory
 
+> **StudyDesk v1 status (2026-12-20)**
+> Supabase handles sign-in. The legacy sync and Realtime consumers listed below are dormant.
+> Cloud record sync is disabled in v1. Records stay in this browser. Use manual ZIP backups
+> for transfers. Feature 18 is limited to isolated staging tests.
+
 > **Milestone status (2026-11-17):** The security-hardening milestone is
 > complete. Previously tracked gaps G1–G3 are resolved: the app version is injected at build time,
 > Supabase configuration is validated, and CSP plus post-build secret scanning

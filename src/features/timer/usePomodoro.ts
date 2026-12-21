@@ -25,7 +25,16 @@
  * Sessions persist and are bucketed by local date.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { storage } from '../../lib/safeStorage';
+import { isValidTimerStats } from '../../store/validators';
+import { migrateStoredValue } from '../../store/usePersistentState';
+import { useNow } from '../../hooks/useNow';
+import {
+  getActiveStorageProfile,
+  persistenceEpoch,
+  restoring,
+  storage,
+  storageFailureCount,
+} from '../../lib/safeStorage';
 import { announceLocalStorageChange } from '../../lib/localChanges';
 
 export type TimerMode = 'focus' | 'shortBreak' | 'longBreak';
@@ -62,21 +71,23 @@ const localDay = (d = new Date()): string => {
   return `${y}-${m}-${day}`;
 };
 
-function loadPersisted(): TimerPersist {
+function readStats() {
+  const before = storageFailureCount();
+  const raw = storage.getItem(TIMER_STORAGE_KEY);
+  if (storageFailureCount() !== before) throw new Error('Cannot read timer storage.');
+  if (raw === null) return null;
+  const parsed = migrateStoredValue(JSON.parse(raw));
+  if (!isValidTimerStats(parsed)) throw new Error('Invalid timer statistics.');
+  return parsed;
+}
+
+function loadPersisted() {
   const empty: TimerPersist = { day: localDay(), completed: 0, focusSeconds: 0 };
   try {
-    const raw = storage.getItem(TIMER_STORAGE_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<TimerPersist>;
-    // Auto-reset when the stored day is not today.
-    if (parsed.day !== localDay()) return empty;
-    return {
-      day: parsed.day ?? localDay(),
-      completed: Number(parsed.completed) || 0,
-      focusSeconds: Number(parsed.focusSeconds) || 0,
-    };
+    const parsed = readStats();
+    return { stats: parsed?.day === empty.day ? { ...empty, ...parsed } : empty, readable: true };
   } catch {
-    return empty;
+    return { stats: empty, readable: false };
   }
 }
 
@@ -92,28 +103,66 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
   const [mode, setMode] = useState<TimerMode>('focus');
   const [isRunning, setIsRunning] = useState(false);
   const [remaining, setRemaining] = useState(secs.focus);
-  const [stats, setStats] = useState<TimerPersist>(loadPersisted);
+  const profile = getActiveStorageProfile();
+  const epoch = persistenceEpoch(profile);
+  const [initial, setInitial] = useState(() => ({ ...loadPersisted(), profile, epoch }));
+  const clock = useNow();
+  const day = localDay(clock);
+  const [stats, setStats] = useState<TimerPersist>(initial.stats);
 
   /** Absolute end timestamp. `null` when paused/idle. */
   const endsAtRef = useRef<number | null>(null);
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;
 
+  // A restore, clear or sample-term replacement invalidates any in-flight deadline.
+  useEffect(() => {
+    if (initial.epoch === epoch && initial.profile === profile) return;
+    if (restoring(profile)) return;
+    const next = { ...loadPersisted(), profile, epoch };
+    endsAtRef.current = null;
+    setIsRunning(false);
+    setRemaining(secs[mode]);
+    setInitial(next);
+    setStats(next.stats);
+  }, [epoch, profile, initial, secs, mode, clock]);
+
   /* --- persist stats --- */
   useEffect(() => {
+    if (
+      stats === initial.stats ||
+      !initial.readable ||
+      getActiveStorageProfile() !== initial.profile ||
+      restoring(initial.profile) ||
+      persistenceEpoch(initial.profile) !== initial.epoch
+    )
+      return;
+    try {
+      readStats();
+    } catch (error) {
+      console.warn('[studydesk] leaving timer storage untouched', error);
+      return;
+    }
     const value = JSON.stringify(stats);
     if (!storage.setItem(TIMER_STORAGE_KEY, value)) {
       console.warn('[studydesk] timer stats not persisted:', storage.reason);
+      return;
     }
     announceLocalStorageChange({ key: TIMER_STORAGE_KEY, value });
-  }, [stats]);
+  }, [stats, initial]);
 
   /* --- single interval, only while running --- */
   useEffect(() => {
     if (!isRunning || endsAtRef.current == null) return;
 
     const tick = () => {
-      const left = Math.max(0, Math.round((endsAtRef.current! - Date.now()) / 1000));
+      if (
+        endsAtRef.current === null ||
+        initial.epoch !== persistenceEpoch(initial.profile) ||
+        initial.profile !== getActiveStorageProfile()
+      )
+        return;
+      const left = Math.max(0, Math.ceil((endsAtRef.current - Date.now()) / 1000));
       setRemaining(left);
       if (left > 0) return;
 
@@ -134,11 +183,17 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     const id = window.setInterval(tick, 250); // sub-second granularity, no drift
     return () => window.clearInterval(id);
     // Deliberately NOT dependent on `remaining`: that is the drift bug.
-  }, [isRunning, mode, secs.focus]);
+  }, [isRunning, mode, secs.focus, initial]);
 
   /* --- notify on completion --- */
   useEffect(() => {
-    if (isRunning || remaining !== 0) return;
+    if (
+      isRunning ||
+      remaining !== 0 ||
+      initial.epoch !== persistenceEpoch(initial.profile) ||
+      initial.profile !== getActiveStorageProfile()
+    )
+      return;
     onCompleteRef.current?.(mode, stats.completed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isRunning, remaining]);
@@ -178,19 +233,17 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
 
   /** Pomodoro cycle: auto-suggest a long break every N focus sessions. */
   const nextMode = useCallback((): TimerMode => {
-    if (mode !== 'focus') return 'shortBreak';
-    return (stats.completed + 1) % LONG_BREAK_EVERY === 0 ? 'longBreak' : 'shortBreak';
-  }, [mode, stats.completed]);
+    if (mode !== 'focus') return 'focus';
+    const count = stats.day === day ? stats.completed : 0;
+    return count > 0 && count % LONG_BREAK_EVERY === 0 ? 'longBreak' : 'shortBreak';
+  }, [mode, stats.completed, stats.day, day]);
 
   const skip = useCallback(() => switchMode(nextMode()), [nextMode, switchMode]);
 
   /* --- tab title, so the countdown is visible from another tab --- */
   useEffect(() => {
-    const base = document.title.replace(/\s*[·-]\s*StudyDesk.*$/, '');
-    if (!isRunning) {
-      document.title = base;
-      return;
-    }
+    if (!isRunning) return;
+    const base = document.title;
     const m = String(Math.floor(remaining / 60)).padStart(2, '0');
     const s = String(remaining % 60).padStart(2, '0');
     document.title = `${m}:${s} · ${LABELS[mode]} — StudyDesk`;
@@ -198,19 +251,6 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
       document.title = base;
     };
   }, [isRunning, remaining, mode]);
-
-  /* --- global Space to start/pause when not typing --- */
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code !== 'Space') return;
-      const el = e.target as HTMLElement | null;
-      if (el && /^(INPUT|TEXTAREA|SELECT|BUTTON)$/.test(el.tagName)) return;
-      e.preventDefault();
-      toggle();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [toggle]);
 
   const total = secs[mode];
   return {
@@ -220,9 +260,11 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     progress: total > 0 ? 1 - remaining / total : 0,
     minutes: Math.floor(remaining / 60),
     seconds: remaining % 60,
-    sessionsToday: stats.completed,
-    focusSecondsToday: stats.focusSeconds,
-    untilLongBreak: LONG_BREAK_EVERY - (stats.completed % LONG_BREAK_EVERY),
+    epoch: initial.epoch,
+    sessionsToday: stats.day === day ? stats.completed : 0,
+    focusSecondsToday: stats.day === day ? stats.focusSeconds : 0,
+    untilLongBreak:
+      LONG_BREAK_EVERY - ((stats.day === day ? stats.completed : 0) % LONG_BREAK_EVERY),
     nextMode,
     toggle,
     start,
