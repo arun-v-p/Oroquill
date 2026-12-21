@@ -1,12 +1,14 @@
 <div align="center">
 
-<img src="./public/og-image.png" alt="Oroquill" width="640" />
+<img src="./public/og-image.png" alt="Oroquill wordmark and orange survey pennant above green contour lines" width="640" />
 
 # Oroquill
 
 _Give your learning a landscape._
 
-**An Oroquill account is required to access the workspace. Oroquill v1 stores planner records and attachments locally in this browser, isolated per signed-in account. Cloud record sync is disabled in v1; use the manual ZIP export/import tools in Settings to back up or move data between devices. Sign in or create an account with email and password through Supabase.**
+Oroquill is a local-first academic workspace. See where classes and deadlines fall, find a quiet stretch for revision, and start a focus session from Today.
+
+Sign in to get started. Your records and attachments stay in this browser. Use a ZIP backup to take them to another device.
 
 [![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/StudyDesk/)
 [Privacy Policy](https://arun-v-p.github.io/StudyDesk/privacy) · [Terms of Service](https://arun-v-p.github.io/StudyDesk/terms)
@@ -19,16 +21,17 @@ _Give your learning a landscape._
 
 ---
 
-## Why Oroquill
+## Reading your day
 
-Oroquill requires an authenticated account to open the workspace. “Local-first” describes where
-planner records and settings are stored, not anonymous access. Sign in with email and password
-through Supabase, or create an account on the same screen. Cloud record sync is disabled in v1;
-the app shell remains available offline after it has been cached, while access to the workspace
-still requires an active Supabase session. The account menu shows the signed-in profile and offers
-local logout. Local data stays isolated by profile on shared browsers.
+On **Today**, ridges show scheduled commitments, valleys reveal open time, and orange pennants
+mark deadlines and exams. The Now marker follows local time. On a phone, read the landscape
+from top to bottom. Unscheduled tasks stay separate so an estimate never looks like a booking.
 
-### Account profiles and local backups
+## Account profiles and local backups
+
+Sign in with email and password or create an account on the sign-in screen. You can also use
+Google when configured. The cached app shell works offline, but opening your workspace still
+requires an active session.
 
 Each signed-in Supabase user gets a separate localStorage and IndexedDB profile in that browser.
 Signing out or changing accounts switches profiles without moving or deleting data. Unscoped local
@@ -46,7 +49,7 @@ persisted Supabase session.**
 
 |                         |                                                                                                                                                           |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Today**               | One screen: open tasks, approaching deadlines, today's classes on a timeline, pinned notes, and a completion ring                                         |
+| **Today**               | A live view of your schedule, open tasks, completed work and focus time                                                                                   |
 | **Deadlines**           | Grouped Overdue / Today / Tomorrow / Upcoming, counted down to the minute, with priority and relative time                                                |
 | **Timetable**           | Weekly grid on a real time axis — half-hour starts, multi-hour spans and overlapping classes all render, colour-coded per subject, with a live "now" line |
 | **Calendar**            | Month grid with adjacent-month days, priority-accurate dots, and a planner layer for personal / academic / work / health entries                          |
@@ -57,8 +60,8 @@ persisted Supabase session.**
 | **Shareable resources** | Preview-first, local JSON export/import for study links; tags are opt-in and duplicates are never overwritten                                             |
 | **Semester templates**  | Reusable named weekly-timetable snapshots with preview and selective application                                                                          |
 | **Installable PWA**     | Standalone install, offline app shell, and explicit user-controlled app updates                                                                           |
-| **Search**              | `⌘K` palette across every entity and page                                                                                                                 |
-| **Local-first**         | Validated, versioned browser storage, updates across tabs in the same browser, manual ZIP backups and a storage meter                                     |
+| **Search**              | Press `Ctrl+K` or `⌘K` to find a page or record                                                                                                           |
+| **Local-first**         | Validated, versioned browser storage, updates across tabs in the same browser, manual ZIP backups                                                         |
 
 ### Revision scheduling rules
 
@@ -120,8 +123,8 @@ can be renamed or deliberately refreshed from the current timetable and are incl
 The production HTTPS deployment (and localhost preview) exposes the web manifest and registers a
 service worker. The build emits a service-worker cache version from the worker implementation and
 public shell asset contents.
-Installation pre-caches only the app document, hashed JS/CSS, manifest, and public icons—not
-localStorage, IndexedDB, backups, attachments, or other user data.
+The service worker caches the app document, JavaScript, CSS, the Newsreader font, manifest and
+public icons. It leaves localStorage, IndexedDB, backups and attachments out of the shell cache.
 
 Navigation and hashed public assets use the current build's cache first; the cache lookup ignores
 query strings and response `Vary` headers only for known static files. A new build waits while the previous version is in use. Choose **Update app** to activate it
@@ -200,7 +203,7 @@ main collections, shape changes require a schema bump and migration; see
 [`usePersistentState.ts`](./src/store/usePersistentState.ts).
 
 **Export regularly.** Local storage is per-browser and per-origin; clearing site data or switching
-devices starts from empty. Settings → Export writes a complete portable ZIP archive containing
+devices starts from empty. **Settings → Backup & restore → Export backup** writes a complete portable ZIP archive containing
 metadata and Study Materials files. Each archive entry has a SHA-256 digest and restore validates
 the full archive before replacing anything. Older JSON metadata backups remain importable, but
 cannot restore attachment files.
@@ -262,7 +265,7 @@ and routing. Representative coverage includes:
 - [USRS architecture specification](./docs/architecture/usrs-specification.md) — approved in
   principle; its first implementation milestone is not approved.
 - [Design system](./docs/design/design-system.md)
-- [Shareable resource-list contract](./docs/features/shareable-resource-list.md)
+- [Sharing resource lists](./docs/features/shareable-resource-list.md)
 - [Coding-agent guide](./docs/development/agent-implementation-guide.md)
 - [Credentials and configuration inventory](./docs/development/credentials-inventory.md)
 - [Product and provider research](./docs/research/)

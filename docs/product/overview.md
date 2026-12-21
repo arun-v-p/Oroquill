@@ -1,8 +1,9 @@
-# Product Evolution
+# Oroquill product evolution
 
-This index covers the StudyDesk Product Evolution research and the Unified
-Storage & Recovery System (USRS) proposal. It is an index, not a second decision
-record.
+For current features, sign-in and local backups, see the [Oroquill guide](../../README.md).
+
+This index links to the original product research and the Unified Storage & Recovery System
+(USRS) proposal. The linked documents retain the project name used when they were written.
 
 **Status:** research and decisions D1–D9 are recorded; the USRS architecture is
 approved in principle, revision 4 is under review, and implementation milestone

@@ -1,6 +1,6 @@
-# StudyDesk Design System
+# Oroquill Design System
 
-**Status:** authoritative visual direction for new and revised StudyDesk screens.
+**Status:** authoritative visual direction for new and revised Oroquill screens.
 **Implementation references:** [`src/theme.css`](../../src/theme.css),
 [`TodayPage.tsx`](../../src/pages/TodayPage.tsx), and the shared components in
 `src/components/ui/`.
@@ -10,33 +10,18 @@ direction; `src/theme.css` remains the source of implemented token values.
 
 ## Visual direction
 
-StudyDesk uses a **hybrid** direction: the Today dashboard is a distinctive,
-editorial overview of the student's day, while planning and library pages remain
-practical, information-rich workspaces. The two parts share one design language;
-the dashboard's composition is a reference, not a layout to copy onto every page.
-
-- **Dark is the intended default.** Light is a supported alternative.
-- **Today is the visual reference:** a clear date and progress signal lead into
-  today's tasks and schedule, alongside deadlines, planned items, and pinned notes.
-- **Consistency is global:** pages share semantic color roles, typography,
-  spacing, borders, controls, status treatments, focus behavior, and responsive
-  navigation.
-- Use restrained surfaces and clear hierarchy. Avoid introducing a second,
-  unrelated visual system or decorative treatment that competes with the work.
+Oroquill pairs editorial typography with a topographic view of time. Use the contour mark
+and orange survey pennant with the Oroquill wordmark. Keep the tagline in discovery metadata
+and the README introduction. On the sign-in screen, use the space below the name to explain
+how to enter the workspace.
 
 ## Application shell and page composition
 
-- The workspace uses the shared application shell, top bar, and navigation spaces:
-  Today, Plan, Study, Library, and You.
-- Preserve the desktop sidebar and switch to the existing compact mobile
-  navigation at narrow widths.
-- Give each page a clear title and task-specific content. Use shared cards and
-  controls where appropriate; do not force every page into the Today dashboard's
-  two-column arrangement.
-- The Today reference groups tasks and the day's timetable on the primary column;
-  deadlines and planned items sit alongside them. Pinned notes appear only when
-  present. The greeting, date, week, task progress, and completion ring establish
-  the page's daily context.
+- Keep Today, Plan, Study, Library and You in the desktop masthead and mobile bottom navigation.
+- On Today, use the Dayline landscape to show scheduled commitments, open time and deadlines.
+  Keep unscheduled tasks off the time axis. Pair the graphic with a readable schedule.
+- Give each activity its own layout. Calendar uses a measured grid, Focus uses a time horizon,
+  and Notes uses a reading column. Use spacing and fine rules to separate sections.
 
 ## Color and surfaces
 
@@ -45,15 +30,16 @@ constants for values that have an existing role.
 
 | Role            | Dark      | Light     |
 | --------------- | --------- | --------- |
-| Page background | `#151714` | `#fafaf8` |
-| Surface         | `#1b1e1a` | `#ffffff` |
-| Raised surface  | `#232722` | `#ffffff` |
-| Sunken surface  | `#121411` | `#f2f3f0` |
-| Border          | `#303530` | `#e8e9e6` |
-| Primary text    | `#ecefed` | `#171918` |
-| Muted text      | `#b5bbb6` | `#626763` |
-| Subtle text     | `#9aa19b` | `#6b706c` |
-| Accent          | `#829cff` | `#3157d5` |
+| Page background | `#102b25` | `#f6f3e9` |
+| Surface         | `#193b32` | `#fffdf6` |
+| Raised surface  | `#204339` | `#ffffff` |
+| Sunken surface  | `#0b221d` | `#edece0` |
+| Border          | `#37564c` | `#d2d6c8` |
+| Primary text    | `#f6f3e9` | `#123b31` |
+| Muted text      | `#c1d1c7` | `#415d53` |
+| Subtle text     | `#afc4b9` | `#50645c` |
+| Accent          | `#85d7bc` | `#116057` |
+| Marker          | `#ffa263` | `#f76519` |
 
 Use the shared success, warning, danger, and info tokens for status, with their
 soft-background variants where appropriate. Maintain the semantic distinction
@@ -63,6 +49,7 @@ default shadow.
 
 ## Typography, spacing, and shape
 
+- Use locally bundled Newsreader for display type, with Georgia as the first fallback.
 - Use the system sans-serif stack for interface text and the shared monospace
   stack for time and other tabular values.
 - Use the shared type scale and Tailwind semantic text utilities; avoid tiny
@@ -87,9 +74,5 @@ default shadow.
 
 ## Implementation alignment
 
-The design decision is dark as the initial theme. The current CSS token root is
-dark, but `DEFAULT_SETTINGS.theme` is `system` and the bootstrap follows the
-operating-system preference until a theme is explicitly chosen. That is an
-implementation mismatch, not a change to the design decision; this documentation
-cleanup does not change application behavior. The `theme.css` header's
-"Precision Minimal" label is a legacy comment, not the current visual direction.
+Oroquill defaults to System. Choose Light or Dark in **Settings → Appearance** to override
+the operating system preference. The boot screen and workspace share the same theme.
