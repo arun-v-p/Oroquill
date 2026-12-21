@@ -33,6 +33,8 @@ jobs:
         run: npm run typecheck
       - name: Test
         run: npm test -- --maxWorkers=1
+      - name: Test broker
+        run: npm run test:broker
       - name: Verify production Supabase configuration
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         env:
