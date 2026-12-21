@@ -905,7 +905,7 @@ export function createHolidayPresetTemplate(): UniversalTemplate {
   };
 }
 
-export const AI_TEMPLATE_PROMPT = `Convert the attached timetable image or PDF into StudyDesk template JSON. Return JSON only, with no markdown.
+export const AI_TEMPLATE_PROMPT = `Convert the attached timetable image or PDF into Oroquill template JSON. Return JSON only, with no markdown.
 
 Schema:
 {"format":"studydesk-template","version":1,"name":"Template name","kind":"academic_weekly | exam | event","effectiveFrom":"YYYY-MM-DD","defaultRoom":"Room","items":[{"title":"Subject or event","shortCode":"CODE","semester":"S5","dayOfWeek":0,"date":"YYYY-MM-DD","startTime":"09:00","endTime":"10:00","room":"Room","notes":"Details","isElectiveChoice":false,"options":["Option A","Option B"]}]}

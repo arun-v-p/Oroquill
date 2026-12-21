@@ -246,7 +246,7 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     const base = document.title;
     const m = String(Math.floor(remaining / 60)).padStart(2, '0');
     const s = String(remaining % 60).padStart(2, '0');
-    document.title = `${m}:${s} · ${LABELS[mode]} — StudyDesk`;
+    document.title = `${m}:${s} · ${LABELS[mode]} — Oroquill`;
     return () => {
       document.title = base;
     };

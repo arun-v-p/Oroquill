@@ -247,7 +247,7 @@ describe('App shell', () => {
     expect(
       screen.queryByRole('button', { name: /^(Invite|Notifications)/i }),
     ).not.toBeInTheDocument();
-    const trigger = screen.getByRole('button', { name: 'Search StudyDesk' });
+    const trigger = screen.getByRole('button', { name: 'Search Oroquill' });
     await user.click(trigger);
     const dialog = await screen.findByRole('dialog', { name: /search/i });
     await waitFor(() => expect(within(dialog).getByRole('combobox')).toHaveFocus());

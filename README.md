@@ -1,10 +1,12 @@
 <div align="center">
 
-<img src="./public/og-image.png" alt="StudyDesk" width="640" />
+<img src="./public/og-image.png" alt="Oroquill" width="640" />
 
-# StudyDesk
+# Oroquill
 
-**A StudyDesk account is required to access the workspace. StudyDesk v1 stores planner records and attachments locally in this browser, isolated per signed-in account. Cloud record sync is disabled in v1; use the manual ZIP export/import tools in Settings to back up or move data between devices. Sign in or create an account with email and password through Supabase.**
+_Give your learning a landscape._
+
+**An Oroquill account is required to access the workspace. Oroquill v1 stores planner records and attachments locally in this browser, isolated per signed-in account. Cloud record sync is disabled in v1; use the manual ZIP export/import tools in Settings to back up or move data between devices. Sign in or create an account with email and password through Supabase.**
 
 [![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/StudyDesk/)
 [Privacy Policy](https://arun-v-p.github.io/StudyDesk/privacy) · [Terms of Service](https://arun-v-p.github.io/StudyDesk/terms)
@@ -17,9 +19,9 @@
 
 ---
 
-## Why StudyDesk
+## Why Oroquill
 
-StudyDesk requires an authenticated account to open the workspace. “Local-first” describes where
+Oroquill requires an authenticated account to open the workspace. “Local-first” describes where
 planner records and settings are stored, not anonymous access. Sign in with email and password
 through Supabase, or create an account on the same screen. Cloud record sync is disabled in v1;
 the app shell remains available offline after it has been cached, while access to the workspace
@@ -102,7 +104,7 @@ before any local data is changed.
 - **Unsupported fields:** common metadata is ignored; unrecognized event properties are listed in
   preview notes. Malformed or unsupported events are skipped and shown with event-specific reasons.
 
-This is the tested StudyDesk subset of iCalendar, not a claim of complete RFC 5545 interoperability.
+This is the tested Oroquill subset of iCalendar, not a claim of complete RFC 5545 interoperability.
 
 ### Semester templates
 

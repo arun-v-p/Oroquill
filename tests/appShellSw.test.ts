@@ -244,7 +244,7 @@ describe('generated app-shell service worker', () => {
       url: `${SCOPE}today`,
     })) as OfflineResponse | undefined;
     expect(response?.status).toBe(503);
-    expect(response?.body).toContain('StudyDesk is offline');
+    expect(response?.body).toContain('Oroquill is offline');
   });
 
   it('serves cached internal static assets ignoring query strings', async () => {

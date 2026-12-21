@@ -128,7 +128,7 @@ export function ResourceSharing({
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'studydesk-resource-list.json';
+    link.download = 'oroquill-resource-list.json';
     document.body.append(link);
     link.click();
     link.remove();
@@ -215,7 +215,7 @@ export function ResourceSharing({
       </div>
 
       <p className="border-warning/40 bg-warning-soft text-warning rounded-md border p-3 text-xs">
-        Exports may be sent to other people. StudyDesk never uploads this data. Private notes,
+        Exports may be sent to other people. Oroquill never uploads this data. Private notes,
         schedules, tasks, attachment contents, local IDs, and timestamps are excluded by design.
       </p>
 
@@ -348,7 +348,7 @@ export function ResourceSharing({
           <p className="text-muted text-sm">
             All {review.length} saved links are included, even when filtered. Check descriptions for
             private information. This file stays on your device until you choose to send it.
-            StudyDesk does not upload it. Exports may be sent to other people. URLs are shared as
+            Oroquill does not upload it. Exports may be sent to other people. URLs are shared as
             entered; check them for personal details or access tokens before downloading.
           </p>
           <p className="text-subtle text-xs">

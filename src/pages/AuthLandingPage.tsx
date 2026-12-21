@@ -254,7 +254,7 @@ export function AuthLandingPage() {
       <header className="auth-header">
         <DaylineMark />
         <h1 id="auth-title" className="auth-title">
-          StudyDesk
+          Oroquill
         </h1>
         <p className="auth-subtitle">
           {mode === 'signin'

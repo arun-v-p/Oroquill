@@ -64,7 +64,7 @@ export function AppShell() {
         )}
         {updateAvailable && (
           <div role="status" className="sd-notice">
-            <span>A StudyDesk update is ready to install.</span>{' '}
+            <span>An Oroquill update is ready to install.</span>{' '}
             <button
               type="button"
               className="pill s"

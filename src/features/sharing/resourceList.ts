@@ -114,9 +114,9 @@ export function parseSharedResourceList(text: string): SharedResourceList {
     throw new Error('This file is not valid JSON.');
   }
   if (!isRecord(value) || !hasOnlyKeys(value, ['format', 'version', 'resources']))
-    throw new Error('This is not a supported StudyDesk resource list.');
+    throw new Error('This is not a supported Oroquill resource list.');
   if (value.format !== RESOURCE_LIST_FORMAT)
-    throw new Error('This is not a StudyDesk resource list.');
+    throw new Error('This is not an Oroquill resource list.');
   if (value.version !== RESOURCE_LIST_VERSION)
     throw new Error(`Resource list version ${String(value.version)} is not supported.`);
   if (!Array.isArray(value.resources) || value.resources.length > MAX_SHARED_RESOURCES)

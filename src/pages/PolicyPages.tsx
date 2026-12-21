@@ -7,7 +7,7 @@ const PRIVACY_CONTACT = 'vparun.work@gmail.com';
 function PolicyDocument({ title, children }: { title: string; children: ReactNode }) {
   useEffect(() => {
     const previousTitle = document.title;
-    document.title = `StudyDesk | ${title}`;
+    document.title = `Oroquill | ${title}`;
     return () => {
       document.title = previousTitle;
     };
@@ -17,7 +17,7 @@ function PolicyDocument({ title, children }: { title: string; children: ReactNod
     <main className="policy-document">
       <article>
         <header>
-          <h1>StudyDesk legal information</h1>
+          <h1>Oroquill legal information</h1>
           <h2 className="text-fg mt-1 text-2xl font-bold tracking-tight">{title}</h2>
           <p className="text-subtle mt-2 text-sm">Effective date: {EFFECTIVE_DATE}</p>
         </header>
@@ -34,7 +34,7 @@ function PolicyDocument({ title, children }: { title: string; children: ReactNod
             Terms of Service
           </Link>
           <Link className="text-muted hover:text-fg underline underline-offset-2" to="/">
-            Back to StudyDesk
+            Back to Oroquill
           </Link>
         </footer>
       </article>
@@ -60,20 +60,19 @@ export function PrivacyPolicyPage() {
   return (
     <PolicyDocument title="Privacy Policy">
       <p>
-        StudyDesk is a local-first study planner, and an account is required to access its
-        workspace. Local-first describes how the application stores and handles your data; it does
-        not mean that anonymous or guest access is available. This notice explains what the
-        application stores in your browser and what is sent to third-party services when you sign
-        in.
+        Oroquill is a local-first study planner, and an account is required to access its workspace.
+        Local-first describes how the application stores and handles your data; it does not mean
+        that anonymous or guest access is available. This notice explains what the application
+        stores in your browser and what is sent to third-party services when you sign in.
       </p>
 
-      <PolicySection title="Who operates StudyDesk">
+      <PolicySection title="Who operates Oroquill">
         <p>
-          StudyDesk is operated by Arun V P, an individual developer. StudyDesk is not presented as
-          a registered company.
+          Oroquill is operated by Arun V P, an individual developer. Oroquill is not presented as a
+          registered company.
         </p>
         <p>
-          StudyDesk is intended for users worldwide. Privacy and data-protection laws where you live
+          Oroquill is intended for users worldwide. Privacy and data-protection laws where you live
           or use the service may also apply. For privacy questions or requests, contact{' '}
           <a
             className="text-accent underline underline-offset-2"
@@ -88,32 +87,32 @@ export function PrivacyPolicyPage() {
 
       <PolicySection title="Local-first storage and profiles">
         <p>
-          StudyDesk stores planner records and settings locally in this browser using localStorage.
+          Oroquill stores planner records and settings locally in this browser using localStorage.
           Each signed-in account has a separate profile. Attachments are stored in IndexedDB.
           Storage is specific to the browser and site origin. Clearing site data or losing access to
           your device can make these records unavailable.
         </p>
         <p>
-          Older unscoped StudyDesk data remains in a separate local profile and can be imported into
+          Older unscoped Oroquill data remains in a separate local profile and can be imported into
           your signed-in profile from Settings. The app keeps a separate local profile for each
           Supabase user in the same browser. Signing out switches away from that profile; it does
           not delete local records. A normal sign-out ends the session on the current device only,
           and other signed-in devices remain active; the account menu also offers a &ldquo;log out
-          of all devices&rdquo; action, which revokes those sessions. StudyDesk does not encrypt
+          of all devices&rdquo; action, which revokes those sessions. Oroquill does not encrypt
           these local records itself, so protect access to your device and browser profile.
         </p>
       </PolicySection>
 
       <PolicySection title="Authentication and information sent to Supabase">
         <p>
-          StudyDesk offers email-and-password sign-in and account creation through Supabase, and
+          Oroquill offers email-and-password sign-in and account creation through Supabase, and
           optional Google sign-in through Supabase&apos;s OAuth redirect flow. Creating an account
           with email sends your email address to Supabase Authentication, which may send a
           confirmation email according to the project&apos;s dashboard configuration. Signing in
           with email sends your email address and password directly to Supabase Authentication;
-          StudyDesk does not store your password. Choosing Continue with Google redirects you to
-          Google to authenticate before returning to StudyDesk through Supabase Authentication;
-          StudyDesk does not receive or store your Google password.
+          Oroquill does not store your password. Choosing Continue with Google redirects you to
+          Google to authenticate before returning to Oroquill through Supabase Authentication;
+          Oroquill does not receive or store your Google password.
         </p>
         <p>
           The client is configured to persist and refresh the Supabase session and to detect an
@@ -140,7 +139,7 @@ export function PrivacyPolicyPage() {
 
       <PolicySection title="Legacy data transfer and backups">
         <p>
-          StudyDesk does not provide anonymous or guest access. A browser may still contain unscoped
+          Oroquill does not provide anonymous or guest access. A browser may still contain unscoped
           local records created by an earlier version, before sign-in was required. After signing
           in, Settings can offer an explicit, confirmed import of those legacy records into the
           authenticated profile; existing account records win ID conflicts and the original legacy
@@ -165,7 +164,7 @@ export function PrivacyPolicyPage() {
         </p>
         <p>
           There is no user-facing account deletion option. Clearing local records or signing out
-          leaves your Supabase account intact. StudyDesk sets no expiration date for local records.
+          leaves your Supabase account intact. Oroquill sets no expiration date for local records.
           Exported backups remain wherever you saved them until you remove them.
         </p>
       </PolicySection>
@@ -174,7 +173,7 @@ export function PrivacyPolicyPage() {
         <p>
           GitHub Pages hosts the application. Supabase Authentication handles account sign-in. These
           providers process information as needed to provide their services under their own terms
-          and privacy documentation. StudyDesk does not control their processing or retention.
+          and privacy documentation. Oroquill does not control their processing or retention.
         </p>
         <p>
           The repository contains no analytics, advertising, or tracking SDK integration. That
@@ -203,12 +202,12 @@ export function TermsOfServicePage() {
   return (
     <PolicyDocument title="Terms of Service">
       <p>
-        These terms describe use of the StudyDesk study-planning application. StudyDesk is intended
+        These terms describe use of the Oroquill study-planning application. Oroquill is intended
         for users worldwide, and local laws may also apply where you live or use it. By using
-        StudyDesk, you agree to use it lawfully and consistently with these terms.
+        Oroquill, you agree to use it lawfully and consistently with these terms.
       </p>
       <p>
-        StudyDesk is operated by Arun V P, an individual developer, and is not presented as a
+        Oroquill is operated by Arun V P, an individual developer, and is not presented as a
         registered company. For questions about these terms, contact{' '}
         <a className="text-accent underline underline-offset-2" href={`mailto:${PRIVACY_CONTACT}`}>
           {PRIVACY_CONTACT}
@@ -218,7 +217,7 @@ export function TermsOfServicePage() {
 
       <PolicySection title="Permitted use">
         <p>
-          You may use StudyDesk for lawful personal study planning, including managing your own
+          You may use Oroquill for lawful personal study planning, including managing your own
           tasks, timetable, notes, materials, and related study records. Do not use the application
           to break the law, interfere with its operation or services, attempt unauthorized access,
           or infringe another person&apos;s rights.
@@ -237,8 +236,8 @@ export function TermsOfServicePage() {
 
       <PolicySection title="Accounts and authentication">
         <p>
-          A StudyDesk account and authenticated session are required to access the workspace.
-          StudyDesk offers email-and-password sign-in and account creation through Supabase, as well
+          An Oroquill account and authenticated session are required to access the workspace.
+          Oroquill offers email-and-password sign-in and account creation through Supabase, as well
           as optional Google sign-in through Supabase&apos;s OAuth redirect flow. The application
           does not provide passwordless email links or a password-reset flow. Whether new accounts
           are allowed and whether email confirmation is required depend on Supabase project settings
@@ -253,14 +252,14 @@ export function TermsOfServicePage() {
 
       <PolicySection title="Local storage and backups">
         <p>
-          After sign-in, StudyDesk stores records in your browser and attachment files in IndexedDB.
+          After sign-in, Oroquill stores records in your browser and attachment files in IndexedDB.
           Local-first storage is not anonymous access or a server backup. Local data may be lost
           when browser data is removed, a device or browser is changed, or storage is unavailable.
           You are responsible for exporting backups you need and for securing downloaded files. ZIP
           integrity checks do not encrypt a backup.
         </p>
         <p>
-          The Settings &quot;Clear all data&quot; action attempts to clear StudyDesk data from the
+          The Settings &quot;Clear all data&quot; action attempts to clear Oroquill data from the
           active local profile, but does not guarantee complete removal of all local data. It does
           not sign you out or clear Supabase&apos;s persisted authentication session, close your
           account, or remove backups you have exported.
@@ -269,13 +268,13 @@ export function TermsOfServicePage() {
 
       <PolicySection title="Cloud record sync in v1">
         <p>
-          Cloud record sync is disabled in StudyDesk v1. After sign-in, records are stored in this
+          Cloud record sync is disabled in Oroquill v1. After sign-in, records are stored in this
           browser in a profile isolated for that account, and attachments remain in that browser's
           IndexedDB profile.
         </p>
         <p>
           Use Settings to manually export a complete ZIP backup and import it on another device. ZIP
-          backups—not cloud record sync—are the supported way to back up or move StudyDesk data
+          backups—not cloud record sync—are the supported way to back up or move Oroquill data
           between devices.
         </p>
       </PolicySection>
@@ -284,14 +283,14 @@ export function TermsOfServicePage() {
         <p>
           GitHub Pages hosts the application. Supabase provides required authentication; Google
           provides authentication when you choose Google sign-in. These services are subject to
-          their own terms, policies, and availability. StudyDesk does not control third-party
+          their own terms, policies, and availability. Oroquill does not control third-party
           services or external sites you choose to open from your records.
         </p>
       </PolicySection>
 
       <PolicySection title="Availability and changes">
         <p>
-          StudyDesk is provided without a promise of uninterrupted availability, continued feature
+          Oroquill is provided without a promise of uninterrupted availability, continued feature
           support, error-free operation, or preservation of data. The operator may update, suspend,
           or discontinue the application or these terms. Updated terms will be posted on this page
           with a revised date; continued use after an update is subject to applicable law.
@@ -300,7 +299,7 @@ export function TermsOfServicePage() {
 
       <PolicySection title="Disclaimer and liability">
         <p>
-          To the extent permitted by applicable law, StudyDesk is provided &quot;as is&quot; and
+          To the extent permitted by applicable law, Oroquill is provided &quot;as is&quot; and
           &quot;as available&quot;, without warranties that cannot lawfully be excluded. To the
           extent permitted by law, the operator is not responsible for indirect or consequential
           loss, loss of data, or interruption arising from use of the application or third-party

@@ -176,7 +176,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
     <Modal
       open={open}
       onClose={onClose}
-      title="Search StudyDesk"
+      title="Search Oroquill"
       width="max-w-2xl"
       footer={
         <p className="search-keys">
@@ -210,7 +210,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
               choose(hits[active]);
             }
           }}
-          placeholder="Search StudyDesk…"
+          placeholder="Search Oroquill…"
           aria-controls="search-results"
           aria-activedescendant={hits[active] ? 'search-option-' + active : undefined}
           aria-label="Search"

@@ -198,7 +198,7 @@ export function SyncCard() {
       {!session ? (
         <div className="space-y-3">
           <p className="text-muted text-sm">
-            Sign in to open the StudyDesk workspace. Cloud sync is optional and can be enabled for
+            Sign in to open the Oroquill workspace. Cloud sync is optional and can be enabled for
             supported planner records after sign-in.
           </p>
         </div>

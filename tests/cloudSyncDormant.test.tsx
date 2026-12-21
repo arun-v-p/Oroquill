@@ -45,7 +45,7 @@ describe('cloud record sync stays dormant in v1', () => {
     window.history.replaceState({}, '', '/terms');
     render(<App />);
     const terms = await screen.findByRole('article');
-    expect(terms).toHaveTextContent(/cloud record sync is disabled in StudyDesk v1/i);
+    expect(terms).toHaveTextContent(/cloud record sync is disabled in Oroquill v1/i);
     expect(terms).toHaveTextContent(/records are stored in this browser/i);
     expect(terms).toHaveTextContent(
       /manually export a complete ZIP backup and import it on another device/i,
@@ -70,7 +70,7 @@ describe('cloud record sync stays dormant in v1', () => {
     render(<App />);
 
     expect(
-      await screen.findByText(/StudyDesk v1 stores this profile locally in this browser/i),
+      await screen.findByText(/Oroquill v1 stores this profile locally in this browser/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Cloud record sync is disabled in v1/i)).toBeInTheDocument();
     expect(screen.getByText(/manual ZIP export\/import/i)).toBeInTheDocument();

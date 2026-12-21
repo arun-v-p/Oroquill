@@ -77,7 +77,7 @@ function installTokenStylesheet(): void {
 }
 
 async function findAuthHeading() {
-  return screen.findByRole('heading', { level: 1, name: 'StudyDesk' });
+  return screen.findByRole('heading', { level: 1, name: 'Oroquill' });
 }
 
 beforeEach(() => {

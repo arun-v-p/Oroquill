@@ -279,7 +279,7 @@ export function SettingsPage() {
             <span className="eb">
               {recordSync
                 ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
-                : 'StudyDesk v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
+                : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
             </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
@@ -523,7 +523,7 @@ export function SettingsPage() {
               </p>
               {confirmClear && (
                 <p style={{ marginTop: 8 }}>
-                  Removes all StudyDesk data from this profile, including exams, materials and timer
+                  Removes all Oroquill data from this profile, including exams, materials and timer
                   stats.{' '}
                   <Pill onClick={clearData} small>
                     Delete everything

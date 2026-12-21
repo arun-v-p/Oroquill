@@ -61,7 +61,7 @@ export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSea
     <header className="masthead">
       <SafeLink className="wordmark" to="/today">
         <DaylineMark />
-        StudyDesk
+        Oroquill
       </SafeLink>
       <nav className="dayline-nav" aria-label="Main">
         {NAV_SPACES.map((space) => {
@@ -79,7 +79,7 @@ export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSea
         <button
           type="button"
           className="open-search"
-          aria-label="Search StudyDesk"
+          aria-label="Search Oroquill"
           aria-haspopup="dialog"
           aria-keyshortcuts="Control+k Meta+k"
           onClick={onOpenSearch}

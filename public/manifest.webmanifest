@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "StudyDesk \u2014 Personal Study Planner",
-  "short_name": "StudyDesk",
-  "description": "A local-first study planner with tasks, deadlines, timetable, calendar, revision plans and notes.",
+  "name": "Oroquill",
+  "short_name": "Oroquill",
+  "description": "A local-first academic workspace with tasks, deadlines, timetable, calendar, revision plans and notes.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

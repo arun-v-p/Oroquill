@@ -57,9 +57,7 @@ export function Sidebar({
             <BookOpen className="h-[18px] w-[18px]" strokeWidth={2} />
           </span>
           <span className="min-w-0">
-            <span className="text-fg block text-[15px] font-semibold tracking-tight">
-              StudyDesk
-            </span>
+            <span className="text-fg block text-[15px] font-semibold tracking-tight">Oroquill</span>
             <span className="text-2xs text-subtle block">Study planner</span>
           </span>
           <IconButton
@@ -120,7 +118,7 @@ export function Sidebar({
           </ul>
           <div
             className="text-2xs text-subtle flex items-center gap-2 px-2.5"
-            title="Approximate local browser storage used by StudyDesk records, measured against 5 MB. Uploaded attachment files are stored separately."
+            title="Approximate local browser storage used by Oroquill records, measured against 5 MB. Uploaded attachment files are stored separately."
           >
             <span className="shrink-0">Local data</span>
             <span aria-hidden="true" className="bg-raised h-1 flex-1 overflow-hidden rounded-full">
