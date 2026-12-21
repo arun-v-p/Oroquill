@@ -22,7 +22,6 @@ export function AppShell() {
     [],
   );
 
-  // ⌘K / Ctrl+K opens search. The reference shell has no visible search control.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
@@ -56,12 +55,7 @@ export function AppShell() {
         <a className="skip-main" href="#main-content">
           Skip to main content
         </a>
-        <Topbar
-          pathname={pathname}
-          navOpen={false}
-          onOpenNav={() => undefined}
-          onOpenSearch={() => setSearchOpen(true)}
-        />
+        <Topbar pathname={pathname} onOpenSearch={() => setSearchOpen(true)} />
 
         {offlineWarning && (
           <div role="status" className="sd-notice">

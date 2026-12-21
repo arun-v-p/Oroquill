@@ -1,6 +1,7 @@
 import { setActiveStorageProfile } from '../src/lib/safeStorage';
+import { DaylineRuler } from '../src/components/layout/Dayline';
 import { Modal } from '../src/components/ui/Modal';
-import { waitFor, fireEvent } from '@testing-library/react';
+import { act, waitFor, fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -239,27 +240,23 @@ describe('App shell', () => {
     expect(unnamed.map((button) => button.outerHTML.slice(0, 80))).toEqual([]);
   });
 
-  it('does not wire unavailable Invite and Notifications controls to fake actions', async () => {
+  it('offers real search instead of unavailable Invite and Notifications controls', async () => {
     const user = userEvent.setup();
     render(<App />);
     await heading(/stay on track today/i);
-
-    const invite = screen.getByRole('button', {
-      name: /Invite — community invitations are not available yet/i,
-    });
-    const notifications = screen.getByRole('button', {
-      name: /Notifications — notifications are not available yet/i,
-    });
-    expect(invite).toBeDisabled();
-    expect(notifications).toBeDisabled();
-
-    await user.click(invite);
-    await user.click(notifications);
+    expect(
+      screen.queryByRole('button', { name: /^(Invite|Notifications)/i }),
+    ).not.toBeInTheDocument();
+    const trigger = screen.getByRole('button', { name: 'Search StudyDesk' });
+    await user.click(trigger);
+    const dialog = await screen.findByRole('dialog', { name: /search/i });
+    await waitFor(() => expect(within(dialog).getByRole('combobox')).toHaveFocus());
+    await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.queryByText('No new notifications.')).not.toBeInTheDocument();
+    await waitFor(() => expect(trigger).toHaveFocus());
   });
 
-  it('keeps search available through the keyboard while shell controls stay unavailable', async () => {
+  it('keeps search available through the keyboard', async () => {
     const user = userEvent.setup();
     render(<App />);
     await heading(/stay on track today/i);
@@ -677,4 +674,20 @@ it('B4 T42 closes only the top dialog and restores focus in reverse order', asyn
   expect(document.body.style.overflow).toBe('hidden');
   await user.keyboard('{Escape}');
   expect(closeOuter).toHaveBeenCalledTimes(1);
+});
+
+it('positions local noon halfway across the ruler, rolls over and releases its timer', () => {
+  vi.useFakeTimers();
+  try {
+    vi.setSystemTime(new Date(2026, 0, 1, 12));
+    const { unmount } = render(<DaylineRuler />);
+    expect(screen.getByLabelText('Local time 12:00')).toHaveStyle({ left: '50%' });
+    vi.setSystemTime(new Date(2026, 0, 1, 23, 59));
+    act(() => vi.advanceTimersByTime(60000));
+    expect(screen.getByLabelText('Local time 00:00')).toHaveStyle({ left: '0%' });
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
 });

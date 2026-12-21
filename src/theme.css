@@ -1,5 +1,5 @@
 /* ============================================================================
-   StudyDesk — Precision Minimal design tokens.
+   StudyDesk — Dayline design tokens.
 
    Usage with Tailwind v4:  this file already does `@import "tailwindcss"`,
    so import it from main.tsx in place of index.css:
@@ -100,106 +100,84 @@
   --size-tap: 40px;
 }
 
-/* ------------------------------------------------------- dark (default) --- */
-:root,
-:root[data-theme='dark'] {
-  color-scheme: dark;
-
-  --sd-bg: #151714;
-  --sd-surface: #1b1e1a;
-  --sd-raised: #232722;
-  --sd-overlay: #282d28;
-  --sd-sunken: #121411;
-
-  --sd-border: #303530;
-  --sd-border-strong: #414741;
-  --sd-border-input: #777f78;
-
-  --sd-fg: #ecefed;
-  --sd-muted: #b5bbb6;
-  --sd-subtle: #9aa19b;
-
-  --sd-accent: #829cff;
-  --sd-accent-hover: #9bb0ff;
-  --sd-accent-fg: #10162d;
-  --sd-accent-soft: #252d49;
-  --sd-ring: #9bb0ff;
-
-  --sd-success: #72b78b;
-  --sd-success-soft: #1e3024;
-  --sd-warning: #d0a85f;
-  --sd-warning-soft: #332b1b;
-  --sd-danger: #e27a7a;
-  --sd-danger-soft: #3a2424;
-  --sd-info: #7fa9d9;
-  --sd-info-soft: #202d3b;
+/* Newsreader Latin variable, Fontsource 5.3.1 (OFL in assets/fonts). */
+@font-face {
+  font-family: Newsreader;
+  src: url('./assets/fonts/newsreader-latin.woff2') format('woff2');
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
 }
 
-/* ------------------------------------------------------------- light ---- */
+:root {
+  --display: Newsreader, Georgia, 'Times New Roman', serif;
+  --gutter: clamp(1rem, 4vw, 4rem);
+  --measure: 96rem;
+  --space-section: clamp(1.5rem, 3vw, 3rem);
+  --dock-height: 0px;
+  --press-scale: 0.97;
+  --enter-distance: 0.375rem;
+  --dur-press: 80ms;
+  --dur-reveal: 240ms;
+}
+
+/* The boot script and useTheme resolve System to an explicit theme. */
+:root:not([data-theme='light']) {
+  color-scheme: dark;
+  --sd-bg: #102b25;
+  --sd-surface: #193b32;
+  --sd-raised: #204339;
+  --sd-overlay: #21453b;
+  --sd-sunken: #0b221d;
+  --sd-border: #37564c;
+  --sd-border-strong: #5e786e;
+  --sd-border-input: #91aa9f;
+  --sd-fg: #f6f3e9;
+  --sd-muted: #c1d1c7;
+  --sd-subtle: #afc4b9;
+  --sd-accent: #85d7bc;
+  --sd-accent-hover: #a4e7d1;
+  --sd-accent-fg: #102b25;
+  --sd-accent-soft: #244d40;
+  --sd-ring: #85d7bc;
+  --sd-marker: #ffa263;
+  --sd-success: #98e4ae;
+  --sd-success-soft: #193f2d;
+  --sd-warning: #ffb28e;
+  --sd-warning-soft: #483221;
+  --sd-danger: #ffa4a0;
+  --sd-danger-soft: #492a2b;
+  --sd-info: #a1d4ff;
+  --sd-info-soft: #1b3749;
+}
 :root[data-theme='light'] {
   color-scheme: light;
-
-  --sd-bg: #fafaf8;
-  --sd-surface: #ffffff;
+  --sd-bg: #f6f3e9;
+  --sd-surface: #fffdf6;
   --sd-raised: #ffffff;
-  --sd-overlay: #ffffff;
-  --sd-sunken: #f2f3f0;
-
-  --sd-border: #e8e9e6;
-  --sd-border-strong: #d7dad6;
-  --sd-border-input: #858b86;
-
-  --sd-fg: #171918;
-  --sd-muted: #626763;
-  --sd-subtle: #6b706c;
-
-  --sd-accent: #3157d5;
-  --sd-accent-hover: #2849be;
+  --sd-overlay: #fffdf6;
+  --sd-sunken: #edece0;
+  --sd-border: #d2d6c8;
+  --sd-border-strong: #a3b3a7;
+  --sd-border-input: #697e73;
+  --sd-fg: #123b31;
+  --sd-muted: #415d53;
+  --sd-subtle: #50645c;
+  --sd-accent: #116057;
+  --sd-accent-hover: #094b43;
   --sd-accent-fg: #ffffff;
-  --sd-accent-soft: #edf1fd;
-  --sd-ring: #3157d5;
-
-  --sd-success: #347a55;
-  --sd-success-soft: #edf6ef;
-  --sd-warning: #91651f;
-  --sd-warning-soft: #f8f1e5;
-  --sd-danger: #b24747;
-  --sd-danger-soft: #f8eeee;
+  --sd-accent-soft: #dcece2;
+  --sd-ring: #116057;
+  --sd-marker: #f76519;
+  --sd-success: #216446;
+  --sd-success-soft: #e0efdf;
+  --sd-warning: #a33b10;
+  --sd-warning-soft: #fcead8;
+  --sd-danger: #a33235;
+  --sd-danger-soft: #f9e5e1;
   --sd-info: #285e91;
-  --sd-info-soft: #eef3f8;
+  --sd-info-soft: #e2eef5;
 }
-
-/* Honour the OS setting until the user explicitly chooses */
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme]) {
-    color-scheme: light;
-    --sd-bg: #fafaf8;
-    --sd-surface: #ffffff;
-    --sd-raised: #ffffff;
-    --sd-overlay: #ffffff;
-    --sd-sunken: #f2f3f0;
-    --sd-border: #e8e9e6;
-    --sd-border-strong: #d7dad6;
-    --sd-border-input: #858b86;
-    --sd-fg: #171918;
-    --sd-muted: #626763;
-    --sd-subtle: #6b706c;
-    --sd-accent: #3157d5;
-    --sd-accent-hover: #2849be;
-    --sd-accent-fg: #ffffff;
-    --sd-accent-soft: #edf1fd;
-    --sd-ring: #3157d5;
-    --sd-success: #347a55;
-    --sd-success-soft: #edf6ef;
-    --sd-warning: #91651f;
-    --sd-warning-soft: #f8f1e5;
-    --sd-danger: #b24747;
-    --sd-danger-soft: #f8eeee;
-    --sd-info: #285e91;
-    --sd-info-soft: #eef3f8;
-  }
-}
-
 @layer base {
   * {
     box-sizing: border-box;

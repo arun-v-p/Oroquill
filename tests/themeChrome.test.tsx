@@ -17,7 +17,7 @@ afterEach(() => {
 
 describe('theme-color meta synchronization', () => {
   it('matches the Dark Glass default and light page background tokens', () => {
-    expect(THEME_CHROME_COLORS).toEqual({ dark: '#060607', light: '#FAFAF8' });
+    expect(THEME_CHROME_COLORS).toEqual({ dark: '#102b25', light: '#F6F3E9' });
   });
 
   it('B4 T06 updates the single meta tag when the resolved theme changes', () => {
@@ -27,15 +27,15 @@ describe('theme-color meta synchronization', () => {
     document.head.appendChild(meta);
 
     const { rerender } = render(<ThemeColorProbe preference="dark" />);
-    expect(meta.content).toBe('#060607');
+    expect(meta.content).toBe('#102b25');
     expect(document.documentElement.dataset.theme).toBe('dark');
 
     rerender(<ThemeColorProbe preference="light" />);
-    expect(meta.content).toBe('#FAFAF8');
+    expect(meta.content).toBe('#F6F3E9');
     expect(document.documentElement.dataset.theme).toBe('light');
 
     rerender(<ThemeColorProbe preference="dark" />);
-    expect(meta.content).toBe('#060607');
+    expect(meta.content).toBe('#102b25');
     expect(document.documentElement.dataset.theme).toBe('dark');
   });
 

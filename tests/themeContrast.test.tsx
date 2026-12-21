@@ -91,54 +91,43 @@ describe('theme token cascade', () => {
     expect(referenceImport).toBeGreaterThan(dsImport);
 
     const referenceRoot = postcss.parse(readSource('reference', 'reference.css'));
-    const darkTokenSelectors: string[] = [];
-    const lightTokenSelectors: string[] = [];
-    referenceRoot.each((node) => {
-      if (node.type !== 'rule') return;
-      const hasDarkDesignToken = node.nodes.some(
-        (child) => child.type === 'decl' && child.prop === '--sd-bg',
-      );
-      const hasLightOnlyToken = node.nodes.some(
-        (child) => child.type === 'decl' && child.prop === '--timer-stage-bg',
-      );
-      if (hasDarkDesignToken) darkTokenSelectors.push(node.selector);
-      if (node.selector === ":root[data-theme='light']" && hasLightOnlyToken) {
-        lightTokenSelectors.push(node.selector);
-      }
+    const selectors: string[] = [];
+    postcss.parse(readSource('theme.css')).walkDecls('--sd-bg', (decl) => {
+      if (decl.parent?.type === 'rule') selectors.push(decl.parent.selector);
     });
-
-    // The reference dark tokens must never match the resolved light theme, so
-    // theme.css light tokens win regardless of reference.css being loaded last.
-    expect(darkTokenSelectors).toEqual([":root:not([data-theme='light'])"]);
-    expect(lightTokenSelectors).toEqual([":root[data-theme='light']"]);
-    const lightRule = referenceRoot.nodes.find(
-      (node) => node.type === 'rule' && node.selector === ":root[data-theme='light']",
-    );
-    expect(lightRule?.type).toBe('rule');
-    if (lightRule?.type === 'rule') {
+    expect(selectors).toEqual([":root:not([data-theme='light'])", ":root[data-theme='light']"]);
+    referenceRoot.walkDecls(/^--sd-/, (decl) => {
+      expect(decl.parent?.type === 'rule' && decl.parent.selector.includes(':root')).toBe(false);
+    });
+    for (const theme of [":root:not([data-theme='light'])", ":root[data-theme='light']"]) {
       expect(
-        lightRule.nodes.some((child) => child.type === 'decl' && child.prop.startsWith('--sd-')),
-      ).toBe(false);
+        referenceRoot.nodes.some(
+          (node) =>
+            node.type === 'rule' &&
+            node.selector === theme &&
+            node.nodes.some((child) => child.type === 'decl' && child.prop === '--timer-stage-bg'),
+        ),
+      ).toBe(true);
     }
   });
 
-  it('B4 T02 T03 computes light tokens over the reference dark block and restores dark defaults', () => {
+  it('B4 T02 T03 computes light tokens and restores dark defaults', () => {
     installTokenStylesheet();
     const root = document.documentElement;
     const computed = () => getComputedStyle(root);
 
     root.dataset.theme = 'light';
     for (const [name, value] of Object.entries({
-      '--sd-bg': '#fafaf8',
-      '--sd-surface': '#ffffff',
-      '--sd-fg': '#171918',
-      '--sd-muted': '#626763',
-      '--sd-accent': '#3157d5',
+      '--sd-bg': '#f6f3e9',
+      '--sd-surface': '#fffdf6',
+      '--sd-fg': '#123b31',
+      '--sd-muted': '#415d53',
+      '--sd-accent': '#116057',
       '--sd-accent-fg': '#ffffff',
-      '--sd-ring': '#3157d5',
-      '--sd-danger': '#b24747',
-      '--sd-warning': '#91651f',
-      '--sd-success': '#347a55',
+      '--sd-ring': '#116057',
+      '--sd-danger': '#a33235',
+      '--sd-warning': '#a33b10',
+      '--sd-success': '#216446',
       '--sd-info': '#285e91',
     })) {
       expect(computed().getPropertyValue(name).trim()).toBe(value);
@@ -147,22 +136,22 @@ describe('theme token cascade', () => {
 
     root.dataset.theme = 'dark';
     for (const [name, value] of Object.entries({
-      '--sd-bg': '#060607',
-      '--sd-surface': '#101012',
-      '--sd-fg': '#f2f1ee',
-      '--sd-muted': '#c9c8cc',
-      '--sd-accent': '#ffb02e',
-      '--sd-accent-fg': '#111111',
-      '--sd-ring': '#ffb02e',
-      '--sd-danger': '#e8588f',
-      '--sd-info': '#4f9dff',
+      '--sd-bg': '#102b25',
+      '--sd-surface': '#193b32',
+      '--sd-fg': '#f6f3e9',
+      '--sd-muted': '#c1d1c7',
+      '--sd-accent': '#85d7bc',
+      '--sd-accent-fg': '#102b25',
+      '--sd-ring': '#85d7bc',
+      '--sd-danger': '#ffa4a0',
+      '--sd-info': '#a1d4ff',
     })) {
       expect(computed().getPropertyValue(name).trim()).toBe(value);
     }
     expect(computed().getPropertyValue('--timer-stage-bg')).toContain('#33404f');
 
     delete root.dataset.theme;
-    expect(computed().getPropertyValue('--sd-bg').trim()).toBe('#060607');
+    expect(computed().getPropertyValue('--sd-bg').trim()).toBe('#102b25');
   });
 
   it('B4 T09 T12 keeps text and focus-ring tokens above contrast thresholds in both themes', () => {
@@ -184,6 +173,9 @@ describe('theme token cascade', () => {
 
     const textPairs: Array<[string, number]> = [
       ['--sd-fg/--sd-bg', 4.5],
+      ['--sd-subtle/--sd-bg', 4.5],
+      ['--sd-accent/--sd-bg', 4.5],
+      ['--sd-warning/--sd-bg', 4.5],
       ['--sd-fg/--sd-surface', 4.5],
       ['--sd-muted/--sd-surface', 4.5],
       ['--sd-subtle/--sd-surface', 4.5],
@@ -234,14 +226,14 @@ describe('theme token cascade', () => {
     expect(group.getByRole('button', { pressed: true })).toHaveClass('tile', 'on');
     expect(group.getAllByRole('button', { pressed: false })).toHaveLength(2);
     expect(getComputedStyle(document.documentElement).getPropertyValue('--sd-bg').trim()).toBe(
-      '#fafaf8',
+      '#f6f3e9',
     );
 
     await user.click(screen.getByRole('button', { name: 'Dark' }));
     await waitFor(() => expect(document.documentElement.dataset.theme).toBe('dark'));
     expect(screen.getByTestId('resolved-theme')).toHaveTextContent('dark');
     expect(getComputedStyle(document.documentElement).getPropertyValue('--sd-bg').trim()).toBe(
-      '#060607',
+      '#102b25',
     );
   });
 

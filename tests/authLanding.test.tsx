@@ -395,14 +395,14 @@ describe('authentication landing and route protection', () => {
     installTokenStylesheet();
     const root = document.documentElement;
     root.dataset.theme = 'light';
-    expect(getComputedStyle(root).getPropertyValue('--sd-accent').trim()).toBe('#3157d5');
-    expect(getComputedStyle(root).getPropertyValue('--sd-ring').trim()).toBe('#3157d5');
-    expect(getComputedStyle(root).getPropertyValue('--sd-bg').trim()).toBe('#fafaf8');
+    expect(getComputedStyle(root).getPropertyValue('--sd-accent').trim()).toBe('#116057');
+    expect(getComputedStyle(root).getPropertyValue('--sd-ring').trim()).toBe('#116057');
+    expect(getComputedStyle(root).getPropertyValue('--sd-bg').trim()).toBe('#f6f3e9');
 
     root.dataset.theme = 'dark';
-    expect(getComputedStyle(root).getPropertyValue('--sd-accent').trim()).toBe('#ffb02e');
-    expect(getComputedStyle(root).getPropertyValue('--sd-ring').trim()).toBe('#ffb02e');
-    expect(getComputedStyle(root).getPropertyValue('--sd-bg').trim()).toBe('#060607');
+    expect(getComputedStyle(root).getPropertyValue('--sd-accent').trim()).toBe('#85d7bc');
+    expect(getComputedStyle(root).getPropertyValue('--sd-ring').trim()).toBe('#85d7bc');
+    expect(getComputedStyle(root).getPropertyValue('--sd-bg').trim()).toBe('#102b25');
 
     const user = userEvent.setup();
     render(<App />);

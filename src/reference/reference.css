@@ -1,38 +1,5 @@
-/* StudyDesk reference design tokens + shell integration.
-   ds.css is the verbatim token/specification stylesheet; this file only maps it
-   onto the React application shell without changing reference values. */
-
-/* Dark Glass stays the default until light is explicitly resolved. Using
-   :not([data-theme='light']) means this block never matches the light theme,
-   so reference.css cannot override theme.css light tokens by source order. */
+/* Route-specific treatments retained while the shell uses theme.css. */
 :root:not([data-theme='light']) {
-  color-scheme: dark;
-  --sd-bg: #060607;
-  --sd-surface: #101012;
-  --sd-raised: #151517;
-  --sd-overlay: #1a1a1d;
-  --sd-sunken: #111113;
-  --sd-border: #2c2c30;
-  --sd-border-strong: #3a3a3e;
-  --sd-border-input: #6b6a70;
-  --sd-fg: #f2f1ee;
-  --sd-muted: #c9c8cc;
-  --sd-subtle: #9b9aa0;
-  --sd-accent: #ffb02e;
-  --sd-accent-hover: #ffbb45;
-  --sd-accent-fg: #111111;
-  --sd-accent-soft: #322716;
-  --sd-ring: #ffb02e;
-  --sd-success: #3fd68c;
-  --sd-success-soft: #173228;
-  --sd-warning: #ffb02e;
-  --sd-warning-soft: #332716;
-  --sd-danger: #e8588f;
-  --sd-danger-soft: #351d29;
-  --sd-info: #4f9dff;
-  --sd-info-soft: #1d2b3d;
-  --radius-card: 28px;
-  --font-sans: Inter, 'Segoe UI', system-ui, sans-serif;
   --timer-stage-bg:
     radial-gradient(circle at 50% 52%, rgba(255, 170, 50, 0.4), transparent 52%),
     linear-gradient(150deg, #33404f, #0d1118 70%);
@@ -43,21 +10,6 @@
   --timer-stage-bg:
     radial-gradient(circle at 50% 52%, rgba(49, 87, 213, 0.12), transparent 55%),
     linear-gradient(150deg, #eef2fb, #f8f9fc 70%);
-}
-
-.app {
-  min-height: 100svh;
-}
-
-.win {
-  min-height: calc(100svh - 14px);
-}
-
-.win > main {
-  width: 100%;
-  max-width: none;
-  min-width: 0;
-  padding: 0 30px 34px;
 }
 
 .win > main > * {
@@ -74,99 +26,9 @@
   margin: 0;
 }
 
-/* Shell notices only appear when a real error/update exists. */
-.win > .sd-notice {
-  margin: 0 30px 12px;
-  border-radius: 12px;
-  padding: 8px 12px;
-  font-size: 12px;
-  border: 1px solid #3a3a3e;
-  background: #141416;
-  color: #f2f1ee;
-}
-
-.win > .sd-notice[role='alert'] {
-  border-color: #e8588f;
-  color: #e8588f;
-}
-
-/* The account control uses the reference .me capsule. It must be the
-   positioning context for the dropdown, otherwise the popover anchors to the
-   viewport and lands outside the screen. */
-.me {
-  position: relative;
-  min-width: 0;
-  max-width: min(240px, 42vw);
-}
-
-.me i {
-  flex: none;
-}
-
-.me > button {
-  border: 0;
-  background: none;
-  color: inherit;
-  padding: 0;
-  font: inherit;
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  max-width: 100%;
-  text-align: left;
-}
-
-.me-name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.me > button svg {
-  width: 16px;
-  height: 16px;
-  flex: none;
-}
-
-/* Unavailable shell controls stay visible but read as unavailable. */
 .ib:disabled {
   opacity: 0.45;
   cursor: not-allowed;
-}
-
-.me-popover {
-  position: absolute;
-  z-index: 80;
-  top: calc(100% + 8px);
-  right: 0;
-  width: min(280px, calc(100vw - 64px));
-  max-height: 65dvh;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  max-width: calc(100vw - 24px);
-  box-sizing: border-box;
-  white-space: normal;
-  border-radius: 18px;
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  background: #101012;
-  padding: 14px;
-  box-shadow: -24px 0 60px rgba(0, 0, 0, 0.55);
-}
-
-.me-popover p {
-  color: #9b9aa0;
-  font-size: 12px;
-  margin: 0 0 10px;
-}
-
-.me-popover .pill {
-  width: 100%;
-  margin-top: 6px;
-  white-space: normal;
-  text-align: left;
-  overflow-wrap: anywhere;
 }
 
 /* Grid and flex children have an automatic min-content floor. Remove it so
@@ -1143,73 +1005,17 @@
   outline-offset: 2px;
 }
 
-/* ---------------------------------------------------------------------------
-   Light theme mapping for the reference/ds stylesheet.
-
-   ds.css intentionally stays a verbatim copy of the Dark Glass reference, so
-   its hard-coded dark paints are mapped onto the semantic light tokens here.
-   Selectors are scoped to [data-theme='light'] and only touch paint/shadows;
-   Dark Glass (the default) is unchanged.
-   --------------------------------------------------------------------------- */
-:root[data-theme='light'] .app {
-  background: var(--sd-border-strong);
-  color: var(--sd-fg);
-}
-
-:root[data-theme='light'] .win {
-  background:
-    radial-gradient(1100px 380px at 50% -12%, rgba(49, 87, 213, 0.06), transparent 60%),
-    var(--sd-bg);
-}
-
-:root[data-theme='light'] .logo::after {
-  background: var(--sd-bg);
-}
-
-:root[data-theme='light'] nav a {
-  color: var(--sd-muted);
-}
-
-:root[data-theme='light'] nav a.on {
-  color: var(--sd-fg);
-}
-
-:root[data-theme='light'] nav a.on::after {
-  background: linear-gradient(90deg, transparent, var(--sd-accent), transparent);
-}
-
-:root[data-theme='light'] .win > .sd-notice {
-  border-color: var(--sd-border-strong);
-  background: var(--sd-surface);
-  color: var(--sd-fg);
-}
-
-:root[data-theme='light'] .win > .sd-notice[role='alert'] {
-  border-color: color-mix(in srgb, var(--sd-danger) 45%, var(--sd-border));
-  color: var(--sd-danger);
-}
-
-:root[data-theme='light'] .me-popover {
-  border-color: var(--sd-border);
-  background: var(--sd-surface);
-  box-shadow: 0 12px 32px rgb(23 25 24 / 0.14);
-}
-
-:root[data-theme='light'] .me-popover p {
-  color: var(--sd-muted);
-}
-
-:root[data-theme='light'] .ib,
-:root[data-theme='light'] .me {
+/* Shared controls inherit Dayline tokens. Route-specific light overrides follow. */
+:root .ib {
   border-color: var(--sd-border);
   background: var(--sd-sunken);
   color: var(--sd-fg);
 }
 
-:root[data-theme='light'] .eb,
-:root[data-theme='light'] .note span,
-:root[data-theme='light'] .dc small,
-:root[data-theme='light'] .th span,
+:root .eb,
+:root .note span,
+:root .dc small,
+:root .th span,
 :root[data-theme='light'] .ax,
 :root[data-theme='light'] .rw small,
 :root[data-theme='light'] .rw > svg,
@@ -1224,29 +1030,29 @@
   color: var(--sd-muted);
 }
 
-:root[data-theme='light'] .vr {
+:root .vr {
   background: var(--sd-border);
 }
 
-:root[data-theme='light'] .add i {
+:root .add i {
   background: var(--sd-accent);
   color: var(--sd-accent-fg);
 }
 
-:root[data-theme='light'] .pill {
+:root .pill {
   background: var(--sd-accent);
   color: var(--sd-accent-fg);
   box-shadow: none;
 }
 
-:root[data-theme='light'] .pill.d {
+:root .pill.d {
   background: var(--sd-surface);
   border-color: var(--sd-border-strong);
   color: var(--sd-fg);
   box-shadow: none;
 }
 
-:root[data-theme='light'] .dc {
+:root .dc {
   border-color: var(--sd-border);
 }
 
@@ -1309,12 +1115,12 @@
   color: var(--sd-bg);
 }
 
-:root[data-theme='light'] .pn {
+:root .pn {
   border-color: var(--sd-border);
   background: var(--sd-surface);
 }
 
-:root[data-theme='light'] .th a {
+:root .th a {
   color: var(--sd-fg);
 }
 
@@ -1478,11 +1284,16 @@
   box-shadow: 0 0 12px color-mix(in srgb, var(--sd-accent) 40%, transparent);
 }
 
-:root[data-theme='light'] .sub a {
+:root .sub a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  border-radius: 0.375rem;
   color: var(--sd-muted);
 }
 
-:root[data-theme='light'] .sub a.on {
+:root .sub a.on {
+  font-weight: 650;
   border-color: var(--sd-border-strong);
   background: var(--sd-surface);
   color: var(--sd-fg);
@@ -1570,16 +1381,6 @@
 }
 
 @media (max-width: 860px) {
-  .win {
-    min-height: 100svh;
-  }
-  .win > main {
-    padding: 0 18px 34px;
-  }
-  .win > .sd-notice {
-    margin-left: 18px;
-    margin-right: 18px;
-  }
   .g3,
   .cols,
   .hero,
@@ -1627,9 +1428,6 @@
 }
 
 @media (max-width: 640px) {
-  .top .logo {
-    flex: none;
-  }
   .rw {
     flex-wrap: wrap;
     border-radius: 18px;
@@ -1663,35 +1461,9 @@
 }
 
 @media (max-width: 520px) {
-  .win {
-    padding: 14px 12px 28px;
-  }
-  .win > main {
-    padding: 0 12px 28px;
-  }
-  .win > .sd-notice {
-    margin-left: 12px;
-    margin-right: 12px;
-  }
-  .top {
-    gap: 8px;
-  }
-  .top > .ib:disabled {
-    display: none;
-  }
-  .top nav {
-    margin-bottom: -4px;
-    padding-bottom: 4px;
-  }
-  .me {
-    max-width: 150px;
-  }
   .hero h1,
   .wh .t {
     font-size: 24px;
-  }
-  .top > .ml-auto {
-    display: none;
   }
   .cal {
     gap: 4px;
@@ -2190,7 +1962,6 @@
 }
 
 /* Maintain readable text over the brightest part of Glass gradients. */
-:root:not([data-theme='light']) .win .pill:not(.d),
 :root:not([data-theme='light']) .win .sg button.on {
   background-image: linear-gradient(180deg, #656e81, #4d5568);
 }
@@ -2228,23 +1999,10 @@
   accent-color: var(--sd-accent);
 }
 
-.me > button {
-  min-height: 28px;
-}
-.me-popover a {
-  display: flex;
-  align-items: center;
-  min-height: 32px;
-}
-.top nav a:focus-visible,
 .sub a:focus-visible {
   outline-offset: -2px;
 }
 
-.top nav {
-  position: relative;
-  min-width: 0;
-}
 .win :is(.hero, .dr, .rw, .wh, .f, .dw, .pn, .sg) > * {
   min-width: 0;
   max-width: 100%;
@@ -2300,20 +2058,6 @@
   }
 }
 @media (max-width: 520px) {
-  .top {
-    flex-wrap: wrap;
-  }
-  .top nav {
-    flex-basis: 100%;
-    order: 1;
-  }
-  .top nav a {
-    padding-inline: 8px;
-  }
-  .top .me {
-    margin-left: auto;
-    max-width: 70%;
-  }
   .win .pn,
   .win .dw {
     padding: 14px;

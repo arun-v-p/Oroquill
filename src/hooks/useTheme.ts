@@ -4,10 +4,10 @@ import { storage } from '../lib/safeStorage';
 
 export type ResolvedTheme = 'dark' | 'light';
 
-/** Browser/PWA chrome colours matching the reference Dark Glass page background. */
+/** Browser/PWA chrome colours matching the Dayline page background. */
 export const THEME_CHROME_COLORS: Record<ResolvedTheme, string> = {
-  dark: '#060607',
-  light: '#FAFAF8',
+  dark: '#102b25',
+  light: '#F6F3E9',
 };
 
 const STORAGE_KEY = 'studydesk.settings';

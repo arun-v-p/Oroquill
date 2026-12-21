@@ -157,7 +157,7 @@ function appShellServiceWorker(): Plugin {
         const files = Object.entries(bundle)
           .filter(([name]) => {
             // The document is already cached at the registration root.
-            if (!/\.(?:js|css|svg|png|webmanifest)$/.test(name)) return false;
+            if (!/\.(?:js|css|woff2|svg|png|webmanifest)$/.test(name)) return false;
             const output = bundle[name];
             return output?.type === 'asset' || output?.type === 'chunk';
           })

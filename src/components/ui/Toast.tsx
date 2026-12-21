@@ -107,7 +107,7 @@ export function ToastHost({ controller }: { controller: ToastController }) {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-90 flex flex-col items-center gap-2 p-4"
+      className="pointer-events-none fixed inset-x-0 bottom-(--dock-height) z-90 flex flex-col items-center gap-2 p-4"
       role="status"
       aria-live="polite"
     >

@@ -36,7 +36,7 @@
     <meta name="twitter:image" content="%VITE_SITE_URL%og-image.png" />
 
     <!-- Browser chrome colour, kept in sync with the active theme at runtime -->
-    <meta name="theme-color" content="#060607" />
+    <meta name="theme-color" content="#102b25" />
     <meta name="color-scheme" content="dark light" />
 
     <!-- PWA -->
@@ -86,7 +86,7 @@
           document.documentElement.dataset.theme = light ? 'light' : 'dark';
           var themeColor = document.querySelector('meta[name="theme-color"]');
           if (themeColor) {
-            themeColor.setAttribute('content', light ? '#FAFAF8' : '#060607');
+            themeColor.setAttribute('content', light ? '#F6F3E9' : '#102b25');
           }
         } catch (e) {
           document.documentElement.dataset.theme = 'dark';
@@ -95,26 +95,26 @@
     </script>
     <style>
       :root {
-        --boot-bg: #060607;
-        --boot-fg: #f2f1ee;
-        --boot-muted: #c9c8cc;
-        --boot-accent: #ffb02e;
-        --boot-border: #2c2c30;
+        --boot-bg: #102b25;
+        --boot-fg: #f6f3e9;
+        --boot-muted: #c1d1c7;
+        --boot-accent: #85d7bc;
+        --boot-border: #37564c;
       }
       :root[data-theme='light'] {
-        --boot-bg: #fafaf8;
-        --boot-fg: #171918;
-        --boot-muted: #6b706c;
-        --boot-accent: #3157d5;
-        --boot-border: #e8e9e6;
+        --boot-bg: #f6f3e9;
+        --boot-fg: #123b31;
+        --boot-muted: #50645c;
+        --boot-accent: #116057;
+        --boot-border: #d2d6c8;
       }
       @media (prefers-color-scheme: light) {
         :root:not([data-theme]) {
-          --boot-bg: #fafaf8;
-          --boot-fg: #171918;
-          --boot-muted: #6b706c;
-          --boot-accent: #3157d5;
-          --boot-border: #e8e9e6;
+          --boot-bg: #f6f3e9;
+          --boot-fg: #123b31;
+          --boot-muted: #50645c;
+          --boot-accent: #116057;
+          --boot-border: #d2d6c8;
         }
       }
       html,

@@ -1,26 +1,20 @@
-import { useEffect, useState } from 'react';
+import { Search } from 'lucide-react';
+import { useState } from 'react';
 import { useMenuFocus } from '../../hooks/useMenuFocus';
 
 import { supabase } from '../../lib/supabase';
 import { useAccountProfile } from '../../features/sync/AccountProfile';
 import { useStore } from '../../store/AppStore';
-import { IB, Icon, SafeLink } from '../../reference/Reference';
+import { SafeLink } from '../../reference/Reference';
 import { isSpaceActive, NAV_SPACES } from './nav';
 
-/** The reference shell has a single horizontal rail; each section renders its
- *  own pill sub-navigation immediately below the header. */
+import { DaylineMark, DaylineRuler } from './Dayline';
+
 function profileName(email?: string): string {
   return email?.split('@')[0] || 'Account';
 }
 
-export function Topbar({
-  pathname,
-}: {
-  pathname: string;
-  navOpen: boolean;
-  onOpenNav: () => void;
-  onOpenSearch: () => void;
-}) {
+export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSearch: () => void }) {
   const { session } = useAccountProfile();
   const { settings, toast } = useStore();
   const {
@@ -34,11 +28,6 @@ export function Topbar({
     closeMenuAndRestoreFocus,
   } = useMenuFocus();
   const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    const link = document.querySelector<HTMLElement>('.top nav a.on');
-    const rail = link?.parentElement;
-    if (link && rail && rail.scrollWidth > rail.clientWidth) rail.scrollLeft = link.offsetLeft;
-  }, [pathname]);
   const signOut = async (scope: 'local' | 'global') => {
     if (busy) return;
     if (!supabase) {
@@ -69,44 +58,39 @@ export function Topbar({
     profileName(session?.user.email);
 
   return (
-    <>
-      <header className="top">
-        <b className="logo" aria-hidden="true" />
-        <nav aria-label="Main">
-          {NAV_SPACES.map((space) => {
-            const active = isSpaceActive(space, pathname);
-            return (
-              <SafeLink
-                key={space.path}
-                to={space.path}
-                onFocus={(event) =>
-                  event.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-                }
+    <header className="masthead">
+      <SafeLink className="wordmark" to="/today">
+        <DaylineMark />
+        StudyDesk
+      </SafeLink>
+      <nav className="dayline-nav" aria-label="Main">
+        {NAV_SPACES.map((space) => {
+          const active = isSpaceActive(space, pathname);
+          return (
+            <SafeLink key={space.path} to={space.path} aria-current={active ? 'page' : undefined}>
+              <space.icon aria-hidden="true" size={20} strokeWidth={1.7} />
+              {space.label}
+            </SafeLink>
+          );
+        })}
+      </nav>
 
-                className={active ? 'on' : undefined}
-                aria-current={active ? 'page' : undefined}
-              >
-                {space.label}
-              </SafeLink>
-            );
-          })}
-        </nav>
-        <IB
-          label="Invite — community invitations are not available yet"
-          title="Community invitations are not available yet"
-          disabled
+      <div className="masthead-tools">
+        <button
+          type="button"
+          className="open-search"
+          aria-label="Search StudyDesk"
+          aria-haspopup="dialog"
+          aria-keyshortcuts="Control+k Meta+k"
+          onClick={onOpenSearch}
         >
-          <Icon name="invite" />
-        </IB>
-        <IB
-          label="Notifications — notifications are not available yet"
-          title="Notifications are not available yet"
-          disabled
-        >
-          <Icon name="bell" />
-        </IB>
-        <div className="me" ref={containerRef}>
-          <i aria-hidden="true" />
+          <Search size={18} aria-hidden="true" />
+          <span>Search</span>
+          <kbd aria-hidden="true">
+            {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K
+          </kbd>
+        </button>
+        <div className="account" ref={containerRef}>
           <button
             ref={triggerRef}
             onKeyDown={handleMenuKeyDown}
@@ -117,11 +101,11 @@ export function Topbar({
             aria-controls={menuOpen ? accountMenuId : undefined}
             onClick={() => setMenuOpen((open) => !open)}
           >
-            <span className="me-name">{displayName}</span>
-            <Icon name="chevron" />
+            <span aria-hidden="true">{Array.from(displayName)[0]?.toLocaleUpperCase()}</span>
           </button>
           {menuOpen && (
             <section className="me-popover" aria-label="Account menu">
+              <strong>{displayName}</strong>
               <p id={accountMenuId + '-description'}>
                 {session?.user.email ?? 'Signed in on this device'}
               </p>
@@ -134,12 +118,11 @@ export function Topbar({
                 tabIndex={-1}
                 aria-describedby={accountMenuId + '-description'}
               >
-                <div role="presentation" style={{ display: 'grid', gap: 4, marginBottom: 8 }}>
+                <div role="presentation">
                   <SafeLink
                     role="menuitem"
                     tabIndex={-1}
                     to="/privacy"
-                    style={{ color: 'var(--sd-muted)', fontSize: 12 }}
                     onClick={() => setMenuOpen(false)}
                   >
                     Privacy Policy
@@ -148,14 +131,13 @@ export function Topbar({
                     role="menuitem"
                     tabIndex={-1}
                     to="/terms"
-                    style={{ color: 'var(--sd-muted)', fontSize: 12 }}
                     onClick={() => setMenuOpen(false)}
                   >
                     Terms of Service
                   </SafeLink>
                 </div>
-                <PillAction busy={busy} onClick={() => void signOut('local')} label="Log out" />
-                <PillAction
+                <AccountAction busy={busy} onClick={() => void signOut('local')} label="Log out" />
+                <AccountAction
                   busy={busy}
                   onClick={() => void signOut('global')}
                   label="Log out of all devices"
@@ -164,12 +146,13 @@ export function Topbar({
             </section>
           )}
         </div>
-      </header>
-    </>
+      </div>
+      <DaylineRuler />
+    </header>
   );
 }
 
-function PillAction({
+function AccountAction({
   label,
   onClick,
   busy,
@@ -179,14 +162,7 @@ function PillAction({
   busy: boolean;
 }) {
   return (
-    <button
-      type="button"
-      role="menuitem"
-      tabIndex={-1}
-      className="pill d s"
-      aria-disabled={busy}
-      onClick={onClick}
-    >
+    <button type="button" role="menuitem" tabIndex={-1} aria-disabled={busy} onClick={onClick}>
       {label}
     </button>
   );
