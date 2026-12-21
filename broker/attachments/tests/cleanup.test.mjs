@@ -72,18 +72,35 @@ test('T35 retries a failed database confirmation without another physical deleti
   assert.equal(events.at(-1), 'release');
 });
 test('T36 only an explicit object absence counts, never auth or bucket errors', async () => {
-  for (const [status, code] of [
-    [403, 'AccessDenied'],
-    [404, 'NoSuchBucket'],
-    [503, 'Timeout'],
+  const missing = { code: 'NoSuchKey', message: 'Object not found' };
+  const read = (status, body) =>
+    storageClient('fake', async () => ({ status, json: async () => body })).read(key);
+  for (const status of [400, 404]) {
+    assert.equal(await read(status, missing), null);
+    assert.equal(await read(status, { code: 'NoSuchKey' }), null);
+    for (const body of [
+      null,
+      { message: 'Object not found' },
+      { code: 'NoSuchBucket' },
+      { code: 'AccessDenied' },
+      { code: 'NoSuchKey', message: 'Bucket not found' },
+    ]) {
+      await assert.rejects(read(status, body), /STORAGE_UNAVAILABLE/);
+    }
+  }
+  for (const [status, body] of [
+    [403, { code: 'AccessDenied' }],
+    [503, { code: 'Timeout' }],
+    [401, missing],
+    [403, missing],
+    [500, missing],
   ]) {
-    const storage = storageClient('fake', async () => ({ status, json: async () => ({ code }) }));
-    await assert.rejects(storage.read(key), /STORAGE_UNAVAILABLE/);
+    await assert.rejects(read(status, body), /STORAGE_UNAVAILABLE/);
   }
   const storage = storageClient('fake', async () => ({
-    status: 404,
-    json: async () => ({ code: 'NoSuchKey' }),
+    status: 400,
+    json: async () => JSON.parse('invalid'),
   }));
-  assert.equal(await storage.read(key), null);
+  await assert.rejects(storage.read(key), /STORAGE_UNAVAILABLE/);
   await assert.rejects(storage.read('../bad'));
 });

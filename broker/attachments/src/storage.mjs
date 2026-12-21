@@ -34,9 +34,14 @@ export function storageClient(secret, request = fetch) {
         {},
         signal,
       );
-      if (response.status === 404) {
-        const error = await response.json();
-        if (error.code === 'NoSuchKey') return null;
+      if (response.status === 400 || response.status === 404) {
+        // Absence can release quota. Never infer it from a status or message alone.
+        const error = await response.json().catch(() => null);
+        if (
+          error?.code === 'NoSuchKey' &&
+          (error.message === undefined || error.message === 'Object not found')
+        )
+          return null;
       }
       if (response.status !== 200 || !response.body) throw unavailable();
       return response.body;
