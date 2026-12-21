@@ -129,6 +129,24 @@ describe('B3 timer lifecycle', () => {
     expect(screen.getByText('01:00')).toBeVisible();
     expect(tasks()[0].actualFocusMinutes).toBe(0);
   });
+  it('measures elapsed time through pause and reset without crediting unfinished work', () => {
+    mount();
+    const horizon = screen.getByRole('progressbar', { name: 'Interval elapsed' });
+    expect(horizon).toHaveAttribute('aria-valuenow', '0');
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    tick(15000);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    tick(5000);
+    expect(screen.getByRole('timer')).toHaveTextContent('00:45');
+    expect(horizon).toHaveAttribute('aria-valuenow', '25');
+    expect(screen.getByText('No focus time recorded today.')).toBeVisible();
+    click('Reset');
+    expect(horizon).toHaveAttribute('aria-valuenow', '0');
+    click('Start');
+    tick(60000);
+    expect(horizon).toHaveAttribute('aria-valuenow', '100');
+    expect(screen.getByText('0h 1m of 3h')).toBeVisible();
+  });
   it('T28 T32 credits exactly once after a delayed tick and never early', () => {
     mount();
     click('Start');

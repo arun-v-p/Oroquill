@@ -1,15 +1,11 @@
 /* Route-specific treatments retained while the shell uses theme.css. */
 :root:not([data-theme='light']) {
-  --timer-stage-bg:
-    radial-gradient(circle at 50% 52%, rgba(255, 170, 50, 0.4), transparent 52%),
-    linear-gradient(150deg, #33404f, #0d1118 70%);
+  --focus-contour: #85d7bc;
 }
 
 :root[data-theme='light'] {
   color-scheme: light;
-  --timer-stage-bg:
-    radial-gradient(circle at 50% 52%, rgba(49, 87, 213, 0.12), transparent 55%),
-    linear-gradient(150deg, #eef2fb, #f8f9fc 70%);
+  --focus-contour: #116057;
 }
 
 .win > main > * {
@@ -1052,19 +1048,6 @@
   color: var(--sd-muted);
 }
 
-:root[data-theme='light'] .ring {
-  background: conic-gradient(
-    var(--sd-accent) calc(var(--p) * 1%),
-    color-mix(in srgb, var(--sd-border) 80%, transparent) 0
-  );
-  box-shadow: 0 0 50px color-mix(in srgb, var(--sd-accent) 18%, transparent);
-}
-
-:root[data-theme='light'] .ring b {
-  background: var(--sd-surface);
-  color: var(--sd-fg);
-}
-
 :root[data-theme='light'] .dz {
   border-color: var(--sd-border-input);
 }
@@ -1811,20 +1794,6 @@
 .win :is(input, select, textarea, fieldset) {
   min-width: 0;
   max-width: 100%;
-}
-.timer-stage .ring {
-  width: min(270px, 100%);
-  height: auto;
-  aspect-ratio: 1;
-  min-width: 0;
-}
-.timer-stage .ring b {
-  width: 86%;
-  height: 86%;
-  font-size: clamp(38px, 12vw, 58px);
-}
-.timer-stage .eb {
-  margin-inline: auto;
 }
 .cal-week .d {
   height: 100%;

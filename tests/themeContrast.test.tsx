@@ -105,7 +105,7 @@ describe('theme token cascade', () => {
           (node) =>
             node.type === 'rule' &&
             node.selector === theme &&
-            node.nodes.some((child) => child.type === 'decl' && child.prop === '--timer-stage-bg'),
+            node.nodes.some((child) => child.type === 'decl' && child.prop === '--focus-contour'),
         ),
       ).toBe(true);
     }
@@ -132,7 +132,7 @@ describe('theme token cascade', () => {
     })) {
       expect(computed().getPropertyValue(name).trim()).toBe(value);
     }
-    expect(computed().getPropertyValue('--timer-stage-bg')).toContain('#eef2fb');
+    expect(computed().getPropertyValue('--focus-contour')).toContain('#116057');
 
     root.dataset.theme = 'dark';
     for (const [name, value] of Object.entries({
@@ -148,7 +148,7 @@ describe('theme token cascade', () => {
     })) {
       expect(computed().getPropertyValue(name).trim()).toBe(value);
     }
-    expect(computed().getPropertyValue('--timer-stage-bg')).toContain('#33404f');
+    expect(computed().getPropertyValue('--focus-contour')).toContain('#85d7bc');
 
     delete root.dataset.theme;
     expect(computed().getPropertyValue('--sd-bg').trim()).toBe('#102b25');
