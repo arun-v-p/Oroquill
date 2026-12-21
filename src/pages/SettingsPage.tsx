@@ -1,3 +1,6 @@
+import { Check, HardDrive } from 'lucide-react';
+import '../features/planning/planning.css';
+import '../features/settings/settings.css';
 import { ConfirmDialog } from '../components/ui/Modal';
 import { getActiveStorageProfile, profileGeneration } from '../lib/safeStorage';
 import { useState, useRef, useEffect } from 'react';
@@ -18,7 +21,7 @@ import { loadSampleTerm } from '../store/seed';
 import { selectDataCounts } from '../store/selectors';
 import { useExamTimetable } from '../store/examTimetable';
 import { useMaterials } from '../store/materials';
-import { Chip, Panel, Pill, SectionHead, Segmented } from '../reference/Reference';
+import { Pill, Segmented } from '../reference/Reference';
 import type { Settings } from '../types';
 
 const IMPORT_TOAST_DURATION = 8000;
@@ -177,6 +180,9 @@ export function SettingsPage() {
       .finally(() => setGuestImportBusy(false));
   };
 
+  useEffect(() => {
+    if (preferencesOpen) document.getElementById('setting-4')?.focus();
+  }, [preferencesOpen]);
   const setTheme = (theme: Settings['theme']) => updateSettings({ theme });
 
   const counts = selectDataCounts({
@@ -221,7 +227,7 @@ export function SettingsPage() {
   };
 
   return (
-    <>
+    <div className="plan-sheet settings-sheet">
       <ConfirmDialog
         open={sampleTarget !== null}
         title="Replace your data with a sample term?"
@@ -231,55 +237,49 @@ export function SettingsPage() {
         onConfirm={loadSample}
         onCancel={() => setSampleTarget(null)}
       />
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">Account &amp; preferences</div>
-          <h2 className="t">Settings</h2>
+          <h1>Settings</h1>
         </div>
         <span className="sp" />
       </div>
 
-      <div className="cols at" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0, alignSelf: 'start' }}>
-          {SECTIONS.map((section, index) => (
-            <div
-              className="rw c"
-              key={section}
-              style={
-                (index === 0 && !preferencesOpen) || (section === 'Preferences' && preferencesOpen)
-                  ? { boxShadow: 'inset 0 0 0 1px var(--sd-accent)' }
-                  : undefined
-              }
-              aria-expanded={section === 'Preferences' ? preferencesOpen : undefined}
-              role={section === 'Preferences' ? 'button' : undefined}
-              tabIndex={section === 'Preferences' ? 0 : undefined}
-              aria-label={section === 'Preferences' ? 'Preferences' : undefined}
-              onClick={
-                section === 'Preferences' ? () => setPreferencesOpen((open) => !open) : undefined
-              }
-              onKeyDown={
-                section === 'Preferences'
-                  ? (event) => {
-                      if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault();
-                        setPreferencesOpen((open) => !open);
-                      }
-                    }
-                  : undefined
-              }
-            >
-              {section}
-            </div>
-          ))}
-        </Panel>
-
-        <div style={{ display: 'grid', gap: 16, minWidth: 0 }}>
-          <Panel style={{ margin: 0 }}>
-            <SectionHead title="Backup & restore" style={{ marginBottom: 6 }} />
+      <div className="settings-layout">
+        <nav aria-label="Settings sections">
+          {SECTIONS.map((section, index) => {
+            const expandable = section === 'Preferences';
+            return (
+              <button
+                type="button"
+                key={section}
+                aria-expanded={expandable ? preferencesOpen : undefined}
+                aria-controls={!expandable || preferencesOpen ? 'setting-' + index : undefined}
+                onClick={() => {
+                  if (expandable) setPreferencesOpen((open) => !open);
+                  else {
+                    const heading = document.getElementById('setting-' + index);
+                    heading?.focus({ preventScroll: true });
+                    heading?.scrollIntoView?.({ block: 'start' });
+                  }
+                }}
+              >
+                <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                {section}
+                {expandable && <span aria-hidden="true">{preferencesOpen ? '−' : '+'}</span>}
+              </button>
+            );
+          })}
+        </nav>
+        <div className="settings-sections">
+          <section>
+            <h2 id="setting-0" tabIndex={-1}>
+              Backup &amp; restore
+            </h2>
             <span className="eb">
               {recordSync
                 ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
-                : 'StudyDesk v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
+                : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
             </span>
             <p style={{ marginTop: 12 }}>
               <Pill onClick={exportBackup}>Export backup</Pill>{' '}
@@ -325,10 +325,12 @@ export function SettingsPage() {
                   : 'Replace overwrites existing data'}
               </span>
             </div>
-          </Panel>
+          </section>
 
-          <Panel style={{ margin: 0 }}>
-            <h3>Subjects</h3>
+          <section>
+            <h2 id="setting-1" tabIndex={-1}>
+              Subjects
+            </h2>
             {materials.metadata.subjects.length === 0 ? (
               <p className="text-subtle py-1 text-sm">No subjects yet.</p>
             ) : (
@@ -338,178 +340,148 @@ export function SettingsPage() {
                 </div>
               ))
             )}
-          </Panel>
+          </section>
 
-          <div className="cols a11" style={{ margin: 0 }}>
-            <Panel style={{ margin: 0 }}>
-              <h3>Appearance</h3>
-              <div
-                role="group"
-                aria-label="Appearance"
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
-                  gap: 12,
-                  marginTop: 12,
-                }}
-              >
-                <button
-                  type="button"
-                  className={settings.theme === 'dark' ? 'tile on' : 'tile'}
-                  style={{
-                    background:
-                      'radial-gradient(circle at 80% 40%,rgba(255,170,50,.48),transparent 50%),#0d1118',
-                    color: '#f2f1ee',
-                  }}
-                  aria-pressed={settings.theme === 'dark'}
-                  onClick={() => setTheme('dark')}
-                >
-                  Dark
-                </button>
-                <button
-                  type="button"
-                  className={settings.theme === 'light' ? 'tile on' : 'tile'}
-                  style={{ background: '#e9e8e4', color: '#171918' }}
-                  aria-pressed={settings.theme === 'light'}
-                  onClick={() => setTheme('light')}
-                >
-                  Light
-                </button>
-                <button
-                  type="button"
-                  className={settings.theme === 'system' ? 'tile on' : 'tile'}
-                  style={{ background: 'linear-gradient(110deg,#0d1118 50%,#e9e8e4 50%)' }}
-                  aria-pressed={settings.theme === 'system'}
-                  onClick={() => setTheme('system')}
-                >
-                  <span
+          <section>
+            <h2 id="setting-2" tabIndex={-1}>
+              Appearance
+            </h2>
+            <div role="group" aria-label="Appearance" className="appearance-options">
+              {(['dark', 'light', 'system'] as const).map((option) => {
+                const active = settings.theme === option;
+                return (
+                  <button
+                    type="button"
+                    key={option}
+                    data-theme-option={option}
+                    className={active ? 'tile on' : 'tile'}
                     style={{
-                      display: 'inline-block',
-                      maxWidth: '100%',
-                      boxSizing: 'border-box',
-                      padding: '2px 8px',
-                      borderRadius: 999,
-                      border: '1px solid var(--sd-border)',
-                      background: 'var(--sd-surface)',
-                      color: 'var(--sd-fg)',
-                      fontSize: 12,
-                      lineHeight: 1.35,
-                      overflowWrap: 'anywhere',
+                      color:
+                        option === 'dark'
+                          ? '#f2f1ee'
+                          : option === 'light'
+                            ? '#171918'
+                            : 'var(--sd-fg)',
                     }}
+                    aria-pressed={active}
+                    onClick={() => setTheme(option)}
                   >
-                    System
-                  </span>
-                </button>
-              </div>
-            </Panel>
-
-            <Panel style={{ margin: 0 }}>
-              <h3>Account &amp; sync</h3>
-              <label className="f">
-                Name
-                <input
-                  value={settings.displayName}
-                  placeholder="Arun"
-                  onChange={(event) => updateSettings({ displayName: event.target.value })}
-                />
-              </label>
-              {recordSync ? (
-                <>
-                  <label className="rw c">
-                    <span className="g1">Enable staging record sync</span>
-                    <input
-                      type="checkbox"
-                      checked={recordSync.enabled}
-                      onChange={(event) => recordSync.setEnabled(event.target.checked)}
-                    />
-                  </label>
-                  <p className="eb">
-                    Downloads test records and sends queued test edits for this account. Your
-                    workspace and attachments stay separate.
-                  </p>
-                  {recordSync.message && <p role="status">{recordSync.message}</p>}
-                </>
-              ) : (
-                <p>
-                  <Chip tone="lo">Cloud record sync disabled in v1</Chip>
-                </p>
-              )}
-              {guestRecords > 0 && (
-                <div style={{ marginTop: 12 }}>
-                  <p className="eb">Previous guest workspace on this browser</p>
-                  <p style={{ marginTop: 4 }}>
-                    {guestRecords} recoverable guest record(s) remain from before you signed in.
-                    Importing merges new records into this account: existing account records and
-                    settings are kept, and the guest workspace is not deleted.
-                  </p>
-                  <p style={{ marginTop: 8 }}>
-                    <Pill onClick={() => setConfirmGuestImport(true)} disabled={guestImportBusy}>
-                      Import guest data
-                    </Pill>
-                  </p>
-                  {confirmGuestImport && (
-                    <aside className="dw" style={{ marginTop: 8 }}>
-                      <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
-                      <p style={{ marginTop: 8 }}>
-                        Existing account records win when IDs match. Guest attachments are copied
-                        into this account's attachment store; the original guest data stays
-                        recoverable.
-                      </p>
-                      <p style={{ marginTop: 12 }}>
-                        <Pill onClick={importGuest} disabled={guestImportBusy}>
-                          Merge guest data
-                        </Pill>{' '}
-                        <Pill
-                          dark
-                          onClick={() => setConfirmGuestImport(false)}
-                          disabled={guestImportBusy}
-                        >
-                          Cancel
-                        </Pill>
-                      </p>
-                    </aside>
-                  )}
-                  {guestImportBusy && (
-                    <p role="status" className="eb" style={{ marginTop: 8 }}>
-                      Importing guest data…
-                    </p>
-                  )}
-                  {guestImportMessage && (
-                    <p
-                      role={guestImportMessage.tone === 'alert' ? 'alert' : 'status'}
-                      className="eb"
-                      style={{ marginTop: 8 }}
+                    <span
+                      style={
+                        option === 'system'
+                          ? { background: 'var(--sd-surface)', color: 'var(--sd-fg)' }
+                          : undefined
+                      }
                     >
-                      {guestImportMessage.text}
+                      {option[0]!.toUpperCase() + option.slice(1)}
+                    </span>
+                    {active && <Check size={16} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+          <section>
+            <h2 id="setting-3" tabIndex={-1}>
+              Account &amp; sync
+            </h2>
+            <label className="f">
+              Name
+              <input
+                value={settings.displayName}
+                placeholder="Your name"
+                onChange={(event) => updateSettings({ displayName: event.target.value })}
+              />
+            </label>
+            {recordSync ? (
+              <>
+                <label className="rw c">
+                  <span className="g1">Enable staging record sync</span>
+                  <input
+                    type="checkbox"
+                    checked={recordSync.enabled}
+                    onChange={(event) => recordSync.setEnabled(event.target.checked)}
+                  />
+                </label>
+                <p className="eb">
+                  Downloads test records and sends queued test edits for this account. Your
+                  workspace and attachments stay separate.
+                </p>
+                {recordSync.message && <p role="status">{recordSync.message}</p>}
+              </>
+            ) : (
+              <p className="local-caption">
+                <HardDrive aria-hidden="true" size={16} />
+                Cloud record sync disabled in v1
+              </p>
+            )}
+            {guestRecords > 0 && (
+              <div style={{ marginTop: 12 }}>
+                <p className="eb">Previous guest workspace on this browser</p>
+                <p style={{ marginTop: 4 }}>
+                  {guestRecords} recoverable guest record(s) remain from before you signed in.
+                  Importing merges new records into this account: existing account records and
+                  settings are kept, and the guest workspace is not deleted.
+                </p>
+                <p style={{ marginTop: 8 }}>
+                  <Pill onClick={() => setConfirmGuestImport(true)} disabled={guestImportBusy}>
+                    Import guest data
+                  </Pill>
+                </p>
+                {confirmGuestImport && (
+                  <aside className="dw" style={{ marginTop: 8 }}>
+                    <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
+                    <p style={{ marginTop: 8 }}>
+                      Existing account records win when IDs match. Guest attachments are copied into
+                      this account's attachment store; the original guest data stays recoverable.
                     </p>
-                  )}
-                </div>
-              )}
-              <label className="rw c">
-                <span className="g1">Week starts Monday</span>
-                <input
-                  type="checkbox"
-                  checked={settings.weekStartsOn === 1}
-                  onChange={(event) =>
-                    updateSettings({ weekStartsOn: event.target.checked ? 1 : 0 })
-                  }
-                />
-              </label>
-            </Panel>
-          </div>
+                    <p style={{ marginTop: 12 }}>
+                      <Pill onClick={importGuest} disabled={guestImportBusy}>
+                        Merge guest data
+                      </Pill>{' '}
+                      <Pill
+                        dark
+                        onClick={() => setConfirmGuestImport(false)}
+                        disabled={guestImportBusy}
+                      >
+                        Cancel
+                      </Pill>
+                    </p>
+                  </aside>
+                )}
+                {guestImportBusy && (
+                  <p role="status" className="eb" style={{ marginTop: 8 }}>
+                    Importing guest data…
+                  </p>
+                )}
+                {guestImportMessage && (
+                  <p
+                    role={guestImportMessage.tone === 'alert' ? 'alert' : 'status'}
+                    className="eb"
+                    style={{ marginTop: 8 }}
+                  >
+                    {guestImportMessage.text}
+                  </p>
+                )}
+              </div>
+            )}
+            <label className="rw c">
+              <span className="g1">Week starts Monday</span>
+              <input
+                type="checkbox"
+                checked={settings.weekStartsOn === 1}
+                onChange={(event) => updateSettings({ weekStartsOn: event.target.checked ? 1 : 0 })}
+              />
+            </label>
+          </section>
 
           {preferencesOpen && (
-            <Panel style={{ margin: 0 }}>
-              <h3>Preferences</h3>
+            <section>
+              <h2 id="setting-4" tabIndex={-1}>
+                Preferences
+              </h2>
               <span className="eb">Records on this device</span>
-              <dl
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 6rem), 1fr))',
-                  gap: 8,
-                  marginTop: 12,
-                }}
-              >
+              <dl className="settings-records">
                 {(
                   [
                     ['Active Tasks', counts.activeTasks],
@@ -525,7 +497,7 @@ export function SettingsPage() {
                 ).map(([label, count]) => (
                   <div key={label}>
                     <dt className="eb">{label}</dt>
-                    <dd style={{ margin: 0, fontSize: 22 }}>{count}</dd>
+                    <dd>{count}</dd>
                   </div>
                 ))}
               </dl>
@@ -551,17 +523,17 @@ export function SettingsPage() {
               </p>
               {confirmClear && (
                 <p style={{ marginTop: 8 }}>
-                  Removes all StudyDesk data from this profile, including exams, materials and timer
+                  Removes all Oroquill data from this profile, including exams, materials and timer
                   stats.{' '}
                   <Pill onClick={clearData} small>
                     Delete everything
                   </Pill>
                 </p>
               )}
-            </Panel>
+            </section>
           )}
         </div>
       </div>
-    </>
+    </div>
   );
 }

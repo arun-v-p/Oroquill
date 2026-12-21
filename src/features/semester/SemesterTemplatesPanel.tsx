@@ -389,7 +389,7 @@ export function TemplateImportModal({
         </div>
         <p className="text-subtle text-xs">
           Paste a generated template JSON or CSV, or choose a file. Copy the AI prompt to convert a
-          timetable image or PDF outside StudyDesk, then paste the returned JSON here. Nothing is
+          timetable image or PDF outside Oroquill, then paste the returned JSON here. Nothing is
           imported until you confirm the preview.
         </p>
         <TextArea

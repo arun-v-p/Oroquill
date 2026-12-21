@@ -144,12 +144,30 @@ it('B6 T10 T16 emits accurate policy descriptions and no sync RPCs even with sta
       },
     );
     expect(build.status, build.stderr).toBe(0);
+    const tagline = 'Give your learning a landscape.';
+    const home = new DOMParser().parseFromString(
+      readFileSync(join(dir, 'index.html'), 'utf8'),
+      'text/html',
+    );
+    expect(home.title).toBe('Oroquill — Academic Workspace');
+    expect(home.querySelector('meta[name="description"]')?.getAttribute('content')).toContain(
+      tagline,
+    );
+    for (const selector of ['meta[property="og:title"]', 'meta[name="twitter:title"]']) {
+      expect(home.querySelector(selector)?.getAttribute('content')).toBe('Oroquill — ' + tagline);
+    }
+    expect(home.documentElement.outerHTML.split(tagline)).toHaveLength(4);
+    const manifest = JSON.parse(readFileSync(join(dir, 'manifest.webmanifest'), 'utf8'));
+    expect(manifest).toMatchObject({ name: 'Oroquill', short_name: 'Oroquill' });
+    expect(manifest.description).not.toContain(tagline);
     for (const [route, title] of [
       ['privacy', 'Privacy Policy'],
       ['terms', 'Terms of Service'],
     ] as const) {
       const html = readFileSync(join(dir, route, 'index.html'), 'utf8');
       const doc = new DOMParser().parseFromString(html, 'text/html');
+      expect(doc.title).toBe('Oroquill | ' + title);
+      expect(html).not.toContain(tagline);
       const tags = doc.head.querySelectorAll<HTMLMetaElement>(
         'meta[name="description"],meta[property="og:description"],meta[name="twitter:description"]',
       );

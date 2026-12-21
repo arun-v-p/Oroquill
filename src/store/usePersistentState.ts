@@ -53,13 +53,13 @@ const isRecord = (v: unknown): v is Record<string, unknown> =>
 export function isEnvelope(v: unknown): v is Envelope<unknown> {
   if (!isRecord(v) || (!('v' in v) && !('data' in v))) return false;
   if (typeof v.v !== 'number' || !Number.isInteger(v.v) || v.v < 1 || !('data' in v))
-    throw new Error('Invalid StudyDesk storage envelope.');
+    throw new Error('Invalid Oroquill storage envelope.');
   return true;
 }
 
 export class UnsupportedEnvelopeVersionError extends Error {
   constructor(readonly version: number) {
-    super(`Unsupported StudyDesk storage version: ${version}.`);
+    super(`Unsupported Oroquill storage version: ${version}.`);
     this.name = 'UnsupportedEnvelopeVersionError';
   }
 }
@@ -225,7 +225,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
     const persist = () => {
       if (epoch !== persistenceEpoch(profileId) || restoring(profileId)) return;
       if (isUnsupportedStorageKey(profileStorageKey))
-        throw new Error('This record uses a newer StudyDesk format. Reload with an updated app.');
+        throw new Error('This record uses a newer Oroquill format. Reload with an updated app.');
       // A different tab can write before its storage event is delivered.
       const before = storageFailureCount();
       const raw = profileStorage.getItem(key);

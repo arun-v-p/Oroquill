@@ -134,7 +134,7 @@ async function initiateDownload(onProgress?: (progress: ArchiveProgress) => void
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `studydesk-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+  a.download = `oroquill-backup-${new Date().toISOString().slice(0, 10)}.zip`;
   document.body.appendChild(a);
   try {
     a.click();
@@ -177,10 +177,10 @@ const COLLECTION_MIGRATIONS: Record<string, Migration[]> = {
 
 function assertSupportedBackupVersion(version: unknown): number {
   if (typeof version !== 'number' || !Number.isInteger(version) || version < 1)
-    throw new Error('That backup does not declare a valid StudyDesk schema version.');
+    throw new Error('That backup does not declare a valid Oroquill schema version.');
   if (version > SCHEMA_VERSION)
     throw new Error(
-      `This backup uses a newer StudyDesk format (v${version}); update the app before importing it.`,
+      `This backup uses a newer Oroquill format (v${version}); update the app before importing it.`,
     );
   return version;
 }
@@ -191,7 +191,7 @@ function migrateBackupValue(key: string, value: unknown): unknown {
   } catch (error) {
     if (error instanceof UnsupportedEnvelopeVersionError)
       throw new Error(
-        `Backup record "${key}" uses a newer StudyDesk format (v${error.version}); update the app before importing it.`,
+        `Backup record "${key}" uses a newer Oroquill format (v${error.version}); update the app before importing it.`,
       );
     throw error;
   }
@@ -200,11 +200,11 @@ function migrateBackupValue(key: string, value: unknown): unknown {
 function validateData(data: unknown, backupSchemaVersion: number): Record<string, unknown> {
   if (backupSchemaVersion > SCHEMA_VERSION)
     throw new Error(
-      `This backup uses a newer StudyDesk format (v${backupSchemaVersion}); update the app before importing it.`,
+      `This backup uses a newer Oroquill format (v${backupSchemaVersion}); update the app before importing it.`,
     );
   if (!isRecordValue(data)) throw new Error('Archive metadata is not an object.');
   const entries = Object.entries(data).filter(([k]) => BACKUP_KEYS.includes(k));
-  if (!entries.length) throw new Error('That backup contains no StudyDesk data.');
+  if (!entries.length) throw new Error('That backup contains no Oroquill data.');
 
   const validated: Array<[string, unknown]> = [];
   for (const [key, value] of entries) {
@@ -219,7 +219,7 @@ function validateData(data: unknown, backupSchemaVersion: number): Record<string
       envelope = value;
       if (value.v > SCHEMA_VERSION)
         throw new Error(
-          `Backup record "${key}" uses a newer StudyDesk format (v${value.v}); update the app before importing it.`,
+          `Backup record "${key}" uses a newer Oroquill format (v${value.v}); update the app before importing it.`,
         );
       payload = value.data;
     }
@@ -287,7 +287,7 @@ function checkDestination(snapshot: Record<string, string | null>) {
       continue;
     }
     if (isEnvelope(parsed) && parsed.v > (key === MATERIALS_KEY ? 1 : SCHEMA_VERSION))
-      throw new Error(`Existing "${key}" uses a newer StudyDesk format.`);
+      throw new Error(`Existing "${key}" uses a newer Oroquill format.`);
   }
 }
 
@@ -720,7 +720,7 @@ export async function importBackup(
     }
     const backup = parsed as Partial<Backup>;
     if (backup.app !== 'studydesk' || !backup.data || typeof backup.data !== 'object')
-      return { ok: false, error: 'That file is not a StudyDesk backup.' };
+      return { ok: false, error: 'That file is not an Oroquill backup.' };
     const version = assertSupportedBackupVersion(backup.schemaVersion);
     return await commit(validateData(backup.data, version), [], true);
   } catch (error) {
@@ -801,7 +801,7 @@ export type GuestImportProgress = {
 
 function assertActiveProfile(expected: StorageProfileId): void {
   if (getActiveStorageProfile() !== expected) {
-    throw new Error('The active StudyDesk account changed during the import; no data was changed.');
+    throw new Error('The active Oroquill account changed during the import; no data was changed.');
   }
 }
 

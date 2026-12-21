@@ -61,6 +61,7 @@ function storedMaterials() {
   return (
     JSON.parse(raw ?? '{}') as {
       data: {
+        subjects: Array<{ id: string; name: string }>;
         folders: Array<{ id: string; name: string }>;
         files: Array<{ id: string; name: string; folderId: string | null }>;
       };
@@ -230,6 +231,27 @@ describe('Materials custom folder actions', () => {
     expect(trigger).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('filters the atlas by subject and uploads into that subject', async () => {
+    const meta = storedMaterials();
+    meta.subjects.push({ ...meta.subjects[0]!, id: 'botany', name: 'Botany' });
+    localStorage.setItem(MATERIALS_KEY, JSON.stringify({ v: 1, data: meta }));
+    renderPage();
+    const toggle = screen.getByRole('button', { name: 'Subjects & folders' });
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: /Botany/ }));
+    expect(screen.queryByText('lecture.pdf')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Upload study material'), {
+      target: { files: [new File(['leaf'], 'field.md')] },
+    });
+    expect(await screen.findByText('field.md')).toBeVisible();
+    expect(storedMaterials().files.find((f) => f.name === 'field.md')).toMatchObject({
+      subjectId: 'botany',
+      folderId: null,
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'All files' }));
+    expect(screen.getByText('lecture.pdf')).toBeVisible();
+  });
   it('T28 processes dropped files, picker and per-file errors', async () => {
     renderPage();
     const choose = screen.getByLabelText('Upload study material');

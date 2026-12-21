@@ -77,7 +77,7 @@ export function renderNotFoundHtml(base) {
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <title>StudyDesk - page not found</title>
+    <title>Oroquill - page not found</title>
     <script>
       (function () {
         var target = ${targetLiteral};

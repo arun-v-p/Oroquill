@@ -244,7 +244,7 @@ describe('generated app-shell service worker', () => {
       url: `${SCOPE}today`,
     })) as OfflineResponse | undefined;
     expect(response?.status).toBe(503);
-    expect(response?.body).toContain('StudyDesk is offline');
+    expect(response?.body).toContain('Oroquill is offline');
   });
 
   it('serves cached internal static assets ignoring query strings', async () => {
@@ -284,8 +284,8 @@ describe('PWA static assets and theme metadata', () => {
   ) as Record<string, unknown>;
 
   it('aligns the manifest colours and scope with the Dark Glass default', () => {
-    expect(manifest.theme_color).toBe('#060607');
-    expect(manifest.background_color).toBe('#060607');
+    expect(manifest.theme_color).toBe('#102b25');
+    expect(manifest.background_color).toBe('#102b25');
     expect(manifest.start_url).toBe('./');
     expect(manifest.scope).toBe('./');
     expect(manifest.display).toBe('standalone');
@@ -295,10 +295,10 @@ describe('PWA static assets and theme metadata', () => {
   it('uses one runtime-synced theme-color meta tag at the Dark Glass default', () => {
     const themeMetaTags = indexHtml.match(/<meta\s+name="theme-color"[^>]*>/g) ?? [];
     expect(themeMetaTags).toHaveLength(1);
-    expect(themeMetaTags[0]).toContain('content="#060607"');
+    expect(themeMetaTags[0]).toContain('content="#102b25"');
     expect(themeMetaTags[0]).not.toContain('media=');
     expect(indexHtml).not.toContain('#151714');
-    expect(indexHtml).toContain('--boot-bg: #060607;');
+    expect(indexHtml).toContain('--boot-bg: #102b25;');
     expect(indexHtml).not.toContain('--boot-bg: #151714;');
   });
 });

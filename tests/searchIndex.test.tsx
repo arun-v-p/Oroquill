@@ -45,6 +45,20 @@ const metadata = {
 };
 describe('B3 search', () => {
   beforeEach(() => localStorage.clear());
+  it('distinguishes identically named records and keeps arrow navigation in the search field', () => {
+    put(KEYS.notes, { ...base, title: 'Seminar', content: '', tags: [] });
+    put(KEYS.tasks, { ...base, title: 'Seminar', completed: false });
+    mount();
+    search('Seminar');
+    expect(screen.getByRole('option', { name: 'Seminar, Note' })).toBeVisible();
+    expect(screen.getByRole('option', { name: /Seminar, Task/ })).toBeVisible();
+    const box = screen.getByRole('combobox');
+    fireEvent.keyDown(box, { key: 'ArrowDown' });
+    expect(box).toHaveFocus();
+    const active = screen.getByRole('option', { selected: true });
+    expect(box).toHaveAttribute('aria-activedescendant', active.id);
+    expect(active.querySelector('.search-kind')).toHaveAttribute('data-label', 'Task');
+  });
   it('T44 matches full bodies, tags, subtasks and room names', () => {
     put(KEYS.notes, {
       ...base,

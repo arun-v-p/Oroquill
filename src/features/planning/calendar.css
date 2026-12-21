@@ -1,0 +1,308 @@
+.plan-calendar .plan-heading {
+  margin-bottom: 0.55rem;
+}
+.cal-actions,
+.cal-layers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+.cal-tools-toggle {
+  display: none;
+}
+.cal-actions .cal-today {
+  margin-left: auto;
+}
+.win .plan-calendar :is(.cal-jump, .cal-hero, .cal-hero-day, .cal-week-today, .cal-hero-holiday b) {
+  background: none;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.win .plan-calendar .cal-jump {
+  border-block: var(--rule);
+  gap: 0.65rem;
+  padding: 0.65rem 0;
+  margin: 0.6rem 0;
+}
+.plan-calendar .cal-jump-field {
+  display: grid;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.win .plan-calendar .cal-jump select {
+  max-width: 10rem;
+  font-size: 0.85rem;
+  min-height: 2.3rem;
+  padding: 0.3rem;
+}
+.win .plan-calendar .cal-jump .sg {
+  gap: 0.6rem;
+}
+.win .plan-calendar .cal-jump button {
+  font-size: 0.8rem;
+  min-height: 2.35rem;
+}
+.win .plan-calendar :is(.cal-today, .cal-breaks-toggle) {
+  border: 1px solid var(--sd-border-input);
+}
+.cal-layers {
+  gap: 0.75rem 1.4rem;
+  margin: 0.4rem 0 0.85rem;
+}
+.win .plan-calendar label.cp {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+  min-height: 2rem;
+}
+.win .plan-calendar label.cp input {
+  appearance: auto;
+  width: 1rem;
+  height: 1rem;
+  accent-color: currentColor;
+}
+.win .plan-calendar .cal-layers .cp:has(:not(:checked)) {
+  color: var(--sd-subtle);
+  text-decoration: line-through;
+}
+.win .plan-calendar .calendar-layout {
+  grid-template-columns: minmax(0, 2.4fr) minmax(17rem, 1fr);
+  gap: var(--margin);
+  align-items: start;
+}
+.win .plan-calendar .calendar-layout > .pn {
+  overflow: visible;
+}
+.win .plan-calendar .cal {
+  gap: 0;
+  border-top: 1px solid var(--sd-border-strong);
+  border-left: var(--rule);
+  --cal-holiday: var(--sd-danger);
+}
+.win .plan-calendar .cal .wd {
+  font: var(--small-type);
+  letter-spacing: 0.08em;
+  padding: 0.65rem 0.35rem;
+  color: var(--sd-muted);
+  text-align: center;
+  border-right: var(--rule);
+}
+.win .plan-calendar .cal .d {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  gap: 0.2rem;
+  padding: clamp(0.4rem, 0.85vw, 1rem);
+  background: none;
+  color: var(--sd-fg);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  border-top: var(--rule);
+  border-right: var(--rule);
+  cursor: pointer;
+  overflow: visible;
+}
+.win .plan-calendar .cal:not(.cal-week) .d {
+  min-height: clamp(4.25rem, 8.1vh, 6.6rem);
+  height: auto;
+}
+.win .plan-calendar .cal [role='row']:last-child .d,
+.win .plan-calendar .cal-week {
+  border-bottom: var(--rule);
+}
+.win .plan-calendar .cal .d.o {
+  color: var(--sd-subtle);
+}
+.win .plan-calendar .cal .d.s {
+  box-shadow: inset 0 0 0 2px var(--sd-accent);
+  background: var(--sd-accent-soft);
+}
+.win .plan-calendar .cal .d.t .cal-daynum {
+  font-weight: 750;
+  color: var(--sd-warning);
+  border-bottom: 2px solid var(--sd-marker);
+}
+.win .plan-calendar .cal .d.break {
+  background-image: repeating-linear-gradient(135deg, transparent 0 7px, var(--sd-border) 7px 8px);
+}
+.win .plan-calendar .cal .d:hover {
+  background-color: var(--sd-accent-soft);
+}
+.win .plan-calendar .cal .d:focus-visible {
+  outline-offset: -4px;
+}
+.cal-daynum {
+  font-size: 1rem;
+  line-height: 1.2;
+}
+.win .plan-calendar .cal-dots {
+  margin-top: auto;
+  gap: 0.25rem;
+  align-items: end;
+}
+.win .plan-calendar .cal-dot {
+  height: calc(0.25rem + var(--weight) * 0.18rem);
+  width: 0.4rem;
+  border-radius: 1px;
+  box-shadow: none;
+  background: var(--c);
+}
+.win .plan-calendar :is(.cal-off-sat-badge, .cal-workday, .cal-holiday) {
+  font-size: 0.72rem;
+  background: none;
+  border: 0;
+  position: static;
+  padding: 0;
+  white-space: normal;
+}
+.win .plan-calendar .cal-hero {
+  gap: 1rem;
+  padding: 1rem 0;
+  border-block: 1px solid var(--sd-border-strong);
+}
+.win .plan-calendar .cal-hero-day {
+  font: 500 2.5rem/1 var(--display);
+  letter-spacing: -0.04em;
+}
+.plan-calendar .cal-hero-stats {
+  font-size: 0.88rem;
+}
+.plan-calendar .cal-hero-relative {
+  color: var(--sd-warning);
+}
+.win .plan-calendar .cal-week .d {
+  min-height: 14rem;
+  gap: 0.6rem;
+}
+.win .plan-calendar .cal-week-ev {
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  border-left: 2px solid var(--c);
+  padding-left: 0.55rem;
+  color: var(--sd-fg);
+}
+.win .plan-calendar .cal-agenda-date {
+  background: var(--sd-bg);
+  font: 550 1.5rem/1.3 var(--display);
+  color: var(--sd-fg);
+  padding: 0.7rem 0;
+  border-block: var(--rule);
+}
+@media (max-width: 60rem) {
+  .win .plan-calendar .calendar-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .win .plan-calendar .cal-week {
+    grid-template-columns: 1fr;
+  }
+  .win .plan-calendar .cal-week .d {
+    min-height: 0;
+    padding: 1rem;
+  }
+}
+@media (max-width: 42rem) {
+  .win .plan-calendar .cal-jump {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+    gap: 0.45rem;
+  }
+  .cal-jump-field:nth-child(5),
+  .cal-breaks-toggle {
+    grid-column: 1/3;
+  }
+  .cal-jump-field:nth-child(6),
+  .cal-off-sat-toggle {
+    grid-column: 3/5;
+  }
+  .win .plan-calendar .cal-jump select {
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .cal-tools-toggle {
+    display: block;
+    min-height: 44px;
+    margin-left: auto;
+    font-weight: 600;
+    color: var(--sd-accent);
+  }
+  .win
+    .plan-calendar[data-tools='false']
+    :is(.cal-actions > .btn, .cal-actions > .pill:not(.cal-today), .cal-jump .cal-extra) {
+    display: none;
+  }
+  .win .plan-calendar .cal-actions .cal-today {
+    margin-left: 0;
+  }
+  .win .plan-calendar .cal-jump {
+    margin-block: 0.4rem;
+    padding-block: 0.25rem;
+  }
+  .win .plan-calendar .cal-actions .add:last-child {
+    padding-inline: 0.7rem;
+  }
+
+  .win .plan-calendar .cal:not(.cal-week) .d {
+    min-height: 2.95rem;
+    align-items: center;
+    padding: 0.35rem 0.1rem;
+  }
+  .win .plan-calendar .cal .wd {
+    letter-spacing: 0;
+    padding: 0.45rem 0;
+  }
+  .cal-actions,
+  .cal-layers {
+    gap: 0.35rem;
+    justify-content: space-between;
+  }
+  .win .plan-calendar .cal-actions :is(.btn, .pill, .add) {
+    padding: 0.4rem 0.25rem;
+    font-size: 0.8rem;
+    margin: 0;
+  }
+  .cal-layers > .eb {
+    display: none;
+  }
+  .win .plan-calendar .cal-layers label.cp {
+    font-size: 0.76rem;
+    gap: 0.2rem;
+  }
+  .win .plan-calendar .cal-dots {
+    gap: 2px;
+  }
+  .win .plan-calendar .cal-dot {
+    width: 4px;
+  }
+  .cal-daynum {
+    font-size: 0.9rem;
+  }
+}
+
+.win .plan-calendar .cal-layers label.cp input {
+  accent-color: var(--c);
+}
+.win .plan-calendar .cal-layers label.cp {
+  color: var(--sd-fg);
+}
+.win .plan-calendar .cal-jump {
+  border-block: var(--rule);
+}
+.win .plan-calendar .cal-week .cal-week-title {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.modal-body label.cal-all-day {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  margin-block: 0.5rem;
+}

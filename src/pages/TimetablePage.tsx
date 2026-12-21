@@ -1,3 +1,5 @@
+import '../features/planning/planning.css';
+import '../features/planning/timetable.css';
 import { SearchTarget } from '../components/SearchPalette';
 import { useState, type CSSProperties } from 'react';
 import { useStore } from '../store/AppStore';
@@ -28,25 +30,10 @@ const WEEK_DAYS = [1, 2, 3, 4, 5] as const;
 const HOUR_HEIGHT = 60;
 const VIEW_BOUNDS: { minStart: number; maxEnd: number } = { minStart: 8, maxEnd: 17 };
 
-/** Translucent Dark Glass tint for a subject hue, tuned per theme for contrast. */
-function glassColors(hue: number, theme: 'dark' | 'light') {
-  return theme === 'dark'
-    ? {
-        bg: `linear-gradient(180deg, hsl(${hue} 72% 62% / 0.24), hsl(${hue} 72% 52% / 0.11))`,
-        border: `hsl(${hue} 72% 68% / 0.32)`,
-        rail: `hsl(${hue} 78% 68%)`,
-        fg: `hsl(${hue} 85% 93%)`,
-        muted: `hsl(${hue} 50% 85% / 0.82)`,
-      }
-    : {
-        bg: `linear-gradient(180deg, hsl(${hue} 70% 48% / 0.14), hsl(${hue} 70% 48% / 0.05))`,
-        border: `hsl(${hue} 55% 42% / 0.3)`,
-        rail: `hsl(${hue} 62% 42%)`,
-        fg: `hsl(${hue} 62% 18%)`,
-        muted: `hsl(${hue} 42% 30%)`,
-      };
+/** Subject hue is a secondary cue. Labels use the full-contrast sheet ink. */
+function subjectRail(hue: number, theme: 'dark' | 'light') {
+  return theme === 'dark' ? `hsl(${hue} 45% 72%)` : `hsl(${hue} 50% 34%)`;
 }
-
 function StoredTimetable({
   entries,
   todayIndex,
@@ -58,7 +45,16 @@ function StoredTimetable({
   theme: 'dark' | 'light';
   onSelectEntry: (entry: TimetableEntry) => void;
 }) {
-  const days = entries.some((e) => e.day === 0 || e.day === 6) ? [...WEEK_DAYS, 6, 0] : WEEK_DAYS;
+  const days: readonly number[] = entries.some((e) => e.day === 0 || e.day === 6)
+    ? [...WEEK_DAYS, 6, 0]
+    : WEEK_DAYS;
+  const [chosen, setChosen] = useState<number | null>(null);
+  const visibleDay =
+    chosen !== null && days.includes(chosen)
+      ? chosen
+      : days.includes(todayIndex)
+        ? todayIndex
+        : days[0];
   const layout = layoutWeek(entries, 0, VIEW_BOUNDS);
   const { invalid } = layout;
   const hours = Array.from(
@@ -73,13 +69,25 @@ function StoredTimetable({
 
   return (
     <div className="timetable">
+      <div className="weekday-picker" role="group" aria-label="Grid day">
+        {days.map((d) => (
+          <button
+            key={d}
+            type="button"
+            aria-pressed={visibleDay === d}
+            onClick={() => setChosen(d)}
+          >
+            {DAY_NAMES[d]}
+          </button>
+        ))}
+      </div>
       {subjects.length > 0 && (
         <ul className="timetable-legend" aria-label="Subject legend">
           {subjects.map((subject) => (
             <li className="timetable-legend__item" key={subject}>
               <span
                 className="timetable-legend__dot"
-                style={{ background: glassColors(subjectHue(subject), theme).rail }}
+                style={{ background: subjectRail(subjectHue(subject), theme) }}
                 aria-hidden="true"
               />
               {subject}
@@ -96,7 +104,7 @@ function StoredTimetable({
           aria-label="Weekly class timetable"
           style={
             {
-              gridTemplateColumns: `62px repeat(${days.length}, minmax(124px, 1fr))`,
+              '--tt-days': days.length,
               '--tt-hour': `${HOUR_HEIGHT}px`,
             } as CSSProperties
           }
@@ -119,6 +127,7 @@ function StoredTimetable({
               <div
                 className={isToday ? 'timetable-head timetable-head--today' : 'timetable-head'}
                 key={dayIndex}
+                data-visible={dayIndex === visibleDay}
               >
                 {isToday ? `${name} · today` : name}
               </div>
@@ -143,6 +152,7 @@ function StoredTimetable({
                   isToday ? 'timetable-daycol timetable-daycol--today' : 'timetable-daycol'
                 }
                 key={dayIndex}
+                data-visible={dayIndex === visibleDay}
                 style={{ height }}
               >
                 {nowLine != null && isToday && (
@@ -156,20 +166,16 @@ function StoredTimetable({
                 {layout.entries
                   .filter((entry) => entry.day === dayIndex)
                   .map((entry) => {
-                    const colors = glassColors(entry.hue, theme);
                     const label = `${entry.subject}${entry.room ? ` · ${entry.room}` : ''} · ${entry.startTime} to ${entry.endTime}`;
                     const tooltip = `${entry.subject} · ${entry.startTime}–${entry.endTime}${entry.room ? ` · ${entry.room}` : ''}`;
                     const style = {
                       ...blockStyle(entry, HOUR_HEIGHT),
-                      '--tt-block-bg': colors.bg,
-                      '--tt-block-border': colors.border,
-                      '--tt-block-rail': colors.rail,
-                      '--tt-block-fg': colors.fg,
-                      '--tt-block-muted': colors.muted,
+                      '--tt-block-rail': subjectRail(entry.hue, theme),
                     } as CSSProperties;
                     return (
                       <button
                         type="button"
+                        data-overlap={entry.lanes > 1}
                         key={entry.id}
                         className="timetable-block"
                         aria-label={label}
@@ -181,6 +187,7 @@ function StoredTimetable({
                         <span className="timetable-block__time">
                           {entry.startTime}–{entry.endTime}
                         </span>
+                        {entry.room && <small>{entry.room}</small>}
                       </button>
                     );
                   })}
@@ -240,7 +247,7 @@ function ClassList({
               <div className="rw c" data-search-row={'class:' + entry.id} key={entry.id}>
                 <span
                   className="timetable-row-dot"
-                  style={{ background: glassColors(subjectHue(entry.subject), theme).rail }}
+                  style={{ background: subjectRail(subjectHue(entry.subject), theme) }}
                   aria-hidden="true"
                 />
                 <span className="g1">
@@ -370,17 +377,17 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
   };
 
   return (
-    <>
+    <div className="plan-sheet plan-timetable">
       <SearchTarget
         reveal={({ kind }) => {
           if (kind === 'class') setView('Timeline');
         }}
       />
       <SectionNav items={PLAN_NAV} active="/timetable" />
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">{todayKey}</div>
-          <h2 className="t">Timetable</h2>
+          <h1>Timetable</h1>
         </div>
         <span className="sp" />
         <Segmented
@@ -393,7 +400,7 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
       </div>
 
       {adding && (
-        <div className="dr" style={{ flexWrap: 'wrap' }}>
+        <div className="class-composer">
           <div style={{ flex: 1, maxWidth: 340 }}>
             <input
               aria-label="Subject"
@@ -401,7 +408,7 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
               value={subject}
               onChange={(event) => setSubject(event.target.value)}
               onKeyDown={(event) => event.key === 'Enter' && addClass()}
-              style={{ margin: 0, borderRadius: 999 }}
+              style={{ margin: 0 }}
             />
           </div>
           <label className="f" style={{ margin: 0 }}>
@@ -587,6 +594,6 @@ export function TimetablePage({ theme }: { theme: 'dark' | 'light' }) {
           </>
         )}
       </Modal>
-    </>
+    </div>
   );
 }

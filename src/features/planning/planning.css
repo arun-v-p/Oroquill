@@ -1,0 +1,240 @@
+/* Shared paper, type and controls for the four planning views. */
+.plan-sheet {
+  --rule: 1px solid var(--sd-border);
+  --margin: clamp(1.25rem, 3vw, 3.75rem);
+  --small-type: 600 0.72rem/1.45 var(--font-sans);
+  overflow-wrap: anywhere;
+  margin-top: calc(-0.42 * var(--space-section));
+}
+.win .plan-sheet .sub {
+  display: flex;
+  gap: clamp(0.6rem, 2vw, 2rem);
+  padding: 0;
+  margin: 0 0 1.2rem;
+  overflow: visible;
+  border-bottom: var(--rule);
+  flex-wrap: wrap;
+}
+.win .plan-sheet .sub a,
+.win .plan-sheet .sg button {
+  border: 0;
+  border-radius: 0;
+  padding: 0 0.2rem;
+  min-height: 2.7rem;
+  background: none;
+  color: var(--sd-muted);
+  box-shadow: none;
+  font: 500 0.86rem/1.3 var(--font-sans);
+  transition: color var(--dur-fast);
+}
+:root .win .plan-sheet :is(.sub a.on, .sg button.on) {
+  background: none;
+  color: var(--sd-fg);
+  font-weight: 700;
+  box-shadow: inset 0 -2px var(--sd-marker);
+}
+.plan-heading,
+.plan-sheet .th,
+.plan-sheet .sg,
+.plan-sheet .dr {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.plan-heading {
+  margin-bottom: 1.5rem;
+}
+.win .plan-heading h1 {
+  font: 500 clamp(2.5rem, 4.25vw, 4.75rem)/1.05 var(--display);
+  letter-spacing: -0.045em;
+  margin: 0.35rem 0 0;
+}
+.plan-heading .eb,
+.plan-sheet .measure-label,
+.plan-sheet .f,
+.plan-sheet .cal-jump-field {
+  color: var(--sd-muted);
+  font: var(--small-type);
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+.win .plan-sheet h2,
+.win .plan-sheet .th > b,
+.win .plan-sheet .pn > h3 {
+  font: 550 clamp(1.55rem, 2vw, 2.1rem)/1.15 var(--display);
+  letter-spacing: -0.025em;
+  color: var(--sd-fg);
+  margin: 0;
+}
+.win .plan-sheet .sg {
+  background: none;
+  border: 0;
+  padding: 0;
+  gap: 1rem;
+  box-shadow: none;
+  border-radius: 0;
+}
+.plan-sheet input:not([type='checkbox'], [type='radio'], [type='file']),
+.plan-sheet :is(select, textarea, option) {
+  background: var(--sd-surface);
+  color: var(--sd-fg);
+  border: 1px solid var(--sd-border-input);
+  box-shadow: none;
+  border-radius: 0.3rem;
+  min-height: 2.55rem;
+  max-width: 100%;
+  padding: 0.5rem 0.7rem;
+  letter-spacing: normal;
+  text-transform: none;
+  font: 400 0.93rem/1.45 var(--font-sans);
+}
+.plan-sheet textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  min-height: 6rem;
+}
+.plan-sheet input::placeholder,
+.plan-sheet textarea::placeholder {
+  color: var(--sd-subtle);
+  opacity: 1;
+}
+.win .plan-sheet :is(.add, .ib, .pill, .btn--ghost) {
+  background: none;
+  box-shadow: none;
+  color: var(--sd-accent);
+  border: 0;
+  border-radius: 0.3rem;
+  min-height: 2.5rem;
+  font-size: 0.865rem;
+  font-weight: 580;
+  white-space: normal;
+  text-align: start;
+  padding: 0.5rem 0.6rem;
+  transition:
+    background-color var(--dur-fast),
+    transform var(--dur-press);
+}
+.win .plan-sheet .add i {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  width: auto;
+  color: inherit;
+  font-size: 1.35rem;
+}
+:root .win .plan-sheet :is(.pill:not(.d), .plan-heading .add, .cal-actions .add:last-child) {
+  background: var(--sd-accent);
+  color: var(--sd-accent-fg);
+  padding-inline: 1rem;
+}
+.win .plan-sheet .ib {
+  width: 2.5rem;
+}
+.win .plan-sheet :is(.pill.d, .ib, .add, .btn--ghost, .sg button, .sub a):hover {
+  background-color: var(--sd-accent-soft);
+  color: var(--sd-fg);
+}
+.win .plan-sheet button:active:not(:disabled) {
+  transform: scale(var(--press-scale));
+}
+.win .plan-sheet :is(.pn, .dw, .card, .rw, .cp, .exam-note) {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+  backdrop-filter: none;
+  min-width: 0;
+  padding: 0;
+  margin: 0;
+  color: var(--sd-fg);
+}
+.win .plan-sheet .dw {
+  padding: 1.25rem 0;
+  border-block: var(--rule);
+}
+.win .plan-sheet .rw {
+  padding: 0.9rem 0;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  border-bottom: var(--rule);
+}
+.win .plan-sheet .g1 {
+  min-width: 0;
+  font-weight: 520;
+}
+.win .plan-sheet .rw small,
+.plan-sheet .eb,
+.win .plan-sheet .cp {
+  font-size: 0.82rem;
+  color: var(--sd-muted);
+  line-height: 1.5;
+}
+.win .plan-sheet .cp {
+  font-weight: 500;
+  white-space: normal;
+}
+.win .plan-sheet .cp.hp {
+  color: var(--sd-danger);
+}
+.win .plan-sheet .cp.am {
+  color: var(--sd-warning);
+}
+.win .plan-sheet .cp.im {
+  color: var(--sd-accent);
+}
+.plan-sheet .plan-heading .eb {
+  font: var(--small-type);
+}
+.win .plan-sheet .th {
+  gap: 0.55rem;
+}
+.win .plan-sheet :focus-visible {
+  outline: 2px solid var(--sd-ring);
+  outline-offset: 2px;
+}
+@media (max-width: 55rem) {
+  .plan-heading {
+    gap: 0.6rem;
+    margin-bottom: 1rem;
+  }
+  .plan-heading > div:first-child {
+    width: 100%;
+  }
+  .plan-heading > .sp {
+    display: none;
+  }
+  .plan-sheet .plan-heading > .add {
+    margin-left: auto;
+  }
+  .win .plan-sheet .sub {
+    justify-content: space-between;
+    gap: 0.3rem;
+    margin-bottom: 1rem;
+  }
+  .win .plan-sheet .sub a {
+    font-size: clamp(0.72rem, 3.4vw, 0.86rem);
+    padding-inline: 0;
+  }
+  .win .plan-sheet .rw .g1 {
+    flex-basis: 75%;
+  }
+  .plan-sheet input:not([type='checkbox'], [type='radio']),
+  .plan-sheet :is(select, textarea) {
+    font-size: 1rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .win .plan-sheet button:active:not(:disabled) {
+    transform: none;
+  }
+}
+
+.win .plan-sheet .sub a.on::after,
+.win .plan-sheet .cp::before {
+  display: none;
+}
+.win .plan-sheet .cp input {
+  accent-color: var(--sd-accent);
+}

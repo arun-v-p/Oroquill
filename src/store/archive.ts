@@ -329,10 +329,10 @@ export async function parseArchive(
     throw new Error('The archive contains invalid JSON.');
   }
   if (manifest.format !== 'studydesk-archive')
-    throw new Error('That file is not a StudyDesk archive.');
+    throw new Error('That file is not an Oroquill archive.');
   if (manifest.formatVersion !== ARCHIVE_VERSION)
     throw new Error(
-      `This archive format version (${String(manifest.formatVersion)}) is not supported by this StudyDesk version.`,
+      `This archive format version (${String(manifest.formatVersion)}) is not supported by this Oroquill version.`,
     );
   if (
     !Array.isArray(manifest.entries) ||

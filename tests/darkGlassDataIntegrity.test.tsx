@@ -227,6 +227,16 @@ describe('Note interactions', () => {
   afterEach(() => vi.useRealTimers());
   const click = (title: string) => fireEvent.click(screen.getByText(title));
   const edit = () => fireEvent.click(screen.getByLabelText('Edit note'));
+  it('captures a title and returns keyboard focus to the index', () => {
+    const input = screen.getByLabelText('Quick capture');
+    fireEvent.change(input, { target: { value: '  Lab observations  ' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(screen.getByRole('heading', { name: 'Lab observations' })).toBeVisible();
+    expect(screen.getByLabelText('Edit note')).toHaveFocus();
+    click('Index');
+    expect(screen.getByLabelText('Search notes')).toHaveFocus();
+    expect(screen.getByRole('button', { name: /Lab observations/ })).toBeVisible();
+  });
   it('T23 visibly edits and validates a title', () => {
     click('Memo 0');
     expect(screen.getByText('Edit')).toBeVisible();

@@ -37,7 +37,7 @@ function build(name, configured) {
   run('scripts/verify-csp.mjs', dir);
   run('scripts/scan-dist-secrets.mjs', dir);
   const worker = readFileSync(join(dir, 'sw.js'), 'utf8');
-  for (const asset of readdirSync(join(dir, 'assets')).filter((f) => /\.(js|css)$/.test(f))) {
+  for (const asset of readdirSync(join(dir, 'assets')).filter((f) => /\.(js|css|woff2)$/.test(f))) {
     assert.ok(worker.includes('assets/' + asset), 'missing precache asset ' + asset);
   }
   return dir;
@@ -45,6 +45,7 @@ function build(name, configured) {
 
 const types = {
   '.js': 'text/javascript',
+  '.woff2': 'font/woff2',
   '.css': 'text/css',
   '.html': 'text/html',
   '.png': 'image/png',
@@ -201,10 +202,15 @@ async function verify(browser, url, next) {
     'caches.open("' + first + '").then(c=>c.keys()).then(keys=>keys.map(k=>k.url))',
   );
   assert.ok(cached.includes(url));
+  assert.ok(
+    cached.some((entry) => entry.endsWith('.woff2')),
+    'missing offline Newsreader',
+  );
+  await expect('document.fonts.load("500 24px Newsreader").then(f=>f.length===1)');
   for (const entry of cached)
     assert.ok(
       entry.startsWith(url) &&
-        /^(?:|assets\/[\w.-]+\.(?:js|css)|manifest\.webmanifest|favicon\.svg|(?:apple-touch-icon|icon-192|icon-512)\.png)$/.test(
+        /^(?:|assets\/[\w.-]+\.(?:js|css)|assets\/newsreader-latin-[\w-]+\.woff2|manifest\.webmanifest|favicon\.svg|(?:apple-touch-icon|icon-192|icon-512)\.png)$/.test(
           entry.slice(url.length),
         ),
     );

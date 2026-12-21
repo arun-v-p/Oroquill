@@ -1,15 +1,18 @@
 import { InlineDialog } from '../components/ui/Modal';
 import { SearchTarget } from '../components/SearchPalette';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format } from 'date-fns';
 import { useStore } from '../store/AppStore';
-import { useNow } from '../hooks/useNow';
-import { dayKey, isResolvableDayKey, isValidDayKey, toMinutes } from '../lib/dates';
+import { useVisibleMinute } from '../components/layout/Dayline';
+import { Landscape } from '../features/today/Landscape';
+import { TaskEngraving } from '../features/today/TaskEngraving';
+import { useExamTimetable } from '../store/examTimetable';
+import { Flag, Play } from 'lucide-react';
+import '../features/today/today.css';
+import { dayKey, isResolvableDayKey } from '../lib/dates';
 import { createId } from '../lib/id';
 import { deadlineStatus, sortDeadlines } from '../lib/status';
 import { selectActiveDeadlines } from '../store/selectors';
-import { classPause } from '../features/calendar/coverage';
-import { layoutWeek, entriesForDay, nowMinutes, nowLinePx } from '../features/timetable/layout';
 import {
   completedSubtasks,
   isValidMinutes,
@@ -18,21 +21,9 @@ import {
   taskCompletionPatch,
   taskWorkloadLabel,
 } from '../features/tasks/workload';
-import {
-  Add,
-  Chip,
-  IB,
-  Icon,
-  Panel,
-  Pill,
-  SafeLink as Link,
-  SectionHead,
-} from '../reference/Reference';
+import { Add, IB, Icon, Pill, SafeLink as Link, SectionHead } from '../reference/Reference';
 import type { ResolvedTheme } from '../hooks/useTheme';
 import type { Task, TaskSubtask } from '../types';
-
-const GOAL_RING_RADIUS = 15;
-const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS;
 
 /**
  * The shell only renders this page after the account profile is ready, and
@@ -40,8 +31,9 @@ const GOAL_RING_CIRCUMFERENCE = 2 * Math.PI * GOAL_RING_RADIUS;
  * array therefore means "no records", not "still loading".
  */
 export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
-  const now = useNow(60_000);
-  const { tasks, deadlines, timetable, newTask, toast, settings, calendarEvents } = useStore();
+  const { now, ruler } = useVisibleMinute();
+  const exams = useExamTimetable();
+  const { tasks, deadlines, newTask, toast } = useStore();
   const [dayOffset, setDayOffset] = useState(0);
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState('');
@@ -101,18 +93,28 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () => normalizedTasks.filter((task) => task.completed),
     [normalizedTasks],
   );
-  const completedToday = completedTasks.filter((task) => {
-    if (!task.completedAt) return false;
-    const completedAt = new Date(task.completedAt);
-    return !Number.isNaN(completedAt.getTime()) && dayKey(completedAt) === todayKey;
-  }).length;
+  const completions = useMemo(
+    () =>
+      completedTasks.flatMap((task) => {
+        if (!task.completedAt) return [];
+        const completedAt = new Date(task.completedAt);
+        return !Number.isNaN(completedAt.getTime()) && dayKey(completedAt) === todayKey
+          ? [
+              {
+                title: task.title,
+                id: task.id,
+                minute: completedAt.getHours() * 60 + completedAt.getMinutes(),
+              },
+            ]
+          : [];
+      }),
+    [completedTasks, todayKey],
+  );
+  const completedToday = completions.length;
   const dailyOpen = openTasks.filter(
     (task) => task.dueDate === todayKey || (!task.dueDate && isViewingToday),
   );
   const total = dailyOpen.length + completedToday;
-  const percent = total === 0 ? 0 : Math.round((completedToday / total) * 100);
-  const allGoalsDone = total > 0 && completedToday === total;
-  const goalRingOffset = GOAL_RING_CIRCUMFERENCE * (1 - (total === 0 ? 0 : completedToday / total));
   const focusMinutes = normalizedTasks.reduce(
     (sum, task) => sum + (task.actualFocusMinutes ?? 0),
     0,
@@ -126,41 +128,14 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
     () => sortDeadlines(selectActiveDeadlines(deadlines.items)).slice(0, 5),
     [deadlines.items],
   );
-  const pause = classPause(
-    today,
-    settings.calendarBreaks,
-    calendarEvents.items,
-    settings.secondFourthSaturdayOff,
-  );
-  const {
-    entries: classes,
-    startHour,
-    endHour,
-  } = useMemo(
-    () =>
-      layoutWeek(pause ? [] : entriesForDay(timetable.items, today.getDay()), 0, {
-        minStart: 8,
-        maxEnd: 20,
-      }),
-    [pause, timetable.items, today],
-  );
-  const hours = endHour - startHour;
-  const marker = isViewingToday
-    ? nowLinePx(startHour, endHour, 100 / hours, nowMinutes(now))
-    : null;
-  const currentMinutes = nowMinutes(now);
-  const nextClass = useMemo(() => {
-    if (!isViewingToday) return todayKey > realTodayKey ? (classes[0] ?? null) : null;
-    return (
-      classes.find((entry) => {
-        const cutoff = toMinutes(entry.endTime) ?? toMinutes(entry.startTime);
-        return cutoff == null || cutoff > currentMinutes;
-      }) ?? null
-    );
-  }, [classes, isViewingToday, currentMinutes, todayKey, realTodayKey]);
-  const inClass =
-    nextClass && isViewingToday && currentMinutes >= (toMinutes(nextClass.startTime) ?? 1440);
-  const laneHeight = Math.max(156, ...classes.map((entry) => entry.lanes * 52));
+  const nextExams = exams.items
+    .filter(
+      (e) =>
+        !e.completed &&
+        (e.date > realTodayKey || (e.date === realTodayKey && e.endTime > format(now, 'HH:mm'))),
+    )
+    .sort((a, b) => (a.date + a.startTime).localeCompare(b.date + b.startTime))
+    .slice(0, 3);
 
   const resetAddForm = (defaultDueDate = todayKey) => {
     setDraft('');
@@ -339,96 +314,57 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
   };
 
   return (
-    <>
+    <div className="today-sheet">
       <SearchTarget
         reveal={({ id, kind }) => {
           if (kind === 'task') setExpandedTaskIds((prev) => ({ ...prev, [id]: true }));
         }}
       />
-      <div className="hero">
+      <div className="today-heading">
         <div>
-          <div className="eb">Your daily plan</div>
-          <h1>Stay on Track Today</h1>
-        </div>
-        <span className="vr" />
-        <div className="note">
-          <span
-            className={[
-              'ic',
-              'today-ring',
-              total === 0 ? 'is-idle' : '',
-              allGoalsDone ? 'is-complete' : '',
-            ]
-              .filter(Boolean)
-              .join(' ')}
-            data-progress={percent}
-            aria-hidden="true"
-          >
-            <svg className="today-ring-svg" viewBox="0 0 44 44" focusable="false">
-              <circle className="today-ring-track" cx="22" cy="22" r={GOAL_RING_RADIUS} />
-              <circle
-                className="today-ring-progress"
-                cx="22"
-                cy="22"
-                r={GOAL_RING_RADIUS}
-                strokeDasharray={GOAL_RING_CIRCUMFERENCE}
-                strokeDashoffset={goalRingOffset}
-                transform="rotate(-90 22 22)"
-              />
-              {allGoalsDone && (
-                <path className="today-ring-check" d="M14 22.5l5 5 11-12" pathLength={100} />
-              )}
-            </svg>
-          </span>
-          <div>
-            {allGoalsDone ? (
-              <>
-                <b>
-                  {isViewingToday ? 'All done for today' : `All done for ${format(today, 'd MMM')}`}
-                </b>
-                <span>
-                  {completedToday} task{completedToday === 1 ? '' : 's'} completed{' '}
-                  {isViewingToday ? 'today' : `on ${format(today, 'd MMM')}`}
-                </span>
-              </>
-            ) : (
-              <>
-                <b>
-                  {isViewingToday ? 'Your Daily Goals' : `Goals for ${format(today, 'EEE, d MMM')}`}
-                </b>
-                <span>
-                  {total === 0
-                    ? 'Add a task to start your day.'
-                    : `${completedToday} of ${total} tasks completed`}
-                </span>
-              </>
+          <div className="date-turn">
+            <span>Your daily plan</span>
+            <time dateTime={todayKey}>{format(today, 'EEEE, d MMMM yyyy')}</time>
+            <IB label="Previous" onClick={() => setDayOffset((n) => n - 1)}>
+              <Icon name="left" />
+            </IB>
+            <IB label="Next" onClick={() => setDayOffset((n) => n + 1)}>
+              <Icon name="right" />
+            </IB>
+            {!isViewingToday && (
+              <button type="button" onClick={() => setDayOffset(0)}>
+                Today
+              </button>
             )}
           </div>
+          <h1>{isViewingToday ? 'Stay on Track Today' : format(today, 'EEEE, d MMMM')}</h1>
         </div>
-        <span className="sp" />
-        <Add
-          label="Task"
-          onClick={() => {
-            if (adding) {
-              setAdding(false);
-              resetAddForm(todayKey);
-            } else {
-              resetAddForm(todayKey);
-              setAdding(true);
-            }
-          }}
-        />
-        <Add label="Note" to="/notes?compose=1" />
-        <Add label="Deadline" to="/deadlines?compose=1" />
-        <Link className="pill" to="/timer">
-          Start focus
-        </Link>
+        <div className="day-actions">
+          <Add
+            label="Task"
+            onClick={() => {
+              if (adding) {
+                setAdding(false);
+                resetAddForm(todayKey);
+              } else {
+                resetAddForm(todayKey);
+                setAdding(true);
+              }
+            }}
+          />
+          <Add label="Note" to="/notes?compose=1" />
+          <Add label="Deadline" to="/deadlines?compose=1" />
+          <Link className="focus-link" to="/timer">
+            <Play size={15} aria-hidden="true" fill="currentColor" />
+            Start focus
+          </Link>
+        </div>
       </div>
 
       {adding && (
         <div style={{ marginBottom: 18 }}>
           <div className="dr" style={{ marginBottom: addDetailsOpen ? 10 : 0 }}>
-            <div style={{ flex: 1, maxWidth: 520 }}>
+            <div className="task-draft">
               <input
                 aria-label="New task"
                 placeholder="Add a task and press Enter"
@@ -547,173 +483,19 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
         </div>
       )}
 
-      <div className="dr">
-        <div className="dc">
-          {format(today, 'd')}
-          <small>{format(today, 'MMM')}</small>
-        </div>
-        <span className="eb">
-          {isViewingToday ? 'Your Daily Goals' : format(today, 'EEEE, d MMM')}
-        </span>
-        <b style={{ fontWeight: 500 }}>
-          {completedToday}/{total} completed
-        </b>
-        <span className="sp" />
-        {!isViewingToday && (
-          <Pill dark small onClick={() => setDayOffset(0)}>
-            Today
-          </Pill>
-        )}
-        <IB label="Previous" onClick={() => setDayOffset((offset) => offset - 1)}>
-          <Icon name="left" />
-        </IB>
-        <IB label="Next" onClick={() => setDayOffset((offset) => offset + 1)}>
-          <Icon name="right" />
-        </IB>
-      </div>
-
-      <Panel style={{ marginTop: 0 }}>
-        <SectionHead
-          title={isViewingToday ? 'Today’s Schedule' : `${format(today, 'EEEE')}’s Schedule`}
-          meta={`| ${classes.length} items`}
-          action={
-            <Link
-              to="/timetable"
-              style={{ marginLeft: 'auto', color: 'var(--sd-fg)', fontSize: 12 }}
-            >
-              Manage classes
-            </Link>
-          }
-        />
-        {/* Horizontal scrolling must be reachable without a pointer. */}
-        {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
-        <div role="region" aria-label="Daily schedule" tabIndex={0} style={{ overflowX: 'auto' }}>
-          <div style={{ minWidth: hours * 54 }}>
-            <div className="ax" aria-hidden="true" style={{ position: 'relative', height: 18 }}>
-              {Array.from({ length: hours + 1 }, (_, index) => {
-                const hour = (startHour + index) % 24;
-                return (
-                  <span
-                    key={index}
-                    style={{
-                      position: 'absolute',
-                      left: `${(index * 100) / hours}%`,
-                      transform:
-                        index === 0
-                          ? 'none'
-                          : index === hours
-                            ? 'translateX(-100%)'
-                            : 'translateX(-50%)',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {hour % 12 || 12} {hour < 12 ? 'AM' : 'PM'}
-                  </span>
-                );
-              })}
-            </div>
-            {classes.length === 0 ? (
-              <p className="text-subtle py-1 text-sm">
-                No classes scheduled for {format(today, 'EEEE')}. {pause && <span>{pause} · </span>}
-                <Link
-                  to="/timetable"
-                  style={{ color: 'var(--sd-fg)', textDecoration: 'underline' }}
-                >
-                  Add a class in Timetable
-                </Link>
-              </p>
-            ) : (
-              <div
-                className="lane"
-                style={{ '--h': `${laneHeight}px`, '--s': `${100 / hours}%` } as CSSProperties}
-              >
-                {marker !== null && (
-                  <div
-                    role="img"
-                    aria-label={`Current time ${format(now, 'HH:mm')}`}
-                    style={{
-                      position: 'absolute',
-                      top: 0,
-                      bottom: 0,
-                      left: `${marker}%`,
-                      borderLeft: '2px solid var(--sd-danger)',
-                      zIndex: 1,
-                      pointerEvents: 'none',
-                    }}
-                  />
-                )}
-                {classes.map((entry) => {
-                  const duration = toMinutes(entry.endTime)! - toMinutes(entry.startTime)!;
-                  const label = `${entry.subject} · ${entry.startTime}–${entry.endTime}`;
-                  return (
-                    <div
-                      key={entry.id}
-                      className="tk"
-                      role="img"
-                      title={label}
-                      aria-label={label}
-                      style={{
-                        left: `${(entry.topMin / (hours * 60)) * 100}%`,
-                        width: `${(duration / (hours * 60)) * 100}%`,
-                        top: `${entry.lane * 52}px`,
-                        minWidth: 0,
-                        boxSizing: 'border-box',
-                        paddingInline: duration < hours * 12 ? 3 : undefined,
-                      }}
-                    >
-                      {duration >= hours * 12 && <Icon name="book" />}
-                      <span className="tk-label">{entry.subject}</span>
-                      {duration >= hours * 16 && <Chip tone="lo">Class</Chip>}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
+      <Landscape
+        completions={completions}
+        date={today}
+        now={now}
+        isToday={isViewingToday}
+        ruler={ruler}
+      />
+      <div className="day-ledger">
+        <section className="desk-tasks">
+          <div className="ledger-heading">
+            <h2>Priority tasks</h2>
+            <span>All dates · Unscheduled</span>
           </div>
-        </div>
-      </Panel>
-
-      <div className="g3" style={{ marginTop: 16, gridTemplateColumns: '1fr 1fr 1fr' }}>
-        <section className="gl m1">
-          <div className="ct">Deep Work Time</div>
-          <small className="eb">All-time task focus</small>
-          <Link
-            className="pb"
-            to="/timer"
-            aria-label="Open focus timer"
-            title="Open focus timer"
-            style={{ color: 'var(--sd-fg)', textDecoration: 'none' }}
-          >
-            <Icon name="clock" />
-          </Link>
-          <div className="val">{focusLabel}</div>
-        </section>
-        <section className="gl m2">
-          <div className="ct">Study Progress</div>
-          <div className="val">{percent}%</div>
-          <span className="nt">
-            {completedToday} of {total} tasks
-          </span>
-        </section>
-        <section className="gl m4">
-          <div className="ct">{inClass ? 'In class' : 'Next up'}</div>
-          <div style={{ fontSize: 22, marginTop: 16 }}>
-            {nextClass?.subject ?? 'Nothing scheduled'}
-          </div>
-          <div className="eb" style={{ marginTop: 4 }}>
-            {nextClass
-              ? `${nextClass.startTime}${nextClass.room ? ` · ${nextClass.room}` : ''}`
-              : 'Your next class will appear here'}
-          </div>
-          <div className="val" style={{ fontSize: 30 }}>
-            {inClass ? 'In progress' : nextClass ? 'Up next' : '—'}
-          </div>
-        </section>
-      </div>
-
-      <div className="cols a11">
-        <Panel>
-          <h3>Priority tasks</h3>
           {editing && (
             <InlineDialog
               className="dw"
@@ -916,21 +698,15 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
                         {completedSubtasks(subtasks)}/{subtasks.length} subtasks
                       </button>
                     )}
-                    <Chip
-                      tone={
-                        isValidDayKey(task.dueDate) && task.dueDate < realTodayKey
-                          ? 'hp'
+                    <span className="task-date">
+                      {isResolvableDayKey(task.dueDate)
+                        ? task.dueDate < realTodayKey
+                          ? 'Overdue'
                           : task.dueDate === realTodayKey
-                            ? 'am'
-                            : 'lo'
-                      }
-                    >
-                      {isValidDayKey(task.dueDate) && task.dueDate < realTodayKey
-                        ? 'Overdue'
-                        : task.dueDate === realTodayKey
-                          ? 'Today'
-                          : 'Task'}
-                    </Chip>
+                            ? 'Today'
+                            : format(new Date(task.dueDate + 'T12:00:00'), 'd MMM')
+                        : 'No date'}
+                    </span>
                     <button
                       type="button"
                       className="pill d s"
@@ -1004,41 +780,57 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
               ))}
             </details>
           )}
-        </Panel>
-        <Panel>
-          <h3>Upcoming deadlines</h3>
-          {activeDeadlines.length === 0 ? (
-            <p className="text-subtle py-1 text-sm">Nothing due yet.</p>
-          ) : (
-            activeDeadlines.map((deadline) => (
-              <div className="rw" key={deadline.id}>
-                <Icon name="file" />
-                <span className="g1">
-                  {deadline.title}
-                  <small>{deadline.subject}</small>
-                </span>
-                <Chip
-                  tone={
-                    deadlineStatus(deadline, now) === 'overdue'
-                      ? 'hp'
-                      : deadlineStatus(deadline, now) === 'today'
-                        ? 'am'
-                        : 'lo'
-                  }
-                >
-                  {format(new Date(`${deadline.dueDate}T12:00:00`), 'd MMM')}
-                </Chip>
-              </div>
-            ))
-          )}
-          <Link
-            to="/deadlines"
-            style={{ display: 'inline-block', marginTop: 14, color: 'var(--sd-fg)', fontSize: 13 }}
-          >
+        </section>
+        <aside className="day-margin">
+          <TaskEngraving
+            completed={completedToday}
+            total={total}
+            date={today}
+            isToday={isViewingToday}
+          />
+          <Link className="focus-total" to="/timer" aria-label="Open focus timer">
+            <span>All-time task focus</span>
+            <strong>{focusLabel}</strong>
+          </Link>
+          <h2>Upcoming deadlines</h2>
+          {activeDeadlines.length === 0 && <p>Nothing due yet.</p>}
+          {activeDeadlines.map((d) => (
+            <div className="dated-entry" key={d.id}>
+              <Flag size={16} aria-hidden="true" />
+              <span>
+                {d.title}
+                <small>{d.subject}</small>
+              </span>
+              <span>
+                {deadlineStatus(d, now) === 'overdue' ? 'Overdue · ' : ''}
+                {format(new Date(d.dueDate + 'T12:00:00'), 'd MMM')}
+                <small>{d.dueTime}</small>
+              </span>
+            </div>
+          ))}
+          <Link className="ledger-link" to="/deadlines">
             View all deadlines
           </Link>
-        </Panel>
+          {nextExams.length > 0 && (
+            <>
+              <h2>Upcoming exams</h2>
+              {nextExams.map((e) => (
+                <div className="dated-entry" key={e.id}>
+                  <Flag size={16} aria-hidden="true" />
+                  <span>{e.subject}</span>
+                  <span>
+                    {format(new Date(e.date + 'T12:00:00'), 'd MMM')}
+                    <small>{e.startTime}</small>
+                  </span>
+                </div>
+              ))}
+              <Link className="ledger-link" to="/exams">
+                View all exams
+              </Link>
+            </>
+          )}
+        </aside>
       </div>
-    </>
+    </div>
   );
 }

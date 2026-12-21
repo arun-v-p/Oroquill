@@ -82,7 +82,7 @@ self.addEventListener('fetch', (event) => {
         return await fetch(request);
       } catch {
         return new Response(
-          '<!doctype html><meta charset="utf-8"><title>StudyDesk offline</title><main><h1>StudyDesk is offline</h1><p>The app shell is not available on this device yet. Reconnect and reload once to make it available offline.</p></main>',
+          '<!doctype html><meta charset="utf-8"><title>Oroquill offline</title><main><h1>Oroquill is offline</h1><p>The app shell is not available on this device yet. Reconnect and reload once to make it available offline.</p></main>',
           { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } }
         );
       }

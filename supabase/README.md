@@ -1,6 +1,6 @@
-# StudyDesk Supabase setup
+# Supabase setup for Oroquill
 
-1. Open the StudyDesk project in the Supabase dashboard and select **SQL Editor**.
+1. Open the project for your deployment in the Supabase dashboard and select **SQL Editor**.
 2. Create a new query, paste the contents of
    `migrations/202611030001_studydesk_sync.sql`, and run it. The setup is safe to
    reapply; it recreates the same owner-scoped policies and guards Realtime
@@ -26,11 +26,14 @@
    configuration; never put a Supabase service-role key in a Vite variable or
    GitHub Pages build.
 
-StudyDesk provides email-and-password sign-in and account creation, plus
+Oroquill provides email-and-password sign-in and account creation, plus
 optional Google sign-in, from its sign-in page. It does not manage account
 details or implement passwordless email links or password-reset flows.
 
 ## Sync model
+
+**Cloud record sync is disabled in Oroquill v1.** The following describes the legacy sync
+implementation. Signing in does not transfer records. Use a manual ZIP backup to move your data.
 
 Each planner record is stored with an authenticated user ID, an item ID, a
 client revision time, and a tombstone for deletion. The SQL sync function only

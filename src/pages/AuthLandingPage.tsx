@@ -1,3 +1,4 @@
+import { DaylineMark } from '../components/layout/Dayline';
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
@@ -250,17 +251,31 @@ export function AuthLandingPage() {
 
   return (
     <main className="auth-page">
-      <div className="auth-ambient" aria-hidden="true" />
-      <section className="auth-card" aria-labelledby="auth-title">
-        <header className="auth-header">
-          <span className="logo auth-logo" aria-hidden="true" />
-          <h1 id="auth-title" className="auth-title">
-            StudyDesk
-          </h1>
-          <p className="auth-subtitle">Sign in to your local-first academic workspace</p>
-        </header>
+      <header className="auth-header">
+        <DaylineMark />
+        <h1 id="auth-title" className="auth-title">
+          Oroquill
+        </h1>
+        <p className="auth-subtitle">
+          {mode === 'signin'
+            ? 'Sign in to your local-first academic workspace'
+            : 'Create your local-first academic workspace'}
+        </p>
+        <svg className="auth-landscape" viewBox="0 0 560 160" fill="none" aria-hidden="true">
+          <circle cx="395" cy="44" r="23" fill="var(--sd-marker)" />
+          {Array.from({ length: 18 }, (_, i) => (
+            <path
+              key={i}
+              stroke="currentColor"
+              strokeWidth=".95"
+              d={`M0 ${82 + 4 * i} C90 ${66 + 5 * i} 114 ${8 + 7 * i} 210 ${49 + 5 * i} S328 ${135 - 2 * i} 408 ${95 + 2 * i} S508 ${43 + 5 * i} 560 ${55 + 5 * i}`}
+            />
+          ))}
+        </svg>
+      </header>
 
-        <div className="sg auth-tabs" role="tablist" aria-label="Authentication mode">
+      <section className="auth-card" aria-labelledby="auth-title">
+        <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
           <button
             ref={signInTabRef}
             type="button"

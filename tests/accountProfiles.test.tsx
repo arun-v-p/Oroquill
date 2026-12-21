@@ -66,9 +66,7 @@ describe('account-local profiles', () => {
         <ProfileProbe />
       </AccountProfileProvider>,
     );
-    expect(screen.getByRole('status')).toHaveTextContent(
-      'Preparing your private StudyDesk profile',
-    );
+    expect(screen.getByRole('status')).toHaveTextContent('Preparing your private Oroquill profile');
     expect(screen.queryByTestId('profile-data')).not.toBeInTheDocument();
 
     await act(async () => {

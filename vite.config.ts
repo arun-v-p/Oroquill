@@ -89,15 +89,15 @@ function policyRouteEntries(base: string, siteUrl: string): Plugin {
   const pages = [
     {
       path: 'privacy',
-      title: 'StudyDesk | Privacy Policy',
+      title: 'Oroquill | Privacy Policy',
       description:
-        'StudyDesk Privacy Policy covers account access, records stored in this browser and manual ZIP backups. Cloud record sync is disabled in v1.',
+        'Oroquill Privacy Policy covers account access, records stored in this browser and manual ZIP backups. Cloud record sync is disabled in v1.',
     },
     {
       path: 'terms',
-      title: 'StudyDesk | Terms of Service',
+      title: 'Oroquill | Terms of Service',
       description:
-        'StudyDesk Terms of Service cover account use, records stored in this browser and your responsibility for manual ZIP backups. Cloud record sync is disabled in v1.',
+        'Oroquill Terms of Service cover account use, records stored in this browser and your responsibility for manual ZIP backups. Cloud record sync is disabled in v1.',
     },
   ];
 
@@ -128,7 +128,7 @@ function policyRouteEntries(base: string, siteUrl: string): Plugin {
             (_match, prefix, suffix) => `${prefix}${canonical}${suffix}`,
           )
           .replace(
-            /(<meta property="og:title" content=")[^"]*(")/,
+            /(<meta (?:property="og:title"|name="twitter:title") content=")[^"]*(")/g,
             (_match, prefix, suffix) => `${prefix}${page.title}${suffix}`,
           );
         const pageDir = resolve(outputDir, page.path);
@@ -157,7 +157,7 @@ function appShellServiceWorker(): Plugin {
         const files = Object.entries(bundle)
           .filter(([name]) => {
             // The document is already cached at the registration root.
-            if (!/\.(?:js|css|svg|png|webmanifest)$/.test(name)) return false;
+            if (!/\.(?:js|css|woff2|svg|png|webmanifest)$/.test(name)) return false;
             const output = bundle[name];
             return output?.type === 'asset' || output?.type === 'chunk';
           })

@@ -1,3 +1,4 @@
+import { buildDayline } from '../src/features/today/dayline';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { NotesPage } from '../src/pages/NotesPage';
 import { DeadlinesPage } from '../src/pages/DeadlinesPage';
@@ -147,11 +148,13 @@ describe('Selected day dashboard', () => {
   it('T07 shares daily progress scope while retaining the task list', () => {
     tasks();
     renderPage();
+    expect(screen.getByRole('img', { name: 'Completed Done at 11:00' })).toBeVisible();
     expect(screen.getByText('50%')).toBeVisible();
     expect(screen.getByText('1 of 2 tasks completed')).toBeVisible();
     expect(screen.getByText('Future')).toBeVisible();
     fireEvent.click(screen.getByLabelText('Next'));
     expect(screen.getByText('0 of 1 tasks')).toBeVisible();
+    expect(screen.queryByRole('img', { name: /Completed Done/ })).toBeNull();
   });
   it('T08 labels cumulative focus', () => {
     tasks();
@@ -171,6 +174,10 @@ describe('Selected day dashboard', () => {
     expect(lab.style.width).toBe('25%');
     expect(lab.style.top).not.toBe(screen.getByTitle(/Talk ·/).style.top);
     expect(screen.getByText('In progress')).toBeVisible();
+    const item = screen.getByRole('button', { name: /Lab/ });
+    fireEvent.click(item);
+    expect(item).toHaveAttribute('aria-pressed', 'true');
+    expect(lab).toHaveAttribute('data-active', 'true');
   });
   it('T10 limits the marker to today and suppresses classes on breaks', () => {
     schedule();
@@ -190,5 +197,82 @@ describe('Selected day dashboard', () => {
     renderPage();
     expect(screen.queryByTitle(/Lab ·/)).toBeNull();
     expect(screen.getByText(/Reading week/)).toBeVisible();
+  });
+});
+
+describe('Dayline terrain', () => {
+  const date = new Date(2026, 4, 5);
+  const events = [
+    {
+      id: 'one',
+      startDate: '2026-05-04',
+      endDate: '2026-05-05',
+      startTime: '22:30',
+      endTime: '09:00',
+      title: 'Overnight',
+      allDay: false,
+      description: '',
+      location: '',
+      createdAt: '',
+      updatedAt: '',
+    },
+  ];
+  it('clips overnight events and honors exclusive all-day end dates', () => {
+    const line = buildDayline(
+      date,
+      [],
+      [...events, { ...events[0]!, id: 'two', allDay: true }],
+      [],
+      [],
+      [],
+    );
+    expect(line.stops.map((s) => s.range)).toEqual(['00:00–09:00']);
+    expect(line.untimed).toHaveLength(0);
+  });
+  it('separates point deadlines from durations and uses the union of overlapping intervals for gaps', () => {
+    const exam = {
+      id: 'e',
+      subject: 'A',
+      date: '2026-05-05',
+      startTime: '12:00',
+      endTime: '13:00',
+      validFrom: '2026-05-05',
+      validUntil: '2026-05-05',
+      room: '',
+      note: '',
+    };
+    const due = {
+      id: 'd',
+      title: 'Due',
+      subject: '',
+      description: '',
+      priority: 'high' as const,
+      createdAt: '',
+      completed: false,
+      dueDate: exam.date,
+      dueTime: '11:00',
+    };
+    const line = buildDayline(
+      date,
+      [
+        {
+          id: 'c',
+          day: 2,
+          startTime: '08:00',
+          endTime: '10:00',
+          subject: 'Lab',
+          room: '',
+          note: '',
+        },
+      ],
+      events,
+      [exam],
+      [due, { ...due, id: 'all', dueTime: '' }],
+      [],
+    );
+    expect(line.lanes).toBe(2);
+    expect(line.gaps).toEqual(['10:00–12:00']);
+    expect(line.untimed.map((s) => s.id)).toEqual(['deadline:all']);
+    expect(line.stops.map((s) => s.kind)).toEqual(['Event', 'Class', 'Deadline', 'Exam']);
   });
 });

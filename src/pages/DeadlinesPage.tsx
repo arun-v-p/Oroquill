@@ -1,3 +1,5 @@
+import '../features/planning/planning.css';
+import '../features/planning/deadlines.css';
 import { SearchTarget } from '../components/SearchPalette';
 import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useNow } from '../hooks/useNow';
@@ -127,6 +129,8 @@ export function DeadlinesPage() {
   const [quick, setQuick] = useState('');
   const [filter, setFilter] = useState<'All' | 'Overdue' | 'Today' | 'Upcoming'>('All');
   const [groupBy, setGroupBy] = useState('Due date');
+  const titleInput = useRef<HTMLInputElement>(null);
+  const [collapsed, setCollapsed] = useState(false);
   const [selected, setSelected] = useState<Deadline | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editDueDate, setEditDueDate] = useState('');
@@ -141,6 +145,7 @@ export function DeadlinesPage() {
   );
 
   const bindEditor = (deadline: Deadline) => {
+    setCollapsed(false);
     setSelected(deadline);
     setEditTitle(deadline.title);
     setEditDueDate(deadline.dueDate);
@@ -151,7 +156,9 @@ export function DeadlinesPage() {
 
   const selectRow = (row: Row) => {
     if (!row.deadline) return;
-    bindEditor(row.deadline);
+    if (selected?.id === row.id) setCollapsed(false);
+    else bindEditor(row.deadline);
+    requestAnimationFrame(() => titleInput.current?.focus());
   };
 
   const groups: { heading: string; rows: Row[] }[] = useMemo(() => {
@@ -289,7 +296,7 @@ export function DeadlinesPage() {
   };
 
   return (
-    <>
+    <div className="plan-sheet plan-deadlines">
       {routed && <FocusQuickAdd input={quickInput} />}
       <SearchTarget
         reveal={({ id }) => {
@@ -299,24 +306,24 @@ export function DeadlinesPage() {
         }}
       />
       <SectionNav items={PLAN_NAV} active="/deadlines" />
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">
             {active.length} active deadline{active.length === 1 ? '' : 's'}
           </div>
-          <h2 className="t">Deadlines</h2>
+          <h1>Deadlines</h1>
         </div>
         <span className="sp" />
         <Add label="New deadline" onClick={() => quickInput.current?.focus()} />
       </div>
 
-      <div className="dr">
-        <div style={{ flex: 1, maxWidth: 520 }}>
+      <div className="deadline-tools">
+        <div className="quick-deadline">
           <input
             ref={quickInput}
             aria-label="Quick add"
-            placeholder="Quick add: OS assignment fri 6pm !high"
-            style={{ margin: 0, borderRadius: 999 }}
+            placeholder="Quick add: Lab Fri 6pm !high"
+            style={{ margin: 0 }}
             value={quick}
             onChange={(event) => {
               setQuick(event.target.value);
@@ -342,8 +349,8 @@ export function DeadlinesPage() {
           label="Deadline filter"
         />
         <span className="sp" />
-        <span className="eb">Group by</span>
-        <div style={{ width: 150 }}>
+        <label className="deadline-grouping">
+          <span className="eb">Group by</span>
           <select
             aria-label="Group by"
             style={{ margin: 0 }}
@@ -354,22 +361,29 @@ export function DeadlinesPage() {
             <option>Subject</option>
             <option>Priority</option>
           </select>
-        </div>
+        </label>
       </div>
 
-      <div className="cols a21" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0 }}>
-          <h3>Active deadlines</h3>
+      <div className="deadline-desk">
+        <Panel className="itinerary">
+          <h2>Active deadlines</h2>
           {groups.length === 0 && (
             <p className="text-subtle py-1 text-sm">No deadlines in this view.</p>
           )}
           {groups.map((group) => (
-            <div key={group.rows[0]?.id}>
-              <h3 style={group.heading !== groups[0]?.heading ? { marginTop: 20 } : undefined}>
-                {group.heading}
-              </h3>
+            <div
+              className="waypoint"
+              key={group.rows[0]?.id}
+              data-finished={group.rows[0]?.deadline?.completed}
+            >
+              <h3>{group.heading}</h3>
               {group.rows.map((row) => (
-                <div className="rw c" data-search-row={'deadline:' + row.id} key={row.id}>
+                <div
+                  className="rw c"
+                  data-current={selected?.id === row.id && !collapsed}
+                  data-search-row={'deadline:' + row.id}
+                  key={row.id}
+                >
                   <input
                     type="checkbox"
                     checked={row.deadline?.completed ?? false}
@@ -414,23 +428,27 @@ export function DeadlinesPage() {
           ))}
         </Panel>
 
-        <aside className="dw">
-          <SectionHead
-            title="Edit deadline"
-            action={
-              <a href="#close" aria-label="Close" style={{ marginLeft: 'auto' }}>
-                <Icon name="close" />
-              </a>
-            }
-            style={{ marginBottom: 0 }}
-          />
-          {!selected ? (
-            <p className="text-subtle py-1 text-sm">Select a deadline to edit.</p>
-          ) : (
-            <>
+        {selected && (
+          <aside className="deadline-editor">
+            <SectionHead
+              title="Edit deadline"
+              action={
+                <button
+                  type="button"
+                  aria-expanded={!collapsed}
+                  aria-label={collapsed ? 'Expand deadline editor' : 'Close'}
+                  onClick={() => setCollapsed(!collapsed)}
+                >
+                  {collapsed ? 'Expand' : <Icon name="close" />}
+                </button>
+              }
+              style={{ marginBottom: 0 }}
+            />
+            <div hidden={collapsed}>
               <label className="f">
                 Title
                 <input
+                  ref={titleInput}
                   value={editTitle}
                   onChange={(event) => {
                     setEditTitle(event.target.value);
@@ -481,18 +499,16 @@ export function DeadlinesPage() {
                   {editError}
                 </p>
               )}
-            </>
-          )}
-          <p style={{ marginTop: 18 }}>
-            <Pill onClick={save} disabled={!selected}>
-              Save
-            </Pill>{' '}
-            <Pill dark onClick={() => remove()} disabled={!selected}>
-              Delete
-            </Pill>
-          </p>
-        </aside>
+              <p style={{ marginTop: 18 }}>
+                <Pill onClick={save}>Save</Pill>{' '}
+                <Pill dark onClick={() => remove()}>
+                  Delete
+                </Pill>
+              </p>
+            </div>
+          </aside>
+        )}
       </div>
-    </>
+    </div>
   );
 }

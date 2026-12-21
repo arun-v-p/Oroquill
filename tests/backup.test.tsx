@@ -381,7 +381,7 @@ describe('backup data integrity', () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toMatch(/newer StudyDesk format/i);
+    expect(result.error).toMatch(/newer Oroquill format/i);
     expect(storage.getItem(KEYS.notes)).toBe(original);
   });
 
@@ -400,7 +400,7 @@ describe('backup data integrity', () => {
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
-    expect(result.error).toMatch(/newer StudyDesk format/i);
+    expect(result.error).toMatch(/newer Oroquill format/i);
     expect(storage.getItem(KEYS.notes)).toBe(original);
   });
 

@@ -49,12 +49,7 @@ function renderTopbar() {
     <MemoryRouter initialEntries={['/today']}>
       <AccountProfileProvider>
         <AppStoreProvider>
-          <Topbar
-            pathname="/today"
-            navOpen={false}
-            onOpenNav={() => undefined}
-            onOpenSearch={() => undefined}
-          />
+          <Topbar pathname="/today" onOpenSearch={() => undefined} />
         </AppStoreProvider>
       </AccountProfileProvider>
     </MemoryRouter>,

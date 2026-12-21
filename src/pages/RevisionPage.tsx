@@ -1,3 +1,7 @@
+import { Link, useInRouterContext } from 'react-router-dom';
+import { ArrowUpRight, Check, FlagTriangleRight, Trash2 } from 'lucide-react';
+import '../features/planning/planning.css';
+import '../features/revision/revision.css';
 import { SearchTarget } from '../components/SearchPalette';
 import { format, parseISO } from 'date-fns';
 import { useMemo, useState } from 'react';
@@ -22,7 +26,7 @@ import {
   type RevisionSessionRef,
 } from '../features/revision/plan';
 import { RevisionDateTimePicker } from '../features/revision/RevisionDateTimePicker';
-import { Add, Chip, Panel, Pill, Progress, STUDY_NAV, SectionNav } from '../reference/Reference';
+import { Add, Pill, STUDY_NAV, SectionNav } from '../reference/Reference';
 import type { RevisionPlan, RevisionSession } from '../types';
 
 function overlapWarningText(conflict: RevisionSessionRef): string {
@@ -46,10 +50,37 @@ function OverlapWarnings({ conflicts }: { conflicts: RevisionSessionRef[] }) {
 export function RevisionPage() {
   const { revisionPlans, toast } = useStore();
   const [adding, setAdding] = useState(false);
-  const subjects = useMemo(() => {
+  const routed = useInRouterContext();
+  const { subjects, files } = useMemo(() => {
     const meta = inspectMetadata(getActiveStorageProfile());
-    return meta.status === 'verified' ? meta.data.subjects : [];
+    return meta.status === 'verified' ? meta.data : { subjects: [], files: [] };
   }, []);
+  const materials = (ids: string[], subjectId?: string) => {
+    const subject = subjects.find((item) => item.id === subjectId);
+    const targets = [
+      ...(subject ? [{ kind: 'subject', id: subject.id, name: subject.name }] : []),
+      ...Array.from(new Set(ids)).map((id) => ({
+        kind: 'file',
+        id,
+        name: files.find((file) => file.id === id)?.name,
+      })),
+    ];
+    if (!targets.length) return null;
+    return (
+      <div className="revision-links">
+        {targets.map(({ kind, id, name }) =>
+          name && routed ? (
+            <Link key={kind + id} to="/materials" state={{ searchTarget: { kind, id } }}>
+              {name}
+              <ArrowUpRight size={14} aria-hidden="true" />
+            </Link>
+          ) : (
+            <span key={kind + id}>{name ?? 'Material unavailable'}</span>
+          ),
+        )}
+      </div>
+    );
+  };
   const [selected, setSelected] = useState<string[]>([]);
   const [title, setTitle] = useState('');
   const [examAt, setExamAt] = useState('');
@@ -73,10 +104,12 @@ export function RevisionPage() {
   const [newSessionTime, setNewSessionTime] = useState('10:00');
   const [newSessionMinutes, setNewSessionMinutes] = useState('45');
   const [addSessionError, setAddSessionError] = useState<string | null>(null);
-  const plans = revisionPlans.items;
+  const plans = useMemo(
+    () => [...revisionPlans.items].sort((a, b) => a.examAt.localeCompare(b.examAt)),
+    [revisionPlans.items],
+  );
   const sessions = plans.flatMap((plan) => plan.sessions);
   const done = sessions.filter((session) => session.completed).length;
-  const percent = sessions.length === 0 ? 0 : Math.round((done / sessions.length) * 100);
   const deletePlanTarget = deletePlanId
     ? (plans.find((plan) => plan.id === deletePlanId) ?? null)
     : null;
@@ -283,16 +316,16 @@ export function RevisionPage() {
   };
 
   return (
-    <>
+    <div className="plan-sheet revision-sheet">
       <SearchTarget />
       <SectionNav items={STUDY_NAV} active="/revision" />
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">
             {plans.length} plan{plans.length === 1 ? '' : 's'} · {done} of {sessions.length}{' '}
             sessions complete
           </div>
-          <h2 className="t">Revision</h2>
+          <h1>Revision</h1>
         </div>
         <span className="sp" />
         <Add label="Plan" onClick={() => setAdding((open) => !open)} />
@@ -393,28 +426,33 @@ export function RevisionPage() {
       )}
 
       {plans.length === 0 ? (
-        <Panel style={{ marginTop: 0 }}>
-          <p className="text-subtle py-1 text-sm">No revision plans yet.</p>
-        </Panel>
+        !adding && (
+          <div className="revision-empty">
+            <FlagTriangleRight aria-hidden="true" size={36} strokeWidth={1.4} />
+            <h2>No revision plans yet.</h2>
+            <p>
+              Start with an exam date. Choose subjects to schedule study days, or place your first
+              session yourself.
+            </p>
+            <Pill onClick={() => setAdding(true)}>Create a plan</Pill>
+          </div>
+        )
       ) : (
-        <div className="cols a21" style={{ marginTop: 0 }}>
-          <Panel style={{ margin: 0 }}>
-            {plans.map((plan) => (
-              <section data-search-row={'plan:' + plan.id} key={plan.id} aria-label={plan.title}>
-                <div className="th">
-                  <h3 style={{ margin: 0 }}>{plan.title}</h3>
-                  <Pill
-                    dark
-                    small
-                    style={{ marginLeft: 'auto' }}
-                    onClick={() => openEditPlan(plan)}
-                  >
-                    Edit
-                  </Pill>
+        <div className="revision-paths">
+          {plans.map((plan) => (
+            <section data-search-row={'plan:' + plan.id} key={plan.id} aria-label={plan.title}>
+              <header className="revision-title">
+                <div className="measure-label">
+                  {plan.status} · {plan.sessions.filter((session) => session.completed).length} /{' '}
+                  {plan.sessions.length} complete
                 </div>
-                <p className="eb" style={{ marginTop: 4 }}>
-                  Exam {format(parseISO(plan.examAt), 'd MMM, HH:mm')} · {plan.status}
-                </p>
+                <h2>{plan.title}</h2>
+                {materials(plan.materialIds)}
+                <Pill dark small onClick={() => openEditPlan(plan)}>
+                  Edit
+                </Pill>
+              </header>
+              <div className="revision-branches">
                 {editingPlanId === plan.id && (
                   <InlineDialog
                     className="dw"
@@ -485,78 +523,89 @@ export function RevisionPage() {
                 {plan.sessions.length === 0 ? (
                   <p className="text-subtle py-1 text-sm">No sessions in this plan.</p>
                 ) : (
-                  plan.sessions.map((session) => (
-                    <div
-                      className="rw c"
-                      data-search-row={'session:' + JSON.stringify([plan.id, session.id])}
-                      key={session.id}
-                    >
-                      <span className="g1">
-                        {format(parseISO(`${session.scheduledDate}T12:00:00`), 'EEE d MMM')}
-                        <small>
-                          {subjects.find((s) => s.id === session.subjectId)?.name}{' '}
-                          {session.scheduledTime} · {session.durationMinutes}m
-                        </small>
-                      </span>
-                      {overlappingSessionKeys.has(
-                        revisionSessionOverlapKey(plan.id, session.id),
-                      ) && (
-                        <Chip tone="am" className="overlap-badge">
-                          Overlap
-                        </Chip>
-                      )}
-                      <Chip tone={session.completed ? 'im' : 'am'}>
-                        {session.completed ? 'Completed' : 'Scheduled'}
-                      </Chip>
-                      <Pill
-                        dark
-                        small
-                        onClick={() =>
-                          revisionPlans.update(
-                            plan.id,
-                            completeRevisionSession(plan, session.id, !session.completed),
-                          )
-                        }
+                  [...plan.sessions]
+                    .sort((a, b) =>
+                      (a.scheduledDate + a.scheduledTime).localeCompare(
+                        b.scheduledDate + b.scheduledTime,
+                      ),
+                    )
+                    .map((session) => (
+                      <div
+                        className="rw revision-session"
+                        data-complete={session.completed}
+                        data-search-row={'session:' + JSON.stringify([plan.id, session.id])}
+                        key={session.id}
                       >
-                        {session.completed ? 'Undo' : 'Complete'}
-                      </Pill>
-                      <Pill dark small onClick={() => openReschedule(plan, session)}>
-                        Reschedule
-                      </Pill>
-                      <button
-                        type="button"
-                        className="ib"
-                        aria-label={`Delete ${plan.title} session`}
-                        onClick={() => {
-                          const index = plan.sessions.indexOf(session);
-                          revisionPlans.update(plan.id, removeRevisionSession(plan, session.id));
-                          toast({
-                            message: 'Revision session deleted',
-                            tone: 'danger',
-                            undoLabel: 'Undo',
-                            onUndo: () => {
-                              const stamp = new Date().toISOString();
-                              revisionPlans.setItems((items) =>
-                                items.map((current) => {
-                                  if (
-                                    current.id !== plan.id ||
-                                    current.sessions.some((s) => s.id === session.id) ||
-                                    session.scheduledDate >= current.examAt.slice(0, 10)
-                                  )
-                                    return current;
-                                  const restored = [...current.sessions];
-                                  restored.splice(index, 0, session);
-                                  return withUpdatedStatus(current, restored, stamp);
-                                }),
+                        <span className="revision-node" aria-hidden="true">
+                          {session.completed && <Check size={13} strokeWidth={3} />}
+                        </span>
+                        <div className="revision-date">
+                          {format(parseISO(`${session.scheduledDate}T12:00:00`), 'EEE d MMM')}
+                          <small>
+                            {session.scheduledTime} · {session.durationMinutes}m
+                          </small>
+                        </div>
+                        <div className="revision-state">
+                          {materials(session.materialIds, session.subjectId)}
+                          {overlappingSessionKeys.has(
+                            revisionSessionOverlapKey(plan.id, session.id),
+                          ) && <strong>Overlap </strong>}
+                          <span>{session.completed ? 'Completed' : 'Scheduled'}</span>
+                        </div>
+                        <div className="revision-actions">
+                          <Pill
+                            dark
+                            small
+                            onClick={() =>
+                              revisionPlans.update(
+                                plan.id,
+                                completeRevisionSession(plan, session.id, !session.completed),
+                              )
+                            }
+                          >
+                            {session.completed ? 'Undo' : 'Complete'}
+                          </Pill>
+                          <Pill dark small onClick={() => openReschedule(plan, session)}>
+                            Reschedule
+                          </Pill>
+                          <button
+                            type="button"
+                            className="ib"
+                            aria-label={`Delete ${plan.title} session`}
+                            onClick={() => {
+                              const index = plan.sessions.indexOf(session);
+                              revisionPlans.update(
+                                plan.id,
+                                removeRevisionSession(plan, session.id),
                               );
-                            },
-                          });
-                        }}
-                      >
-                        x
-                      </button>
-                    </div>
-                  ))
+                              toast({
+                                message: 'Revision session deleted',
+                                tone: 'danger',
+                                undoLabel: 'Undo',
+                                onUndo: () => {
+                                  const stamp = new Date().toISOString();
+                                  revisionPlans.setItems((items) =>
+                                    items.map((current) => {
+                                      if (
+                                        current.id !== plan.id ||
+                                        current.sessions.some((s) => s.id === session.id) ||
+                                        session.scheduledDate >= current.examAt.slice(0, 10)
+                                      )
+                                        return current;
+                                      const restored = [...current.sessions];
+                                      restored.splice(index, 0, session);
+                                      return withUpdatedStatus(current, restored, stamp);
+                                    }),
+                                  );
+                                },
+                              });
+                            }}
+                          >
+                            <Trash2 size={16} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </div>
+                    ))
                 )}
 
                 {addSessionPlanId === plan.id ? (
@@ -642,17 +691,14 @@ export function RevisionPage() {
                     </Pill>
                   </p>
                 )}
-              </section>
-            ))}
-          </Panel>
-
-          <Panel style={{ margin: 0 }}>
-            <h3>Progress</h3>
-            <Progress percent={percent} />
-            <p className="eb" style={{ marginTop: 12 }}>
-              {done} of {sessions.length} sessions complete
-            </p>
-          </Panel>
+                <div className="revision-finish">
+                  <FlagTriangleRight aria-hidden="true" size={22} />
+                  Exam {format(parseISO(plan.examAt), 'd MMM, HH:mm')} ·{' '}
+                  {format(parseISO(plan.examAt), 'yyyy')}
+                </div>
+              </div>
+            </section>
+          ))}
         </div>
       )}
       {editing && (
@@ -745,6 +791,6 @@ export function RevisionPage() {
         onConfirm={deletePlan}
         onCancel={() => setDeletePlanId(null)}
       />
-    </>
+    </div>
   );
 }

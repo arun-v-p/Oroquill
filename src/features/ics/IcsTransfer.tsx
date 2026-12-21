@@ -130,7 +130,7 @@ export function IcsTransfer() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'studydesk-calendar.ics';
+    link.download = 'oroquill-calendar.ics';
     document.body.append(link);
     link.click();
     link.remove();

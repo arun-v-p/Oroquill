@@ -82,5 +82,5 @@ export function titleFor(pathname: string): string {
   if (pathname.startsWith('/settings')) return 'Settings';
   if (pathname.startsWith('/privacy')) return 'Privacy Policy';
   if (pathname.startsWith('/terms')) return 'Terms of Service';
-  return 'StudyDesk';
+  return 'Oroquill';
 }

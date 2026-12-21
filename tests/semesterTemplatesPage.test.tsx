@@ -136,6 +136,11 @@ describe('B3 timetable interactions', () => {
     expect(blocks()[0]!.style.width).toContain('50%');
     expect(blocks()[1]!.style.left).not.toBe(blocks()[0]!.style.left);
     expect(blocks()[2]).toHaveTextContent('Art');
+    expect(blocks()[0]).toHaveAttribute('data-overlap', 'true');
+    click('Sun');
+    expect(screen.getByRole('button', { name: 'Sun' })).toHaveAttribute('aria-pressed', 'true');
+    expect(blocks()[2]?.closest('.timetable-daycol')).toHaveAttribute('data-visible', 'true');
+    expect(blocks()[0]?.closest('.timetable-daycol')).toHaveAttribute('data-visible', 'false');
     click('Timeline');
     expect(screen.getByLabelText('Delete Lab')).toBeVisible();
     click('Grid');

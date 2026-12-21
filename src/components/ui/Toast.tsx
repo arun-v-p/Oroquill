@@ -107,13 +107,14 @@ export function ToastHost({ controller }: { controller: ToastController }) {
 
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-0 z-90 flex flex-col items-center gap-2 p-4"
+      className="pointer-events-none fixed inset-x-0 bottom-(--dock-height) z-90 flex flex-col items-center gap-2 p-4"
       role="status"
       aria-live="polite"
     >
       {toasts.map((t) => (
         <div
           key={t.id}
+          data-tone={t.tone}
           className="toast-in border-border-strong bg-overlay text-fg shadow-pop pointer-events-auto flex w-full max-w-sm items-center gap-3 rounded-md border px-4 py-3 text-sm"
         >
           <span
@@ -121,7 +122,7 @@ export function ToastHost({ controller }: { controller: ToastController }) {
           >
             <ToneIcon tone={t.tone} />
           </span>
-          <span className="min-w-0 flex-1 truncate">{t.message}</span>
+          <span className="min-w-0 flex-1 wrap-anywhere">{t.message}</span>
           {t.onUndo && t.undoLabel && (
             <button
               type="button"

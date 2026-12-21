@@ -1,3 +1,4 @@
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { MATERIALS_KEY } from '../src/store/materials';
 import { dayKey } from '../src/lib/dates';
 import { addDays } from 'date-fns';
@@ -348,6 +349,33 @@ describe('B3 scheduling', () => {
         (s: { subjectId: string }) => s.subjectId,
       ),
     ).toEqual(['Math', 'Art']);
+  });
+  it('routes generated subject branches to their exact materials target', () => {
+    subjects();
+    function Destination() {
+      const location = useLocation();
+      return (
+        <output>
+          {location.pathname} {location.state?.searchTarget?.kind}{' '}
+          {location.state?.searchTarget?.id}
+        </output>
+      );
+    }
+    render(
+      <MemoryRouter>
+        <AppStoreProvider>
+          <RevisionPage />
+          <Destination />
+        </AppStoreProvider>
+      </MemoryRouter>,
+    );
+    click('Plan');
+    change('Revision plan title', 'Reading');
+    change('Revision exam at', '2030-12-20T10:00');
+    fireEvent.click(screen.getByLabelText('Math'));
+    click('Create plan');
+    fireEvent.click(screen.getByRole('link', { name: 'Math' }));
+    expect(screen.getByText('/materials subject Math')).toBeVisible();
   });
   it('T04 refuses partial automatic schedules', () => {
     subjects();

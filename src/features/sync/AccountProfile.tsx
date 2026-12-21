@@ -113,7 +113,7 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
   if (profileState.status === 'loading') {
     return (
       <main className="text-muted grid min-h-screen place-items-center p-6 text-sm" role="status">
-        Preparing your private StudyDesk profile…
+        Preparing your private Oroquill profile…
       </main>
     );
   }

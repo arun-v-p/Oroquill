@@ -1,3 +1,5 @@
+import '../features/planning/planning.css';
+import '../features/planning/calendar.css';
 import { SearchTarget } from '../components/SearchPalette';
 import {
   classPause,
@@ -206,6 +208,7 @@ export function CalendarPage() {
   const [deleteEvent, setDeleteEvent] = useState<CalendarEvent | null>(null);
   const [month, setMonth] = useState(() => new Date());
   const [selected, setSelected] = useState(() => dayKey(new Date()));
+  const [toolsOpen, setToolsOpen] = useState(false);
   const [view, setView] = useState<'Month' | 'Week' | 'Agenda'>('Month');
   const [importOpen, setImportOpen] = useState(false);
   const [templateImportOpen, setTemplateImportOpen] = useState(false);
@@ -738,11 +741,39 @@ export function CalendarPage() {
     return groups;
   }, [eventsByDay, selected, layers]);
 
+  const dateSummary = (
+    <section className="cal-hero" aria-label="Selected date">
+      <div className="cal-hero-day">{format(selectedDate, 'EEE. d')}</div>
+      <div className="cal-hero-copy">
+        <div className="eb">{format(selectedDate, 'MMMM yyyy')}</div>
+        <div className="cal-hero-stats">
+          Day {hero.dayOfYear}, Week {hero.weekNumber}
+        </div>
+        <div className="cal-hero-meta">
+          <span className="cal-hero-relative">{hero.relativeLabel}</span>
+          {selectedHolidayEvents.map((event) => (
+            <span
+              className={[
+                'cal-hero-holiday',
+                event.holidayKind === 'transfer_workday' ? 'workday' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              key={event.id}
+            >
+              <b>{event.holidayKind === 'transfer_workday' ? 'Workday' : 'Holiday'}</b>
+              <span>{event.title}</span>
+            </span>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
   const toggleLayer = (name: keyof typeof layers) =>
     setLayers((current) => ({ ...current, [name]: !current[name] }));
 
   return (
-    <>
+    <div className="plan-sheet plan-calendar" data-tools={toolsOpen}>
       {eventDraft && (
         <Modal
           open
@@ -789,7 +820,7 @@ export function CalendarPage() {
               onChange={(e) => setEventDraft({ ...eventDraft, endDate: e.target.value })}
             />
           </label>
-          <label>
+          <label className="cal-all-day">
             <input
               type="checkbox"
               checked={eventDraft.allDay}
@@ -857,10 +888,10 @@ export function CalendarPage() {
       />
       <SectionNav items={PLAN_NAV} active="/calendar" />
 
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">Academic calendar</div>
-          <h2 className="t">{format(month, 'MMMM yyyy')}</h2>
+          <h1>{format(month, 'MMMM yyyy')}</h1>
         </div>
         <span className="sp" />
         <Segmented
@@ -871,6 +902,17 @@ export function CalendarPage() {
         />
         <button
           type="button"
+          className="cal-tools-toggle"
+          aria-expanded={toolsOpen}
+          aria-controls="calendar-actions calendar-navigation"
+          onClick={() => setToolsOpen((v) => !v)}
+        >
+          Tools {toolsOpen ? '−' : '+'}
+        </button>
+      </div>
+      <div className="cal-actions" id="calendar-actions">
+        <button
+          type="button"
           className="btn btn--ghost !min-h-9 !py-1.5"
           onClick={() => setTemplateImportOpen(true)}
         >
@@ -879,11 +921,19 @@ export function CalendarPage() {
         <Pill dark onClick={() => setImportOpen((open) => !open)}>
           Import college calendar
         </Pill>
+        <Pill small dark className="cal-today" onClick={goToToday}>
+          Today
+        </Pill>
         <Add label="Planner entry" onClick={() => openForm()} />
         <Add label="Event" onClick={() => openEvent()} />
       </div>
 
-      <div className="cal-jump" role="group" aria-label="Calendar navigation">
+      <div
+        className="cal-jump"
+        id="calendar-navigation"
+        role="group"
+        aria-label="Calendar navigation"
+      >
         <IB label="Previous month" onClick={() => changeMonth(subMonths(month, 1))}>
           <Icon name="left" />
         </IB>
@@ -922,7 +972,7 @@ export function CalendarPage() {
         <IB label="Next month" onClick={() => changeMonth(addMonths(month, 1))}>
           <Icon name="right" />
         </IB>
-        <label className="cal-jump-field">
+        <label className="cal-jump-field cal-extra">
           <span>Holiday</span>
           <select
             aria-label="Holiday"
@@ -944,7 +994,7 @@ export function CalendarPage() {
             ))}
           </select>
         </label>
-        <div className="cal-jump-field">
+        <div className="cal-jump-field cal-extra">
           <span>Start Day</span>
           <Segmented
             options={['Sun', 'Mon'] as const}
@@ -955,7 +1005,7 @@ export function CalendarPage() {
         </div>
         <button
           type="button"
-          className="pill d s cal-breaks-toggle"
+          className="pill d s cal-breaks-toggle cal-extra"
           aria-expanded={breakEditorOpen}
           onClick={() => {
             if (breakEditorOpen) closeBreakEditor();
@@ -964,7 +1014,7 @@ export function CalendarPage() {
         >
           Break ranges{breakRanges.length > 0 ? ` (${breakRanges.length})` : ''}
         </button>
-        <label className="cp cal-off-sat-toggle">
+        <label className="cp cal-off-sat-toggle cal-extra">
           <input
             type="checkbox"
             aria-label="2nd & 4th Sat off"
@@ -973,9 +1023,6 @@ export function CalendarPage() {
           />
           2nd &amp; 4th Sat off
         </label>
-        <Pill small dark className="cal-today" onClick={goToToday}>
-          Today
-        </Pill>
       </div>
 
       {breakEditorOpen && (
@@ -1128,7 +1175,7 @@ export function CalendarPage() {
               Title
               <input
                 aria-label="Title"
-                placeholder="Study group — Numerical Methods"
+                placeholder="Study group"
                 value={form.title}
                 onChange={(event) => {
                   setForm((current) => ({ ...current, title: event.target.value }));
@@ -1184,7 +1231,7 @@ export function CalendarPage() {
               style={{
                 display: 'block',
                 width: '100%',
-                borderRadius: 14,
+
                 background: 'var(--sd-sunken)',
                 border: '1px solid var(--sd-border-input)',
                 color: 'var(--sd-fg)',
@@ -1224,10 +1271,11 @@ export function CalendarPage() {
         </InlineDialog>
       )}
 
-      <div className="dr">
+      <div className="cal-layers">
         <span className="eb">Layers</span>
         {(['Classes', 'Tasks', 'Exams', 'Events'] as const).map((name) => (
           <label
+            style={{ '--c': LAYER_COLOR[name] } as CSSProperties}
             className={`cp ${name === 'Classes' ? 'lo' : name === 'Tasks' ? 'am' : name === 'Exams' ? 'hp' : 'im'}`}
             key={name}
           >
@@ -1242,33 +1290,7 @@ export function CalendarPage() {
         ))}
       </div>
 
-      <section className="cal-hero" aria-label="Selected date">
-        <div className="cal-hero-day">{format(selectedDate, 'EEE. d')}</div>
-        <div className="cal-hero-copy">
-          <div className="eb">{format(selectedDate, 'MMMM yyyy')}</div>
-          <div className="cal-hero-stats">
-            Day {hero.dayOfYear}, Week {hero.weekNumber}
-          </div>
-          <div className="cal-hero-meta">
-            <span className="cal-hero-relative">{hero.relativeLabel}</span>
-            {selectedHolidayEvents.map((event) => (
-              <span
-                className={[
-                  'cal-hero-holiday',
-                  event.holidayKind === 'transfer_workday' ? 'workday' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                key={event.id}
-              >
-                <b>{event.holidayKind === 'transfer_workday' ? 'Workday' : 'Holiday'}</b>
-                <span>{event.title}</span>
-              </span>
-            ))}
-          </div>
-        </div>
-      </section>
-
+      {view !== 'Month' && dateSummary}
       {view === 'Week' && (
         <Panel className="cal-week-panel" style={{ marginTop: 0, marginBottom: 16 }}>
           <div className="cal cal-week" role="list" aria-label="Week view">
@@ -1439,6 +1461,7 @@ export function CalendarPage() {
                       tabIndex={tabIndex}
                       onFocus={onFocus}
                       aria-label={`${format(date, 'd MMMM yyyy')}${itemLabel}`}
+                      aria-describedby={activeLayers.length ? 'layers-' + key : undefined}
                       aria-selected={key === selected}
                       aria-current={key === todayKey ? 'date' : undefined}
                       onClick={() => setSelected(key)}
@@ -1450,6 +1473,13 @@ export function CalendarPage() {
                       }}
                     >
                       <span className="cal-daynum">{day}</span>
+                      {activeLayers.length > 0 && (
+                        <span id={'layers-' + key} hidden>
+                          {activeLayers
+                            .map(({ layer, items }) => layer + ' ' + items.length)
+                            .join(', ')}
+                        </span>
+                      )}
                       {isPublicHoliday && (
                         <span className="cal-holiday" aria-hidden="true">
                           Holiday
@@ -1490,7 +1520,12 @@ export function CalendarPage() {
                                 data-holiday={isPublic ? 'true' : undefined}
                                 data-transfer-workday={isTransfer ? 'true' : undefined}
                                 key={layer}
-                                style={{ '--c': dotColor } as CSSProperties}
+                                style={
+                                  {
+                                    '--c': dotColor,
+                                    '--weight': Math.min(4, items.length),
+                                  } as CSSProperties
+                                }
                                 title={`${isPublic ? 'Public holiday · ' : ''}${
                                   isTransfer ? 'Transfer workday · ' : ''
                                 }${layer} · ${items.length} item${
@@ -1508,7 +1543,8 @@ export function CalendarPage() {
             </DayGrid>
           </Panel>
 
-          <Panel style={{ margin: 0 }}>
+          <Panel className="day-brief" style={{ margin: 0 }}>
+            {dateSummary}
             <SectionHead
               title={`${format(new Date(`${selected}T12:00:00`), 'EEE, d MMMM')}`}
               meta={`${selectedEvents.length} item${selectedEvents.length === 1 ? '' : 's'}`}
@@ -1610,6 +1646,6 @@ export function CalendarPage() {
         defaultKind="event"
         presets={HOLIDAY_IMPORT_PRESETS}
       />
-    </>
+    </div>
   );
 }

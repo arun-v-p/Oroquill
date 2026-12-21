@@ -80,7 +80,7 @@ export function getActiveStorageProfile(): StorageProfileId {
 
 export function setActiveStorageProfile(profileId: StorageProfileId): void {
   if (profileId !== null && (profileId.length === 0 || profileId.length > 200)) {
-    throw new Error('The active StudyDesk profile ID is invalid.');
+    throw new Error('The active Oroquill profile ID is invalid.');
   }
   if (activeProfileId !== profileId) {
     if (!restoring(activeProfileId)) flushProfile(activeProfileId);

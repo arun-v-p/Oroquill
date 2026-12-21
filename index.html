@@ -4,20 +4,20 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 
-    <title>StudyDesk — Personal Study Planner</title>
+    <title>Oroquill — Academic Workspace</title>
     <meta
       name="description"
-      content="StudyDesk requires an account. Your study records stay in this browser. Cloud record sync is disabled in v1. Use Settings for manual ZIP backups."
+      content="Oroquill requires an account. Records stay in this browser. Cloud record sync is disabled in v1. Use manual ZIP backups. Give your learning a landscape."
     />
     <link rel="canonical" href="%VITE_SITE_URL%" />
 
     <!-- Open Graph / social cards -->
     <meta property="og:type" content="website" />
-    <meta property="og:site_name" content="StudyDesk" />
-    <meta property="og:title" content="StudyDesk — Personal Study Planner" />
+    <meta property="og:site_name" content="Oroquill" />
+    <meta property="og:title" content="Oroquill — Give your learning a landscape." />
     <meta
       property="og:description"
-      content="StudyDesk requires an account. Your study records stay in this browser. Cloud record sync is disabled in v1. Use Settings for manual ZIP backups."
+      content="Oroquill is a local-first academic workspace. Sign in to manage tasks, deadlines and focus sessions. Records stay in this browser. Cloud record sync is disabled in v1. Use manual ZIP backups."
     />
     <meta property="og:url" content="%VITE_SITE_URL%" />
     <meta property="og:image" content="%VITE_SITE_URL%og-image.png" />
@@ -25,18 +25,18 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="StudyDesk dashboard showing today's tasks, upcoming deadlines and schedule"
+      content="Oroquill wordmark and survey pennant above a contour landscape"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="StudyDesk — Personal Study Planner" />
+    <meta name="twitter:title" content="Oroquill — Give your learning a landscape." />
     <meta
       name="twitter:description"
-      content="StudyDesk requires an account. Your study records stay in this browser. Cloud record sync is disabled in v1. Use Settings for manual ZIP backups."
+      content="Oroquill is a local-first academic workspace. Sign in to manage tasks, deadlines and focus sessions. Records stay in this browser. Cloud record sync is disabled in v1. Use manual ZIP backups."
     />
     <meta name="twitter:image" content="%VITE_SITE_URL%og-image.png" />
 
     <!-- Browser chrome colour, kept in sync with the active theme at runtime -->
-    <meta name="theme-color" content="#060607" />
+    <meta name="theme-color" content="#102b25" />
     <meta name="color-scheme" content="dark light" />
 
     <!-- PWA -->
@@ -44,8 +44,8 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="StudyDesk" />
-    <meta name="application-name" content="StudyDesk" />
+    <meta name="apple-mobile-web-app-title" content="Oroquill" />
+    <meta name="application-name" content="Oroquill" />
 
     <!-- Icons -->
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
@@ -86,7 +86,7 @@
           document.documentElement.dataset.theme = light ? 'light' : 'dark';
           var themeColor = document.querySelector('meta[name="theme-color"]');
           if (themeColor) {
-            themeColor.setAttribute('content', light ? '#FAFAF8' : '#060607');
+            themeColor.setAttribute('content', light ? '#F6F3E9' : '#102b25');
           }
         } catch (e) {
           document.documentElement.dataset.theme = 'dark';
@@ -95,26 +95,26 @@
     </script>
     <style>
       :root {
-        --boot-bg: #060607;
-        --boot-fg: #f2f1ee;
-        --boot-muted: #c9c8cc;
-        --boot-accent: #ffb02e;
-        --boot-border: #2c2c30;
+        --boot-bg: #102b25;
+        --boot-fg: #f6f3e9;
+        --boot-muted: #c1d1c7;
+        --boot-accent: #85d7bc;
+        --boot-border: #37564c;
       }
       :root[data-theme='light'] {
-        --boot-bg: #fafaf8;
-        --boot-fg: #171918;
-        --boot-muted: #6b706c;
-        --boot-accent: #3157d5;
-        --boot-border: #e8e9e6;
+        --boot-bg: #f6f3e9;
+        --boot-fg: #123b31;
+        --boot-muted: #50645c;
+        --boot-accent: #116057;
+        --boot-border: #d2d6c8;
       }
       @media (prefers-color-scheme: light) {
         :root:not([data-theme]) {
-          --boot-bg: #fafaf8;
-          --boot-fg: #171918;
-          --boot-muted: #6b706c;
-          --boot-accent: #3157d5;
-          --boot-border: #e8e9e6;
+          --boot-bg: #f6f3e9;
+          --boot-fg: #123b31;
+          --boot-muted: #50645c;
+          --boot-accent: #116057;
+          --boot-border: #d2d6c8;
         }
       }
       html,
@@ -143,33 +143,26 @@
         font-family: inherit;
         font-size: 12px;
       }
-      #boot .spin {
-        width: 22px;
-        height: 22px;
-        margin: 0 auto 12px;
-        border-radius: 50%;
-        border: 2px solid var(--boot-border);
-        border-top-color: var(--boot-accent);
-        animation: bootspin 0.8s linear infinite;
-      }
-      @keyframes bootspin {
-        to {
-          transform: rotate(360deg);
-        }
-      }
-      @media (prefers-reduced-motion: reduce) {
-        #boot .spin {
-          animation-duration: 2.4s;
-        }
+      #boot svg {
+        display: block;
+        margin: 0 auto 1rem;
+        color: var(--boot-accent);
       }
     </style>
   </head>
   <body>
     <div id="root">
-      <div id="boot">
+      <div id="boot" role="status">
         <div>
-          <div class="spin"></div>
-          <div>Loading StudyDesk…</div>
+          <svg aria-hidden="true" viewBox="0 0 48 38" width="44" height="35" fill="none">
+            <g stroke="currentColor" stroke-width="1.7" stroke-linecap="round">
+              <path
+                d="M2 26C12 25 15 10 27 12S38 24 46 23M2 30C15 28 17 14 27 16S37 27 46 27M5 33C17 31 21 18 28 20S37 31 44 31M13 35C20 32 24 22 29 24S36 34 39 34M22 35L29 29L34 35M26 12V2"
+              />
+            </g>
+            <path fill="#f76519" d="M27 1v8l12-4z" />
+          </svg>
+          <div>Loading Oroquill…</div>
         </div>
       </div>
     </div>
@@ -184,10 +177,10 @@
           font-family: system-ui, sans-serif;
         "
       >
-        <h1 style="font-size: 1.25rem">StudyDesk needs JavaScript</h1>
+        <h1 style="font-size: 1.25rem">Oroquill needs JavaScript</h1>
         <p style="color: var(--boot-muted); font-size: 0.9rem; line-height: 1.6">
-          StudyDesk runs entirely in your browser and stores your data in local storage, so it
-          cannot work without JavaScript. Enable it and reload, or read the source on
+          Oroquill runs entirely in your browser and stores your data in local storage, so it cannot
+          work without JavaScript. Enable it and reload, or read the source on
           <a href="https://github.com/arun-v-p/StudyDesk" style="color: var(--boot-accent)"
             >GitHub</a
           >.
