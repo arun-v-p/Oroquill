@@ -1,3 +1,6 @@
+import '../features/planning/planning.css';
+import '../features/planning/exams.css';
+import { ExamHorizon } from '../features/planning/ExamHorizon';
 import { SearchTarget } from '../components/SearchPalette';
 import { Fragment, useMemo, useState } from 'react';
 import { differenceInCalendarDays, format, parseISO } from 'date-fns';
@@ -9,7 +12,7 @@ import { useNow } from '../hooks/useNow';
 import { dayKey, isResolvableDayKey, toMinutes } from '../lib/dates';
 import { useStore } from '../store/AppStore';
 import { TemplateImportModal } from '../features/semester/SemesterTemplatesPanel';
-import { Add, Chip, Hero, Icon, Panel, Pill, PLAN_NAV, SectionNav } from '../reference/Reference';
+import { Add, Chip, Icon, Panel, Pill, PLAN_NAV, SectionNav } from '../reference/Reference';
 import type { ExamNote, ExamTimetableEntry } from '../types';
 
 type Draft = {
@@ -174,16 +177,6 @@ export function formatNextExamName(exam: ExamTimetableEntry): string {
 export function formatNextExamWhen(exam: ExamTimetableEntry): string {
   const dateLabel = format(parseISO(exam.date), 'd MMM');
   return exam.startTime ? `${dateLabel}, ${exam.startTime}` : dateLabel;
-}
-
-function RunningClock() {
-  return (
-    <svg className="exam-running-clock-svg" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-      <circle className="exam-clock-face" cx="12" cy="12" r="8.25" />
-      <path className="exam-clock-hand" d="M12 7.5V12l3 2" />
-      <circle className="exam-clock-pivot" cx="12" cy="12" r="1" />
-    </svg>
-  );
 }
 
 export function ExamTimetablePage() {
@@ -406,7 +399,7 @@ export function ExamTimetablePage() {
   };
 
   return (
-    <>
+    <div className="plan-sheet plan-exams">
       <SearchTarget
         reveal={({ kind, id }) => {
           if (!noteDraft && !editingNoteId)
@@ -416,52 +409,21 @@ export function ExamTimetablePage() {
         }}
       />
       <SectionNav items={PLAN_NAV} active="/exams" />
-      <Hero
-        eyebrow="Exam schedule"
-        title="Know Your Countdown"
-        note={
-          nextExam ? (
-            <div className="note">
-              <span className="ic exam-running-clock" aria-hidden="true">
-                <RunningClock />
-              </span>
-              <div>
-                <b>Next: {nextExam.subject}</b>
-                <span>
-                  {format(parseISO(nextExam.date), 'd MMM')}
-                  {nextExam.startTime ? ` · ${nextExam.startTime}` : ''}
-                  {nextExam.room ? ` · ${nextExam.room}` : ''}
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="note">
-              <span className="ic">
-                <Icon name="clock" />
-              </span>
-              <div>
-                <b>{running ? `In progress: ${running.subject}` : 'No upcoming exams'}</b>
-                <span>
-                  {running ? `Ends at ${running.endTime}` : 'Add an exam to start your countdown.'}
-                </span>
-              </div>
-            </div>
-          )
-        }
-        actions={
-          <>
-            <button
-              type="button"
-              className="btn btn--ghost !min-h-9 !py-1.5"
-              onClick={() => setTemplateImportOpen(true)}
-            >
-              <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template (JSON / CSV)
-            </button>
-            <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
-          </>
-        }
-      />
-
+      <div className="plan-heading">
+        <div>
+          <div className="eb">Exam schedule</div>
+          <h1>Know Your Countdown</h1>
+        </div>
+        <span className="sp" />
+        <button
+          type="button"
+          className="btn btn--ghost !min-h-9 !py-1.5"
+          onClick={() => setTemplateImportOpen(true)}
+        >
+          <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template (JSON / CSV)
+        </button>
+        <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
+      </div>
       {adding && (
         <div className="dw" style={{ marginBottom: 16 }}>
           <div
@@ -517,40 +479,50 @@ export function ExamTimetablePage() {
         </div>
       )}
 
-      <div className="g3" style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
-        <section className="gl m1 exam-next-card">
-          <div className="ct">Next Exam In</div>
-          <span className="pb exam-running-clock" aria-hidden="true">
-            <RunningClock />
-          </span>
-          <div className="val">
+      <div className="exam-outlook">
+        <section className="next-exam">
+          <div className="measure-label">Next Exam In</div>
+
+          <div className="exam-number">
             {nextExam
               ? nextExam.date === todayKey
                 ? `${(toMinutes(nextExam.startTime) ?? 0) - now.getHours() * 60 - now.getMinutes()} min`
                 : `${examCountdownDays(nextExam.date, todayKey)} ${examCountdownDays(nextExam.date, todayKey) === 1 ? 'day' : 'days'}`
               : '—'}
           </div>
+          <div className="next-subject">
+            {nextExam
+              ? 'Next: ' + nextExam.subject
+              : running
+                ? 'In progress: ' + running.subject
+                : 'No upcoming exams'}
+          </div>
+          {!nextExam && (
+            <p>{running ? 'Ends at ' + running.endTime : 'Add an exam to start your countdown.'}</p>
+          )}
+          {nextExam?.room && <p>{nextExam.room}</p>}
           {nextExamDetail && (
             <div className="exam-next-detail" title={nextExamDetail}>
               {nextExamDetail}
             </div>
           )}
         </section>
-        <section className="gl m2 exam-scheduled-card">
-          <div className="ct">Scheduled exams</div>
-          <div className="val">{scheduled.length}</div>
+        <section className="exam-tally">
+          <div className="measure-label">Scheduled exams</div>
+          <div className="exam-number">{scheduled.length}</div>
           <div className="exam-metric-sub">{pastUnconfirmedCount} past unconfirmed</div>
         </section>
-        <section className="gl m4 exam-completed-card">
-          <div className="ct">Completed exams</div>
-          <div className="val">{realExams.filter((exam) => exam.completed).length}</div>
+        <section className="exam-tally">
+          <div className="measure-label">Completed exams</div>
+          <div className="exam-number">{realExams.filter((exam) => exam.completed).length}</div>
         </section>
       </div>
 
-      <div className="cols a21">
+      <ExamHorizon now={now} exams={scheduled} />
+      <div className="exam-desk">
         <Panel>
           <div className="th" style={{ marginBottom: 8, flexWrap: 'wrap' }}>
-            <b>All exams</b>
+            <h2>All exams</h2>
             <div
               className="exam-list-actions"
               style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}
@@ -562,11 +534,12 @@ export function ExamTimetablePage() {
               )}
               <button
                 type="button"
-                className="pill d s sr-only"
+                className="pill d s"
+                aria-pressed={descending}
                 aria-label="Sort by Date"
                 onClick={() => setDescending((value) => !value)}
               >
-                Date
+                Date {descending ? '↓' : '↑'}
               </button>
             </div>
           </div>
@@ -738,7 +711,7 @@ export function ExamTimetablePage() {
 
         <Panel>
           <div className="th" style={{ marginBottom: 8 }}>
-            <h3 style={{ margin: 0 }}>Exam notes</h3>
+            <h2>Exam notes</h2>
             {selectedExam && (
               <button
                 type="button"
@@ -770,15 +743,6 @@ export function ExamTimetablePage() {
                         onChange={(event) => {
                           setEditNoteDraft(event.target.value);
                           if (noteError) setNoteError(null);
-                        }}
-                        style={{
-                          display: 'block',
-                          width: '100%',
-                          borderRadius: 12,
-                          background: 'var(--sd-sunken)',
-                          border: '1px solid var(--sd-border-input)',
-                          color: 'var(--sd-fg)',
-                          padding: '8px 10px',
                         }}
                       />
                       <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
@@ -844,15 +808,6 @@ export function ExamTimetablePage() {
                 setNoteDraft(event.target.value);
                 if (noteError) setNoteError(null);
               }}
-              style={{
-                display: 'block',
-                width: '100%',
-                borderRadius: 12,
-                background: 'var(--sd-sunken)',
-                border: '1px solid var(--sd-border-input)',
-                color: 'var(--sd-fg)',
-                padding: '10px 12px',
-              }}
             />
             <Pill small onClick={addNote} style={{ marginTop: 8 }}>
               Add note
@@ -878,6 +833,6 @@ export function ExamTimetablePage() {
         onClose={() => setTemplateImportOpen(false)}
         defaultKind="exam"
       />
-    </>
+    </div>
   );
 }

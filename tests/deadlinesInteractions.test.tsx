@@ -71,6 +71,19 @@ describe('Deadline clock and editor', () => {
     renderPage();
   });
   afterEach(() => vi.useRealTimers());
+  it('can fold the deadline editor without losing the current draft or navigating', () => {
+    const title = screen.getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Revised outline' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(title).not.toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'Expand deadline editor' }));
+    expect(title).toBeVisible();
+    expect(title).toHaveValue('Revised outline');
+    expect(screen.getByRole('heading', { name: 'Today' }).closest('.waypoint')).toHaveAttribute(
+      'data-finished',
+      'false',
+    );
+  });
   it('T01 crosses the due instant without user interaction', () => {
     expect(screen.getByText(/in 1 minute/)).toBeVisible();
     act(() => vi.advanceTimersByTime(60000));

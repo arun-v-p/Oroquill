@@ -52,10 +52,17 @@ describe('Calendar layers', () => {
       name: `${format(today, 'd MMMM yyyy')}, 2 items`,
     });
     expect(screen.getByRole('grid').closest('.calendar-layout')).not.toBeNull();
+    expect(todayCell).toHaveAccessibleDescription('Classes 2');
+    const tools = screen.getByRole('button', { name: /Tools/ });
+    expect(tools).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(tools);
+    expect(tools).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('combobox', { name: 'Holiday' })).toBeInTheDocument();
     const dots = todayCell.querySelectorAll('.cal-dot');
     expect(dots).toHaveLength(1);
     expect(dots[0]).toHaveClass('ev', 'ev--classes', 'cal-dot');
     expect(dots[0]).toHaveAttribute('data-layer', 'Classes');
+    expect((dots[0] as HTMLElement).style.getPropertyValue('--weight')).toBe('2');
     expect(dots[0]).toHaveAttribute('title', expect.stringContaining('Physics'));
     expect(dots[0]).toHaveAttribute('title', expect.stringContaining('Mathematics'));
     expect(todayCell).not.toHaveTextContent('Physics');

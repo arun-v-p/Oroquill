@@ -131,14 +131,18 @@ describe('Exam timetable past-date consistency', () => {
     }
   });
 
-  it('marks both next-exam clocks as animated and styles the completed metric card', () => {
+  it('plots the real exam date on the two-week scale without legacy cards or looping clocks', () => {
     const upcoming = format(addDays(new Date(), 4), 'yyyy-MM-dd');
     persistExams([exam('upcoming', 'Upcoming paper', upcoming, false)]);
     renderPage();
 
-    expect(document.querySelectorAll('.exam-running-clock')).toHaveLength(2);
-    expect(document.querySelectorAll('.exam-running-clock .exam-clock-hand')).toHaveLength(2);
-    expect(metricCard('Completed exams')).toHaveClass('exam-completed-card');
+    expect(document.querySelectorAll('.exam-horizon [data-count="1"]')).toHaveLength(1);
+    expect(document.querySelector('.exam-horizon [data-count="1"]')).toHaveAttribute(
+      'datetime',
+      upcoming,
+    );
+    expect(document.querySelector('.plan-exams .gl, .exam-running-clock')).toBeNull();
+    expect(within(metricCard('Completed exams')).getByText('0')).toBeVisible();
   });
 });
 

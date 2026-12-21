@@ -1,0 +1,160 @@
+.quick-deadline {
+  flex: 1;
+  max-width: 32rem;
+}
+.deadline-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1rem 0;
+  border-block: var(--rule);
+  margin-bottom: var(--margin);
+}
+.deadline-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: var(--margin);
+  align-items: start;
+}
+.waypoint {
+  position: relative;
+  padding: 0.25rem 0 1.6rem 2rem;
+  border-left: 1px solid var(--sd-border-strong);
+  margin-left: 0.35rem;
+}
+.waypoint:first-of-type {
+  margin-top: 1.25rem;
+}
+.waypoint::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 0.2rem;
+  width: 1.3rem;
+  height: 1.8rem;
+  clip-path: polygon(0 0, 100% 24%, 10% 48%, 10% 100%, 0 100%);
+  background: var(--sd-marker);
+}
+.waypoint[data-finished='true']::before {
+  background: var(--sd-muted);
+}
+.win .waypoint h3 {
+  color: var(--sd-warning);
+  font: var(--small-type);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  margin: 0 0 0.4rem;
+}
+.win .waypoint[data-finished='true'] h3 {
+  color: var(--sd-muted);
+}
+.win .waypoint .row-edit {
+  font: 550 1.42rem/1.2 var(--display);
+  text-align: left;
+  color: var(--sd-fg);
+  flex-basis: 30%;
+  min-height: 44px;
+}
+.waypoint .row-edit .eb {
+  display: block;
+  font: 400 0.84rem/1.5 var(--font-sans);
+  margin-top: 0.3rem;
+}
+.win .waypoint .rw[data-current='true'] {
+  border-color: var(--sd-accent);
+}
+.win .waypoint .rw[data-current='true'] .row-edit {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  text-decoration-thickness: 1px;
+}
+.waypoint[data-finished='true'] .row-edit {
+  opacity: 0.84;
+}
+.deadline-editor {
+  min-width: 0;
+  padding-left: var(--margin);
+  border-left: var(--rule);
+}
+.deadline-editor .th {
+  justify-content: space-between;
+}
+.deadline-editor .th button {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+.deadline-editor .f {
+  display: grid;
+  gap: 0.2rem;
+}
+.deadline-editor .eb {
+  line-height: 1.6;
+}
+@media (max-width: 58rem) {
+  .deadline-tools {
+    gap: 0.75rem;
+    justify-content: space-between;
+  }
+  .quick-deadline {
+    flex-basis: 100%;
+    max-width: none;
+  }
+  .deadline-tools .sp {
+    display: none;
+  }
+  .win .deadline-tools .sg {
+    gap: 0.65rem;
+  }
+  .win .waypoint .row-edit {
+    flex-basis: 76%;
+  }
+  .deadline-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deadline-editor {
+    padding: 1.25rem 0;
+    border: 0;
+    border-top: var(--rule);
+  }
+  .waypoint {
+    padding-left: 1.75rem;
+  }
+  .win .waypoint .rw {
+    gap: 0.4rem;
+  }
+}
+
+.deadline-grouping {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.deadline-grouping span {
+  white-space: nowrap;
+}
+@media (max-width: 42rem) {
+  .win .plan-deadlines .plan-heading > div:first-child {
+    width: auto;
+  }
+  .win .plan-deadlines .plan-heading .add {
+    padding-inline: 0.55rem;
+    font-size: 0.8rem;
+  }
+  .win .plan-deadlines .plan-heading h1 {
+    font-size: clamp(2.1rem, 9vw, 2.6rem);
+  }
+  .deadline-tools .sg {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .deadline-grouping {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .deadline-grouping select {
+    width: auto;
+  }
+}

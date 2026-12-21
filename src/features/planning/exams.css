@@ -1,0 +1,200 @@
+.exam-outlook {
+  display: grid;
+  grid-template-columns: 2.5fr 1fr 1fr;
+  gap: var(--margin);
+  align-items: center;
+  border-top: var(--rule);
+  padding: var(--margin) 0 1rem;
+}
+.exam-outlook section {
+  min-width: 0;
+}
+.exam-number {
+  font: 500 clamp(2.75rem, 4.4vw, 5rem)/1 var(--display);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.05em;
+  margin-top: 0.75rem;
+}
+.next-exam {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 1.6rem;
+  align-items: baseline;
+}
+.next-exam .measure-label {
+  grid-column: 1/-1;
+}
+.next-exam .exam-number {
+  font-size: clamp(3.5rem, 6vw, 7rem);
+  grid-row: 2 / span 4;
+  color: var(--sd-accent);
+}
+.next-subject {
+  font: 550 1.6rem/1.15 var(--display);
+  letter-spacing: -0.02em;
+}
+.next-exam p,
+.exam-next-detail,
+.exam-metric-sub {
+  font-size: 0.87rem;
+  color: var(--sd-muted);
+}
+.exam-tally {
+  padding-left: var(--margin);
+  border-left: var(--rule);
+}
+.exam-horizon {
+  display: grid;
+  grid-template-columns: repeat(14, minmax(0, 1fr));
+  margin: 2.35rem 0 2rem;
+  color: var(--sd-muted);
+}
+.exam-horizon time {
+  position: relative;
+  border-top: 1px solid var(--sd-border-strong);
+  padding-top: 0.7rem;
+  font: 500 0.78rem/1.25 var(--font-mono);
+}
+.exam-horizon time::before {
+  content: '';
+  position: absolute;
+  top: -0.45rem;
+  left: 0;
+  height: 0.85rem;
+  border-left: 1px solid var(--sd-border-strong);
+}
+.exam-horizon time:first-child {
+  color: var(--sd-warning);
+  font-weight: 700;
+}
+.exam-horizon time b {
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  padding: 0.15rem 0.35rem;
+  color: var(--sd-warning);
+  border-left: 2px solid var(--sd-marker);
+}
+.exam-horizon time b::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -0.5rem;
+  border-left: 0.85rem solid var(--sd-marker);
+  border-block: 0.28rem solid transparent;
+}
+.exam-horizon time:not([data-count='0']) {
+  color: var(--sd-fg);
+  font-weight: 700;
+}
+.exam-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(16rem, 1fr);
+  gap: var(--margin);
+  border-top: var(--rule);
+  padding-top: 1.5rem;
+}
+.exam-desk > .pn:last-child {
+  border-left: var(--rule);
+  padding-left: var(--margin);
+}
+.exam-list-actions {
+  flex-wrap: wrap;
+}
+.win .plan-exams .exam-row.selected {
+  border-color: var(--sd-accent);
+}
+.plan-exams .exam-subject-button {
+  color: var(--sd-fg);
+  font: 550 1.33rem/1.25 var(--display);
+  text-align: left;
+}
+.plan-exams .exam-row.selected .exam-subject-button {
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+  text-decoration-thickness: 1px;
+}
+.win .plan-exams .exam-group-head {
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-bottom: var(--rule);
+  border-radius: 0;
+  padding: 0.65rem 0;
+  flex-wrap: wrap;
+}
+.win .plan-exams .exam-note {
+  border-top: var(--rule);
+  padding: 0.8rem 0;
+}
+.plan-exams .exam-note-row {
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.win .plan-exams .exam-note-row .g1 {
+  font-size: 1rem;
+  line-height: 1.65;
+  font-weight: 400;
+  flex-basis: 100%;
+}
+@media (max-width: 67rem) {
+  .next-exam {
+    display: block;
+  }
+  .win .plan-exams .exam-row .g1 {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 58rem) {
+  .exam-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .exam-desk > .pn:last-child {
+    border: 0;
+    padding: 0;
+  }
+}
+@media (max-width: 42rem) {
+  .exam-outlook {
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    align-items: start;
+  }
+  .next-exam {
+    grid-column: 1/-1;
+  }
+  .exam-tally {
+    padding: 0;
+    border: 0;
+  }
+  .exam-tally .exam-number {
+    font-size: 2.15rem;
+  }
+  .exam-horizon {
+    margin-bottom: 3rem;
+  }
+  .exam-horizon time {
+    font-size: 0.68rem;
+    text-align: center;
+  }
+  .exam-horizon time:first-child span {
+    position: absolute;
+    white-space: nowrap;
+    top: 1.6rem;
+    left: 0;
+  }
+  .exam-horizon time::before,
+  .exam-horizon time b {
+    left: 45%;
+  }
+  .plan-exams .exam-list-actions {
+    margin-left: 0;
+  }
+  .win .plan-exams .exam-row {
+    gap: 0.35rem;
+  }
+}
+
+.win .plan-exams .exam-note-row .g1 {
+  flex: 1 0 100%;
+}
