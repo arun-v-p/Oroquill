@@ -14,31 +14,31 @@ function PolicyDocument({ title, children }: { title: string; children: ReactNod
   }, [title]);
 
   return (
-    <article className="mx-auto max-w-3xl space-y-6 px-4 py-8 sm:px-7">
-      <header>
-        <p className="text-subtle text-xs font-semibold tracking-wider uppercase">
-          StudyDesk legal information
+    <main className="policy-document">
+      <article>
+        <header>
+          <h1>StudyDesk legal information</h1>
+          <h2 className="text-fg mt-1 text-2xl font-bold tracking-tight">{title}</h2>
+          <p className="text-subtle mt-2 text-sm">Effective date: {EFFECTIVE_DATE}</p>
+        </header>
+        <div className="policy-body">{children}</div>
+        <p className="policy-disclaimer">
+          These documents are not legal advice. They should be reviewed by a qualified legal
+          professional for the applicable jurisdictions.
         </p>
-        <h2 className="text-fg mt-1 text-2xl font-bold tracking-tight">{title}</h2>
-        <p className="text-subtle mt-2 text-sm">Effective date: {EFFECTIVE_DATE}</p>
-      </header>
-      <div className="text-muted space-y-6 text-sm leading-relaxed">{children}</div>
-      <p className="border-border bg-sunken text-subtle rounded-md border p-4 text-xs leading-relaxed">
-        These documents are not legal advice. They should be reviewed by a qualified legal
-        professional for the applicable jurisdictions.
-      </p>
-      <footer className="border-border flex flex-wrap gap-5 border-t pt-4 text-xs">
-        <Link className="text-muted hover:text-fg underline underline-offset-2" to="/privacy">
-          Privacy Policy
-        </Link>
-        <Link className="text-muted hover:text-fg underline underline-offset-2" to="/terms">
-          Terms of Service
-        </Link>
-        <Link className="text-muted hover:text-fg underline underline-offset-2" to="/">
-          Back to StudyDesk
-        </Link>
-      </footer>
-    </article>
+        <footer className="border-border flex flex-wrap gap-5 border-t pt-4 text-xs">
+          <Link className="text-muted hover:text-fg underline underline-offset-2" to="/privacy">
+            Privacy Policy
+          </Link>
+          <Link className="text-muted hover:text-fg underline underline-offset-2" to="/terms">
+            Terms of Service
+          </Link>
+          <Link className="text-muted hover:text-fg underline underline-offset-2" to="/">
+            Back to StudyDesk
+          </Link>
+        </footer>
+      </article>
+    </main>
   );
 }
 

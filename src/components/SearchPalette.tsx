@@ -2,6 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useLocation, useInRouterContext } from 'react-router-dom';
 import {
   CalendarRange,
+  AlarmClock,
+  BookOpen,
+  CalendarCheck,
+  Flag,
+  Folder,
+  GraduationCap,
+  LayoutTemplate,
+  Link2,
+  Map,
+  NotebookPen,
+  Route,
+  School,
   CornerDownLeft,
   FileText,
   ListTodo,
@@ -161,8 +173,20 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   };
 
   return (
-    <Modal open={open} onClose={onClose} title="Search StudyDesk" width="max-w-xl">
-      <div className="relative">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Search StudyDesk"
+      width="max-w-2xl"
+      footer={
+        <p className="search-keys">
+          <span>↑ ↓ Move</span>
+          <span>Enter Open</span>
+          <span>Esc Close</span>
+        </p>
+      }
+    >
+      <div className="search-box relative">
         <Search
           className="text-subtle pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2"
           aria-hidden="true"
@@ -186,7 +210,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
               choose(hits[active]);
             }
           }}
-          placeholder="Search pages, tasks, schedules, notes and materials…"
+          placeholder="Find a page or record…"
           aria-controls="search-results"
           aria-activedescendant={hits[active] ? 'search-option-' + active : undefined}
           aria-label="Search"
@@ -201,7 +225,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
         </p>
       )}
       <ul
-        className="mt-3 max-h-72 overflow-y-auto"
+        className="search-hits"
         id="search-results"
         hidden={!hits.length}
         role="listbox"
@@ -212,6 +236,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
             key={`${h.kind}-${h.id}`}
             id={'search-option-' + i}
             role="option"
+            aria-label={[h.label, categories[h.kind].label, h.detail].filter(Boolean).join(', ')}
             aria-selected={i === active}
             tabIndex={-1}
             onClick={() => choose(h)}
@@ -222,18 +247,19 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
               }
             }}
             onMouseEnter={() => setActive(i)}
-            className={`flex w-full items-center gap-3 rounded-md px-3 py-2.5 text-left transition-colors ${
-              i === active ? 'bg-accent-soft' : 'hover:bg-raised'
-            }`}
+            className="search-hit"
           >
             <KindIcon kind={h.kind} />
             <span className="min-w-0 flex-1">
-              <span className="text-fg block truncate text-sm font-medium">{h.label}</span>
-              {h.detail && <span className="text-muted block truncate text-xs">{h.detail}</span>}
+              <span className="search-result-title">{h.label}</span>
+              {h.detail && <span className="search-result-detail">{h.detail}</span>}
             </span>
-            {i === active && (
-              <CornerDownLeft className="text-subtle h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            )}
+            <span
+              className="search-kind"
+              aria-hidden="true"
+              data-label={categories[h.kind].label}
+            />
+            <CornerDownLeft className="search-enter" size={15} aria-hidden="true" />
           </li>
         ))}
       </ul>
@@ -241,18 +267,26 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
   );
 }
 
+const categories = {
+  page: { label: 'Page', icon: Map },
+  deadline: { label: 'Deadline', icon: Flag },
+  task: { label: 'Task', icon: ListTodo },
+  note: { label: 'Note', icon: StickyNote },
+  planner: { label: 'Planner', icon: CalendarCheck },
+  class: { label: 'Class', icon: School },
+  exam: { label: 'Exam', icon: GraduationCap },
+  examNote: { label: 'Exam note', icon: NotebookPen },
+  plan: { label: 'Revision plan', icon: Route },
+  session: { label: 'Session', icon: AlarmClock },
+  event: { label: 'Event', icon: CalendarRange },
+  file: { label: 'File', icon: FileText },
+  folder: { label: 'Folder', icon: Folder },
+  subject: { label: 'Subject', icon: BookOpen },
+  resource: { label: 'Resource', icon: Link2 },
+  template: { label: 'Template', icon: LayoutTemplate },
+} satisfies Record<Hit['kind'], { label: string; icon: typeof FileText }>;
+
 function KindIcon({ kind }: { kind: Hit['kind'] }) {
-  const cls = 'h-4 w-4 shrink-0 text-subtle';
-  switch (kind) {
-    case 'deadline':
-      return <ListTodo className={cls} aria-hidden="true" />;
-    case 'note':
-      return <StickyNote className={cls} aria-hidden="true" />;
-    case 'class':
-      return <CalendarRange className={cls} aria-hidden="true" />;
-    case 'planner':
-      return <CalendarRange className={cls} aria-hidden="true" />;
-    default:
-      return <FileText className={cls} aria-hidden="true" />;
-  }
+  const Icon = categories[kind].icon;
+  return <Icon size={18} aria-hidden="true" />;
 }

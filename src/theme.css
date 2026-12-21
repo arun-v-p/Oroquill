@@ -957,22 +957,6 @@
     color: var(--sd-danger);
     font-size: var(--text-xs);
   }
-
-  /* ---- boot spinner (also used by index.html before React mounts) ---- */
-  .boot-spinner {
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    border: 2px solid var(--sd-border);
-    border-top-color: var(--sd-accent);
-    animation: boot-spin 0.8s linear infinite;
-  }
-}
-
-@keyframes boot-spin {
-  to {
-    transform: rotate(360deg);
-  }
 }
 
 /* ---- entrance animations, all gated by prefers-reduced-motion in @layer utilities ---- */

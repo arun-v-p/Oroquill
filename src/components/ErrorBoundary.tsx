@@ -31,7 +31,7 @@ export class ErrorBoundary extends Component<Props, State> {
     if (!error) return this.props.children;
 
     return (
-      <div role="alert" className="card border-danger">
+      <div role="alert" className="waypoint failure">
         <h2 className="text-fg text-base font-semibold">
           {this.props.label ? `${this.props.label} failed to load` : 'Something went wrong'}
         </h2>

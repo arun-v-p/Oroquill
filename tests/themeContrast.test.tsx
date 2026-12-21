@@ -237,6 +237,22 @@ describe('theme token cascade', () => {
     );
   });
 
+  it('moves focus to each Settings section and expands the preferences summary', async () => {
+    const user = userEvent.setup();
+    renderThemedSettings();
+    const index = within(await screen.findByRole('navigation', { name: 'Settings sections' }));
+    for (const button of index.getAllByRole('button')) {
+      await user.click(button);
+      const target = button.getAttribute('aria-controls');
+      expect(target).toBeTruthy();
+      expect(document.getElementById(target!)).toHaveFocus();
+    }
+    const preferences = index.getByRole('button', { name: 'Preferences' });
+    expect(preferences).toHaveAttribute('aria-expanded', 'true');
+    await user.click(preferences);
+    expect(preferences).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Records on this device')).toBeNull();
+  });
   it('B4 T07 gives every appearance tile an explicit contrast-safe foreground', async () => {
     renderThemedSettings();
     await screen.findByRole('heading', { name: 'Settings' });

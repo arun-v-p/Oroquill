@@ -1278,153 +1278,71 @@
   border-width: 0;
 }
 
-/* ---------------------------------------------------------------------------
-   Authentication gate (Dark Glass, token-driven for dark and light themes).
-
-   Kept unlayered so it wins over ds.css's bare `input` / `button` rules while
-   using only --sd-* tokens. The old purple landing skin is intentionally gone.
-   ------------------------------------------------------------------------- */
+/* Dayline entry sheet */
 .auth-page {
-  position: relative;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  min-height: 100dvh;
+  grid-template-columns: minmax(0, 34rem) minmax(0, 25rem);
   align-items: center;
   justify-content: center;
-  width: 100%;
-  min-height: 100svh;
-  padding: clamp(1rem, 4vw, 2.5rem) 1rem;
-  overflow-x: hidden;
+  gap: clamp(2rem, 8vw, 10rem);
+  padding: max(2rem, env(safe-area-inset-top)) max(5vw, env(safe-area-inset-right))
+    max(2rem, env(safe-area-inset-bottom)) max(5vw, env(safe-area-inset-left));
+  background: var(--sd-bg);
   color: var(--sd-fg);
-  background-color: var(--sd-bg);
-  background-image:
-    radial-gradient(
-      56rem 30rem at 50% -10%,
-      color-mix(in srgb, var(--sd-accent) 12%, transparent),
-      transparent 68%
-    ),
-    radial-gradient(
-      40rem 26rem at 100% 110%,
-      color-mix(in srgb, var(--sd-info) 9%, transparent),
-      transparent 70%
-    );
   font-family: var(--font-sans);
-  isolation: isolate;
 }
-
-.auth-ambient {
-  position: fixed;
-  z-index: -1;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    linear-gradient(color-mix(in srgb, var(--sd-fg) 4%, transparent) 1px, transparent 1px),
-    linear-gradient(90deg, color-mix(in srgb, var(--sd-fg) 4%, transparent) 1px, transparent 1px);
-  background-size: 72px 72px;
-  mask-image: radial-gradient(ellipse at 50% 35%, black, transparent 72%);
-}
-
-.auth-card {
-  width: min(100%, 420px);
-  min-width: 0;
-  padding: clamp(1.5rem, 5vw, 2.5rem);
-  border: 1px solid var(--sd-border);
-  border-radius: 24px;
-  background-color: var(--sd-surface);
-  background-image: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--sd-raised) 88%, transparent),
-    color-mix(in srgb, var(--sd-surface) 92%, transparent)
-  );
-  box-shadow:
-    0 28px 90px rgb(0 0 0 / 0.45),
-    inset 0 1px rgb(255 255 255 / 0.06);
-  backdrop-filter: blur(22px) saturate(120%);
-}
-
-:root[data-theme='light'] .auth-card {
-  box-shadow:
-    0 24px 64px rgb(23 25 24 / 0.12),
-    inset 0 1px rgb(255 255 255 / 0.7);
-}
-
 .auth-header {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.4rem;
-  margin-bottom: 1.5rem;
-  text-align: center;
+  min-width: 0;
 }
-
-.auth-header .auth-logo {
-  flex: none;
-  width: 34px;
-  height: 38px;
-  margin-right: 0;
+.auth-header > svg:first-child {
+  width: 4rem;
+  height: auto;
+  margin-bottom: 1.6rem;
 }
-
 .auth-title {
-  margin: 0.25rem 0 0;
-  color: var(--sd-fg);
-  font-size: 1.6rem;
-  font-weight: 600;
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-}
-
-.auth-subtitle {
-  max-width: 30ch;
+  font: 520 clamp(3rem, 7.3vw, 7rem)/1 var(--display);
+  letter-spacing: -0.055em;
   margin: 0;
-  color: var(--sd-muted);
-  font-size: 0.85rem;
-  line-height: 1.5;
 }
-
+.auth-subtitle {
+  font-size: clamp(0.95rem, 1.3vw, 1.22rem);
+  color: var(--sd-muted);
+  margin: 0.5rem 0 0;
+}
+.auth-landscape {
+  display: block;
+  width: 100%;
+  margin-top: 3.5rem;
+  color: var(--sd-accent);
+}
+.auth-card {
+  --entry-paper: var(--sd-surface);
+  min-width: 0;
+  width: 100%;
+}
 .auth-tabs {
   display: flex;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  padding: 4px;
-  margin: 0 0 1.4rem;
-  border: 1px solid var(--sd-border);
-  border-radius: 14px;
-  background: var(--sd-sunken);
+  gap: 1.6rem;
+  border-bottom: 1px solid var(--sd-border);
+  margin-bottom: 1.75rem;
 }
-
 .auth-tabs button {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 40px;
-  padding: 8px 10px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
+  min-height: 3rem;
+  background: none;
   color: var(--sd-muted);
-  font: inherit;
-  font-size: 0.875rem;
-  font-weight: 500;
-  line-height: 1.25;
-  transition:
-    background-color var(--dur-fast) var(--ease-out-soft),
-    color var(--dur-fast) var(--ease-out-soft);
+  font: 550 0.98rem var(--font-sans);
 }
-
-.auth-tabs button:hover:not(:disabled):not(.on) {
-  color: var(--sd-fg);
-}
-
 .auth-tabs button.on {
-  background: var(--sd-accent);
-  color: var(--sd-accent-fg);
-  box-shadow: inset 0 1px rgb(255 255 255 / 0.25);
+  color: var(--sd-fg);
+  box-shadow: inset 0 -2px var(--sd-marker);
 }
-
+.auth-tabs button:hover {
+  color: var(--sd-accent);
+}
 .auth-tabs button:disabled {
-  cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.65;
 }
-
 .auth-form {
   display: grid;
   gap: 1rem;
@@ -1454,11 +1372,11 @@
   margin: 0;
   padding: 0 14px;
   border: 1px solid var(--sd-border-input);
-  border-radius: 14px;
-  background: var(--sd-sunken);
+  border-radius: 0.3rem;
+  background: var(--entry-paper);
   color: var(--sd-fg);
   font: inherit;
-  font-size: 0.9rem;
+  font-size: 1rem;
   line-height: 1.4;
   transition:
     border-color var(--dur-fast) var(--ease-out-soft),
@@ -1554,7 +1472,7 @@
   min-height: 46px;
   margin-top: 0.25rem;
   border: 1px solid transparent;
-  border-radius: 14px;
+  border-radius: 0.3rem;
   background: var(--sd-accent);
   color: var(--sd-accent-fg);
   font-size: 0.9rem;
@@ -1606,8 +1524,8 @@
   margin: 0;
   padding: 0 14px;
   border: 1px solid var(--sd-border-input);
-  border-radius: 14px;
-  background: var(--sd-raised);
+  border-radius: 0.3rem;
+  background: var(--entry-paper);
   color: var(--sd-fg);
   font: inherit;
   font-size: 0.9rem;
@@ -1659,7 +1577,7 @@
   margin: 1rem 0 0;
   padding: 0.75rem 0.85rem;
   border: 1px solid var(--sd-border);
-  border-radius: 12px;
+  border-radius: 0.25rem;
   background: var(--sd-raised);
   color: var(--sd-fg);
   font-size: 0.8rem;
@@ -1694,7 +1612,7 @@
 .auth-privacy {
   margin: 1.35rem 0 0;
   color: var(--sd-subtle);
-  font-size: 0.72rem;
+  font-size: 0.83rem;
   line-height: 1.5;
   text-align: center;
 }
@@ -1719,29 +1637,43 @@
   outline-offset: 2px;
 }
 
-@media (max-height: 680px) {
+@media (max-width: 48rem) {
   .auth-page {
-    justify-content: flex-start;
+    grid-template-columns: minmax(0, 26rem);
+    gap: 1.4rem;
+    align-content: center;
   }
-}
-
-@media (max-width: 480px) {
-  .auth-page {
-    padding: 16px 12px;
+  .auth-header {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 0.45rem 0.8rem;
   }
-  .auth-card {
-    padding: 1.25rem;
-    border-radius: 20px;
+  .auth-header > svg:first-child {
+    width: 2.9rem;
+    margin-bottom: 0.45rem;
   }
   .auth-title {
-    font-size: 1.45rem;
+    font-size: clamp(2.2rem, 10vw, 3rem);
   }
-  .auth-tabs button {
-    padding: 8px 6px;
-    font-size: 0.8125rem;
+  .auth-subtitle,
+  .auth-landscape {
+    grid-column: 1/-1;
+    margin: 0;
+  }
+  .auth-landscape {
+    height: clamp(3.2rem, 9vh, 6rem);
+    margin: 0.6rem auto 0;
+  }
+  .auth-tabs {
+    margin-bottom: 1.15rem;
   }
 }
-
+@media (max-height: 680px) and (max-width: 48rem) {
+  .auth-landscape {
+    display: none;
+  }
+}
 /* Maintain readable text over the brightest part of Glass gradients. */
 :root:not([data-theme='light']) .win .sg button.on {
   background-image: linear-gradient(180deg, #656e81, #4d5568);
