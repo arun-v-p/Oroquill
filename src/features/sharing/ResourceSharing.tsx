@@ -184,17 +184,17 @@ export function ResourceSharing({
 
   return (
     <section
-      className="border-line space-y-3 border-b pb-5"
+      className="resource-index border-line space-y-3 border-b pb-5"
       aria-labelledby="share-resources-title"
     >
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h3
+          <h2
             id="share-resources-title"
             className="text-fg flex items-center gap-2 text-base font-semibold"
           >
             <Link2 className="text-accent h-4 w-4" aria-hidden="true" /> Shareable resources
-          </h3>
+          </h2>
           <p className="text-subtle mt-1 text-sm">
             Keep useful links here, then export a previewed JSON list to share by file.
           </p>
@@ -238,7 +238,7 @@ export function ResourceSharing({
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <span className="truncate">{resource.title}</span>
+                  <span className="break-words">{resource.title}</span>
                   <ExternalLink className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 </a>
                 {resource.description && (

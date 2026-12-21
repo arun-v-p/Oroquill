@@ -1,0 +1,431 @@
+.library-columns {
+  display: grid;
+  grid-template-columns: minmax(15rem, 0.85fr) minmax(0, 2.25fr);
+  gap: clamp(2rem, 5vw, 6rem);
+  align-items: start;
+}
+.library-columns > * {
+  min-width: 0;
+}
+.library-sheet {
+  font-variant-numeric: tabular-nums;
+}
+.library-sheet .library-field {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  min-height: 3.35rem;
+  border-bottom: 1px solid var(--sd-border-input);
+  margin-bottom: 1.7rem;
+  color: var(--sd-accent);
+}
+.library-sheet .library-field:focus-within {
+  border-color: var(--sd-accent);
+  box-shadow: 0 1px var(--sd-accent);
+}
+:root .win .library-sheet .library-field input {
+  border: none;
+  box-shadow: none;
+  background: none;
+  min-width: 0;
+  flex: 1;
+  padding: 0.4rem 0;
+  margin: 0;
+  font-size: 1rem;
+  border-radius: 0;
+}
+.library-sheet svg {
+  flex-shrink: 0;
+}
+.library-muted,
+.library-sheet .text-subtle {
+  color: var(--sd-muted);
+  font-size: 0.91rem;
+  line-height: 1.6;
+}
+.library-muted {
+  margin: 0.9rem 0;
+}
+.note-entry,
+.atlas-subjects button {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 1.7rem minmax(0, 1fr);
+  padding: 1rem 0.35rem;
+  gap: 0.6rem;
+  align-items: baseline;
+  text-align: left;
+  border-bottom: var(--rule);
+  color: var(--sd-fg);
+  font-weight: 550;
+  transition: background-color var(--dur-fast);
+}
+.note-entry:hover,
+.atlas-subjects button:hover,
+.atlas .folder-filter:hover {
+  background-color: var(--sd-accent-soft);
+}
+.note-entry[aria-current],
+.atlas-subjects button[aria-pressed='true'] {
+  box-shadow: inset 3px 0 var(--sd-marker);
+  background: var(--sd-accent-soft);
+}
+.note-number,
+.atlas-subjects button span {
+  font: var(--small-type);
+  color: var(--sd-muted);
+  text-align: center;
+  align-self: center;
+}
+.note-number svg {
+  margin: auto;
+  color: var(--sd-warning);
+  transform: rotate(25deg);
+}
+.note-entry small,
+.atlas-name small {
+  display: block;
+  color: var(--sd-muted);
+  font: 400 0.82rem/1.5 var(--font-sans);
+  margin-top: 0.25rem;
+}
+.note-page {
+  max-width: 50rem;
+}
+.note-invitation {
+  text-align: center;
+  padding: clamp(2.5rem, 9vh, 6rem) 0;
+}
+.note-invitation svg {
+  width: 10rem;
+  margin: 0 auto 2rem;
+  color: var(--sd-accent);
+}
+.note-invitation p span {
+  display: block;
+}
+.note-tools,
+.note-tags,
+.note-byline {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+}
+.note-tools {
+  margin-bottom: 1rem;
+}
+.win .notebook .note-back {
+  display: none;
+}
+.note-byline {
+  font-size: 0.87rem;
+  color: var(--sd-muted);
+}
+.note-byline strong {
+  color: var(--sd-warning);
+}
+.win .note-page h2 {
+  font-size: clamp(2rem, 3.3vw, 3.7rem);
+  margin: 0.75rem 0;
+  letter-spacing: -0.035em;
+}
+.note-tags {
+  font-size: 0.86rem;
+  color: var(--sd-accent);
+  font-weight: 600;
+}
+.note-tags span:before {
+  content: '#';
+  color: var(--sd-muted);
+  margin-right: 2px;
+}
+.note-page .note-copy {
+  border-top: var(--rule);
+  margin-top: 1.6rem;
+  padding-top: 1.6rem;
+  max-width: 65ch;
+  white-space: pre-wrap;
+  font: 400 clamp(1.22rem, 1.55vw, 1.45rem)/1.65 var(--display);
+}
+:root .win .note-editor :is(input, textarea) {
+  background: none;
+  border-radius: 0;
+  border: 0;
+  border-bottom: var(--rule);
+  padding: 0.7rem 0;
+  width: 100%;
+  font: 400 1.3rem/1.6 var(--display);
+}
+.win .note-editor input[aria-label='Note title'] {
+  font-size: 1.85rem;
+}
+.win .note-editor input[aria-label='Note tags'] {
+  font: 400 1rem/1.5 var(--font-sans);
+}
+.note-editor [role='alert'] {
+  color: var(--sd-danger);
+}
+.atlas-subjects {
+  margin-bottom: 1.6rem;
+}
+.atlas-subjects button {
+  grid-template-columns: 1.5rem 1fr 2rem;
+  padding: 0.8rem 0;
+}
+.atlas .folder-row {
+  margin: 0;
+  border-bottom: var(--rule);
+}
+.win .atlas .folder-filter {
+  flex-wrap: nowrap;
+  gap: 0.45rem;
+  border: none;
+  padding: 0.65rem 0.3rem;
+}
+.win .atlas .folder-filter .g1 {
+  flex: 1;
+  white-space: normal;
+}
+.win .atlas .folder-filter.on {
+  box-shadow: inset 3px 0 var(--sd-marker);
+  background: var(--sd-accent-soft);
+}
+.win .atlas .folder-options-trigger {
+  opacity: 1;
+}
+.atlas .folder-menu {
+  border-radius: 0.35rem;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--sd-fg) 12%, transparent);
+}
+.atlas .folder-menu-item {
+  min-height: 2.5rem;
+  font-size: 0.9rem;
+}
+.atlas-index .pill[aria-pressed='true'] {
+  box-shadow: inset 0 -2px var(--sd-marker);
+  border-radius: 0;
+}
+.atlas-index .th {
+  margin-bottom: 0.45rem;
+}
+.atlas-content {
+  padding-top: 0.35rem;
+}
+.atlas-drop {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  flex-wrap: wrap;
+  text-align: left;
+  padding: 1.15rem 0.2rem;
+  margin: 1rem 0 0.55rem;
+  border-top: 1px dashed var(--sd-border-input);
+  border-bottom: 1px dashed var(--sd-border-input);
+  color: var(--sd-accent);
+  font-weight: 550;
+  transition: background-color var(--dur-fast);
+}
+.atlas-drop:hover,
+.atlas-drop:focus-visible {
+  background: var(--sd-accent-soft);
+}
+.atlas-drop small {
+  margin-left: auto;
+  color: var(--sd-muted);
+  font-size: 0.82rem;
+  font-weight: 400;
+}
+.atlas-file {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(7rem, 20%) auto;
+  gap: 0.7rem;
+  border-bottom: var(--rule);
+  padding: 1.1rem 0;
+}
+.atlas-file > svg {
+  color: var(--sd-accent);
+}
+.atlas-name strong {
+  font-weight: 560;
+}
+.atlas-actions {
+  display: flex;
+}
+.win .atlas-move select {
+  margin: 0;
+  width: 100%;
+  text-overflow: ellipsis;
+  background: none;
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+.atlas .resource-index {
+  border: 0;
+  margin-top: 2.25rem;
+  padding-top: 1.7rem;
+  border-top: var(--rule);
+}
+.atlas .resource-index > div:first-child {
+  display: grid;
+  gap: 0.5rem;
+}
+.atlas .resource-index > div:first-child p {
+  display: none;
+}
+.win .atlas .resource-index h2 svg {
+  display: none;
+}
+.atlas .resource-index > p.text-warning {
+  padding: 0;
+  background: none;
+  color: var(--sd-muted);
+  border: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+.atlas .resource-index > ul {
+  margin-top: 1rem;
+}
+.atlas .resource-index > ul a {
+  font-size: 1.04rem;
+  text-decoration: underline;
+  text-underline-offset: 0.24rem;
+}
+.win .atlas .modal-panel.card {
+  background: var(--sd-surface);
+  padding: 1.5rem;
+  border: var(--rule);
+  border-radius: 0.45rem;
+  box-shadow: 0 12px 36px color-mix(in srgb, var(--sd-bg) 25%, transparent);
+}
+.win .atlas .modal-body :is(input:not([type='checkbox']), textarea) {
+  width: 100%;
+}
+@media (max-width: 68rem) {
+  .atlas-file {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.4rem;
+  }
+  .atlas-actions {
+    grid-row: 2;
+    grid-column: 1/3;
+  }
+  .atlas-move {
+    grid-column: 3;
+    grid-row: 2;
+    max-width: 9rem;
+  }
+  .atlas-file .ib {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+}
+
+/* A retained route transform would anchor fixed dialogs to the whole library. */
+main > .atlas {
+  animation-fill-mode: backwards;
+}
+.atlas-toggle {
+  display: none;
+}
+@media (max-width: 55rem) {
+  .notebook .plan-heading {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 0.2rem 0.5rem;
+  }
+  .notebook .plan-heading > div:first-child {
+    display: contents;
+  }
+  .notebook .plan-heading .eb {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 52rem) {
+  .atlas-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 2.75rem;
+    color: var(--sd-accent);
+    font-weight: 600;
+  }
+  .atlas-toggle span {
+    font-size: 1.4rem;
+  }
+  #atlas-filters[data-open='false'] {
+    display: none;
+  }
+  .atlas-index .library-field {
+    margin-bottom: 0.25rem;
+  }
+
+  .library-columns {
+    display: block;
+  }
+  .library-sheet .library-field {
+    margin-bottom: 1rem;
+  }
+  .note-page {
+    display: contents;
+  }
+  .notebook .library-columns {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    align-items: stretch;
+  }
+  .capture {
+    order: -1;
+  }
+  .notebook[data-reading='true'] .note-index {
+    display: none;
+  }
+  .win .notebook .note-back {
+    display: inline-flex;
+  }
+  .notebook .note-tools {
+    gap: 0;
+  }
+  .note-invitation {
+    padding: 1.5rem 0;
+  }
+  .note-index .library-field {
+    margin-bottom: 1.4rem;
+  }
+  .win .atlas .atlas-index h2 {
+    font-size: 1.45rem;
+  }
+  .atlas-index {
+    border-bottom: var(--rule);
+    padding-bottom: 0.25rem;
+    margin-bottom: 1.2rem;
+  }
+  .atlas-drop {
+    font-size: 0.9rem;
+    gap: 0.5rem;
+  }
+  .atlas-drop small {
+    margin: 0;
+  }
+  .atlas-subjects {
+    margin-bottom: 1rem;
+  }
+  .atlas .resource-index > div:first-child .btn {
+    font-size: 0.85rem;
+  }
+}
+@media (max-width: 25rem) {
+  .atlas-move {
+    max-width: 7rem;
+  }
+  .win .atlas-actions .pill,
+  .win .note-tools .pill {
+    padding-inline: 0.32rem;
+  }
+}

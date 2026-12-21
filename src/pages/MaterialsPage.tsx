@@ -1,3 +1,6 @@
+import { FileText, Search, Upload, Trash2 } from 'lucide-react';
+import '../features/planning/planning.css';
+import '../features/library/library.css';
 import { SearchTarget } from '../components/SearchPalette';
 import {
   useEffect,
@@ -18,8 +21,11 @@ import {
   MAX_MATERIAL_SIZE_BYTES,
 } from '../store/materials';
 
-import { Add, Chip, Icon, Panel, Pill, LIBRARY_NAV, SectionNav } from '../reference/Reference';
+import { Add, Icon, Pill, LIBRARY_NAV, SectionNav } from '../reference/Reference';
 import { ResourceSharing } from '../features/sharing/ResourceSharing';
+
+const fileSize = (bytes: number) =>
+  bytes > 0 && bytes < 1024 ? bytes + ' B' : Math.round(bytes / 1024) + ' KB';
 
 const ALL_FILES_FILTER = 'all';
 const UNFILED_FILTER = 'unfiled';
@@ -249,9 +255,14 @@ export function MaterialsPage() {
   const [folderDeleting, setFolderDeleting] = useState<{ id: string; name: string } | null>(null);
   const [folderFilter, setFolderFilter] = useState(ALL_FILES_FILTER);
 
+  const [indexOpen, setIndexOpen] = useState(false);
   const [subjectFilter, setSubjectFilter] = useState<string | null>(null);
   const subject = materials.metadata.subjects.find((s) => s.id === subjectFilter);
   const files = materials.metadata.files;
+  const subjects = materials.metadata.subjects;
+  const bySubject = new Map(subjects.map((s) => [s.id, s.name]));
+  const counts = new Map<string, number>();
+  for (const file of files) counts.set(file.subjectId, (counts.get(file.subjectId) ?? 0) + 1);
   const folders = materials.metadata.folders;
   const links = studyResources.items;
   const totalBytes = files.reduce((sum, file) => sum + file.sizeBytes, 0);
@@ -276,7 +287,9 @@ export function MaterialsPage() {
         ? `No files in "${selectedFolder.name}" yet.`
         : folderFilter === UNFILED_FILTER
           ? 'No unfiled files.'
-          : 'No files uploaded yet.';
+          : subject
+            ? 'No files for this subject yet.'
+            : 'No files uploaded yet.';
   const visibleLinks = links.filter((link) =>
     link.title.toLowerCase().includes(search.toLowerCase()),
   );
@@ -427,13 +440,14 @@ export function MaterialsPage() {
   };
 
   return (
-    <>
+    <div className="plan-sheet library-sheet atlas">
       {preview && (
         <FilePreview key={preview.blobId} file={preview} close={() => setPreview(null)} />
       )}
       <SearchTarget
         reveal={({ kind, id }) => {
           setSearch('');
+          setIndexOpen(kind === 'subject' || kind === 'folder');
           setFolderFilter(
             kind === 'folder' && folders.some((f) => f.id === id) ? id : ALL_FILES_FILTER,
           );
@@ -441,21 +455,13 @@ export function MaterialsPage() {
         }}
       />
       <SectionNav items={LIBRARY_NAV} active="/materials" />
-      {subject && (
-        <div className="rw c" data-search-row={'subject:' + subject.id}>
-          {subject.name}
-          <Pill small onClick={() => setSubjectFilter(null)}>
-            Clear subject filter
-          </Pill>
-        </div>
-      )}
-      <div className="wh">
+      <div className="plan-heading">
         <div>
           <div className="eb">
             {files.length + links.length} item{files.length + links.length === 1 ? '' : 's'} ·{' '}
-            {Math.round(totalBytes / 1024)} KB on this device
+            {fileSize(totalBytes)} on this device
           </div>
-          <h2 className="t">Study materials</h2>
+          <h1>Study materials</h1>
         </div>
         <span className="sp" />
         <Pill dark aria-label="Add resource link" onClick={() => setAddingLink((open) => !open)}>
@@ -477,218 +483,271 @@ export function MaterialsPage() {
         />
       </div>
 
-      <div className="dr" style={{ marginTop: 0 }}>
-        <div style={{ flex: 1, maxWidth: 340 }}>
-          <input
-            aria-label="Search materials"
-            placeholder="Search files and links…"
-            style={{ margin: 0, borderRadius: 999 }}
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </div>
-      </div>
       {(actionError || materials.error) && (
         <p role="alert" style={{ color: 'var(--sd-danger)' }}>
           {actionError ?? materials.error}
         </p>
       )}
 
-      <div className="cols a3" style={{ marginTop: 0 }}>
-        <Panel style={{ margin: 0 }}>
-          <div
-            className="th"
-            style={{ marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8 }}
-          >
-            <h3 style={{ margin: 0 }}>Folders</h3>
-            <button
-              type="button"
-              className="pill d s"
-              style={{ marginLeft: 'auto' }}
-              onClick={() => {
-                if (addingFolder) setFolderName('');
-                setAddingFolder((open) => !open);
-                setFolderError(null);
-              }}
-            >
-              + Folder
-            </button>
+      <div className="library-columns">
+        <aside className="atlas-index" aria-label="Library index">
+          <div className="library-field">
+            <Search size={18} aria-hidden="true" />
+            <input
+              aria-label="Search materials"
+              placeholder="Search files and links…"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
           </div>
-          {addingFolder && (
-            <div className="dr" style={{ marginTop: 0, marginBottom: 8 }}>
-              <div style={{ flex: 1, minWidth: 140 }}>
-                <input
-                  aria-label="Folder name"
-                  placeholder="Folder name"
-                  value={folderName}
-                  onChange={(event) => {
-                    setFolderName(event.target.value);
-                    if (folderError) setFolderError(null);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter') {
-                      event.preventDefault();
-                      createFolder();
-                    }
-                  }}
-                  style={{ margin: 0, borderRadius: 999 }}
-                />
-              </div>
-              <Pill small onClick={createFolder}>
-                Create folder
-              </Pill>
-              <Pill
-                dark
-                small
+          <button
+            type="button"
+            className="atlas-toggle"
+            aria-expanded={indexOpen}
+            aria-controls="atlas-filters"
+            onClick={() => setIndexOpen(!indexOpen)}
+          >
+            Subjects &amp; folders <span aria-hidden="true">{indexOpen ? '−' : '+'}</span>
+          </button>
+          <div id="atlas-filters" data-open={indexOpen}>
+            {subjects.length > 0 && (
+              <section className="atlas-subjects">
+                <h2>Subjects</h2>
+                {subjects.map((item, i) => (
+                  <button
+                    type="button"
+                    key={item.id}
+                    data-search-row={'subject:' + item.id}
+                    aria-pressed={subject === item}
+                    onClick={() => {
+                      setFolderFilter(ALL_FILES_FILTER);
+                      setSubjectFilter(subject === item ? null : item.id);
+                    }}
+                  >
+                    <span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+                    {item.name}
+                    <span>{counts.get(item.id) ?? 0}</span>
+                  </button>
+                ))}
+              </section>
+            )}
+            <div className="th">
+              <h2>Folders</h2>
+              <button
+                type="button"
+                className="pill d s"
+                style={{ marginLeft: 'auto' }}
                 onClick={() => {
-                  setAddingFolder(false);
-                  setFolderName('');
+                  if (addingFolder) setFolderName('');
+                  setAddingFolder((open) => !open);
                   setFolderError(null);
                 }}
               >
-                Cancel
-              </Pill>
+                + Folder
+              </button>
             </div>
-          )}
-          {folderError && (
-            <p role="alert" style={{ color: 'var(--sd-danger)', fontSize: 12 }}>
-              {folderError}
-            </p>
-          )}
-          <div className="dr" style={{ marginTop: 0, marginBottom: 8 }}>
-            <Pill
-              small
-              dark={folderFilter !== ALL_FILES_FILTER}
-              aria-pressed={folderFilter === ALL_FILES_FILTER}
-              onClick={() => setFolderFilter(ALL_FILES_FILTER)}
-            >
-              All files
-            </Pill>
-            <Pill
-              small
-              dark={folderFilter !== UNFILED_FILTER}
-              aria-pressed={folderFilter === UNFILED_FILTER}
-              onClick={() => setFolderFilter(UNFILED_FILTER)}
-            >
-              Unfiled
-            </Pill>
-          </div>
-          {folders.length === 0 ? (
-            <p className="text-subtle py-1 text-sm">No folders yet.</p>
-          ) : (
-            folders.map((folder) => (
-              <div className="folder-row" data-search-row={'folder:' + folder.id} key={folder.id}>
-                <button
-                  type="button"
-                  className={`rw c folder-filter ${folderFilter === folder.id ? 'on' : ''}`.trim()}
-                  aria-pressed={folderFilter === folder.id}
-                  onClick={() => {
-                    setSubjectFilter(null);
-                    setFolderFilter(folder.id);
-                  }}
-                >
-                  <Icon name="folder" />
-                  <span className="g1">{folder.name}</span>
-                  <span className="eb"> · {folderCounts.get(folder.id) ?? 0}</span>
-                </button>
-                <FolderOptionsMenu
-                  folder={folder}
-                  onRename={openFolderRename}
-                  onDelete={(target) => {
-                    setFolderRenaming(null);
-                    setFolderDeleting({ id: target.id, name: target.name });
-                  }}
-                />
-              </div>
-            ))
-          )}
-        </Panel>
-
-        <Panel style={{ margin: 0 }}>
-          <h3>Files</h3>
-          <button
-            className="dz"
-            type="button"
-            disabled={busy}
-            onClick={() => fileRef.current?.click()}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-              e.preventDefault();
-              void upload(Array.from(e.dataTransfer.files));
-            }}
-          >
-            {busy ? 'Saving to this device…' : 'Drop files here or choose from device'}
-          </button>
-          {visibleFiles.length === 0 ? (
-            <p className="text-subtle py-1 text-sm">{filesEmptyMessage}</p>
-          ) : (
-            visibleFiles.map((file) => (
-              <div className="rw c" data-search-row={'file:' + file.id} key={file.id}>
-                <Icon name="file" />
-                <span className="g1">{file.name}</span>
-                <Chip tone="lo">Local file</Chip>
-                <span className="eb">{Math.round(file.sizeBytes / 1024)} KB</span>
+            {addingFolder && (
+              <div className="dr" style={{ marginTop: 0, marginBottom: 8 }}>
+                <div style={{ flex: 1, minWidth: 140 }}>
+                  <input
+                    aria-label="Folder name"
+                    placeholder="Folder name"
+                    value={folderName}
+                    onChange={(event) => {
+                      setFolderName(event.target.value);
+                      if (folderError) setFolderError(null);
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter') {
+                        event.preventDefault();
+                        createFolder();
+                      }
+                    }}
+                  />
+                </div>
+                <Pill small onClick={createFolder}>
+                  Create folder
+                </Pill>
                 <Pill
                   dark
                   small
                   onClick={() => {
-                    setActionError(null);
-                    setPreview(file);
+                    setAddingFolder(false);
+                    setFolderName('');
+                    setFolderError(null);
                   }}
                 >
-                  Open
+                  Cancel
                 </Pill>
-                <Pill dark small onClick={() => setRenaming({ id: file.id, name: file.name })}>
-                  Rename
-                </Pill>
-                <label className="eb">
-                  Folder
-                  <select
-                    aria-label={`Move ${file.name} to folder`}
-                    value={file.folderId ?? ''}
-                    onChange={(event) => {
-                      try {
-                        materials.moveFile(file.id, event.target.value || null);
-                        setActionError(null);
-                      } catch (error) {
-                        setActionError(
-                          error instanceof Error ? error.message : 'Could not move file.',
-                        );
-                      }
-                    }}
-                    style={{ margin: 0 }}
-                  >
-                    <option value="">No folder</option>
-                    {folders
-                      .filter((folder) => folder.subjectId === file.subjectId)
-                      .map((folder) => (
-                        <option key={folder.id} value={folder.id}>
-                          {folder.name}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-                <button
-                  type="button"
-                  className="ib"
-                  aria-label={`Delete ${file.name}`}
-                  onClick={() => void deleteFile(file.id)}
-                >
-                  <Icon name="close" />
-                </button>
               </div>
-            ))
-          )}
-        </Panel>
+            )}
+            {folderError && (
+              <p role="alert" style={{ color: 'var(--sd-danger)', fontSize: 12 }}>
+                {folderError}
+              </p>
+            )}
+            <div className="dr" style={{ marginTop: 0, marginBottom: 8 }}>
+              <Pill
+                small
+                dark
+                aria-pressed={!subject && folderFilter === ALL_FILES_FILTER}
+                onClick={() => {
+                  setSubjectFilter(null);
+                  setFolderFilter(ALL_FILES_FILTER);
+                }}
+              >
+                All files
+              </Pill>
+              <Pill
+                small
+                dark
+                aria-pressed={folderFilter === UNFILED_FILTER}
+                onClick={() => {
+                  setSubjectFilter(null);
+                  setFolderFilter(UNFILED_FILTER);
+                }}
+              >
+                Unfiled
+              </Pill>
+            </div>
+            {folders.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">No folders yet.</p>
+            ) : (
+              folders.map((folder) => (
+                <div className="folder-row" data-search-row={'folder:' + folder.id} key={folder.id}>
+                  <button
+                    type="button"
+                    className={`rw c folder-filter ${folderFilter === folder.id ? 'on' : ''}`.trim()}
+                    aria-pressed={folderFilter === folder.id}
+                    onClick={() => {
+                      setSubjectFilter(null);
+                      setFolderFilter(folder.id);
+                    }}
+                  >
+                    <Icon name="folder" />
+                    <span className="g1">{folder.name}</span>
+                    <span className="eb"> · {folderCounts.get(folder.id) ?? 0}</span>
+                  </button>
+                  <FolderOptionsMenu
+                    folder={folder}
+                    onRename={openFolderRename}
+                    onDelete={(target) => {
+                      setFolderRenaming(null);
+                      setFolderDeleting({ id: target.id, name: target.name });
+                    }}
+                  />
+                </div>
+              ))
+            )}
+          </div>
+        </aside>
+        <div className="atlas-content">
+          <section aria-label="Local files">
+            <div className="th">
+              <h2>Files</h2>
+              {subject && (
+                <Pill small dark onClick={() => setSubjectFilter(null)}>
+                  Clear subject filter
+                </Pill>
+              )}
+              <span className="sp" />
+              <span className="measure-label">
+                {subject?.name ??
+                  selectedFolder?.name ??
+                  (folderFilter === UNFILED_FILTER ? 'Unfiled' : 'On this device')}
+              </span>
+            </div>
+            <button
+              className="atlas-drop"
+              type="button"
+              disabled={busy}
+              onClick={() => fileRef.current?.click()}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => {
+                e.preventDefault();
+                void upload(Array.from(e.dataTransfer.files));
+              }}
+            >
+              <Upload size={19} aria-hidden="true" />
+              <span>
+                {busy ? 'Saving to this device…' : 'Drop files here or choose from device'}
+              </span>
+              <small>PDF · TXT · MD · DOCX / 50 MiB per file</small>
+            </button>
+            {visibleFiles.length === 0 ? (
+              <p className="text-subtle py-1 text-sm">{filesEmptyMessage}</p>
+            ) : (
+              visibleFiles.map((file) => (
+                <div className="atlas-file" data-search-row={'file:' + file.id} key={file.id}>
+                  <FileText size={20} aria-hidden="true" />
+                  <div className="atlas-name">
+                    <strong>{file.name}</strong>
+                    <small>
+                      <span>Local file</span> · {fileSize(file.sizeBytes)}
+                      {bySubject.has(file.subjectId) && ' · ' + bySubject.get(file.subjectId)}
+                    </small>
+                  </div>
+                  <div className="atlas-actions">
+                    <Pill
+                      dark
+                      small
+                      onClick={() => {
+                        setActionError(null);
+                        setPreview(file);
+                      }}
+                    >
+                      Open
+                    </Pill>
+                    <Pill dark small onClick={() => setRenaming({ id: file.id, name: file.name })}>
+                      Rename
+                    </Pill>
+                  </div>
+                  <label className="atlas-move">
+                    <span className="sr-only">Folder</span>
+                    <select
+                      aria-label={`Move ${file.name} to folder`}
+                      value={file.folderId ?? ''}
+                      onChange={(event) => {
+                        try {
+                          materials.moveFile(file.id, event.target.value || null);
+                          setActionError(null);
+                        } catch (error) {
+                          setActionError(
+                            error instanceof Error ? error.message : 'Could not move file.',
+                          );
+                        }
+                      }}
+                      style={{ margin: 0 }}
+                    >
+                      <option value="">No folder</option>
+                      {folders
+                        .filter((folder) => folder.subjectId === file.subjectId)
+                        .map((folder) => (
+                          <option key={folder.id} value={folder.id}>
+                            {folder.name}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    className="ib"
+                    aria-label={`Delete ${file.name}`}
+                    onClick={() => void deleteFile(file.id)}
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              ))
+            )}
+          </section>
 
-        <Panel style={{ margin: 0 }}>
-          <h3>Resource links</h3>
           <ResourceSharing
             visible={visibleLinks}
             creating={addingLink}
             onCloseCreate={() => setAddingLink(false)}
           />
-        </Panel>
+        </div>
       </div>
       {renaming && (
         <InlineDialog
@@ -771,6 +830,6 @@ export function MaterialsPage() {
           </p>
         </InlineDialog>
       )}
-    </>
+    </div>
   );
 }
