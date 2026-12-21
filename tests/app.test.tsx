@@ -540,10 +540,15 @@ describe('B4 shell and overlays', () => {
         'href',
         '#' + screen.getByRole('main').id,
       );
-      expect(screen.getByRole('region', { name: 'Daily schedule' })).toHaveAttribute(
-        'tabindex',
-        '0',
-      );
+      // No scroll container now. Tab from the last quick action straight into the schedule.
+      const schedule = screen.getByRole('region', { name: 'Daily schedule' });
+      screen.getByRole('link', { name: 'Start focus' }).focus();
+      await userEvent.tab();
+      expect(
+        within(schedule).getByRole('link', { name: 'Add a class in Timetable' }),
+      ).toHaveFocus();
+      expect(document.querySelector('.dayline-ruler')).toBeNull();
+      expect(within(schedule).getByRole('img', { name: /Current time/ })).toBeVisible();
     } finally {
       vi.unstubAllGlobals();
     }

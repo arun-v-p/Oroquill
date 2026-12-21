@@ -1,13 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { TodayPage } from '../src/pages/TodayPage';
 import { AppStoreProvider, KEYS } from '../src/store/AppStore';
 import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 import type { Task } from '../src/types';
-
-const RING_CIRCUMFERENCE = 2 * Math.PI * 15;
 
 function renderToday() {
   return render(
@@ -33,70 +31,44 @@ function task(id: string, title: string, completed: boolean, completedAt?: strin
   };
 }
 
-function ringParts() {
-  const ring = document.querySelector('.today-ring') as HTMLElement;
-  const progress = ring.querySelector('.today-ring-progress') as SVGCircleElement;
-  return { ring, progress };
-}
-
-describe('Today goal progress ring', () => {
+describe('Today engraved task progress', () => {
   beforeEach(() => localStorage.clear());
-
-  it('shows a gentle idle ring at 0/0 with no checkmark', () => {
+  function assertMarks(percent: number, total: number, completed: number) {
+    expect(document.querySelector('.engraving')).toHaveAttribute('data-progress', String(percent));
+    expect(document.querySelectorAll('.hatches i')).toHaveLength(total);
+    expect(document.querySelectorAll('.hatches [data-cut=true]')).toHaveLength(completed);
+    expect(document.querySelector('.today-ring')).toBeNull();
+  }
+  it('leaves the sheet blank at 0/0 without suggesting progress', () => {
     renderToday();
-    const { ring, progress } = ringParts();
-    expect(ring).toHaveClass('is-idle');
-    expect(ring).not.toHaveClass('is-complete');
-    expect(ring).toHaveAttribute('data-progress', '0');
-    expect(Number(progress.getAttribute('stroke-dashoffset'))).toBeCloseTo(RING_CIRCUMFERENCE);
-    expect(ring.querySelector('.today-ring-check')).toBeNull();
-    expect(screen.getByText('Add a task to start your day.')).toBeInTheDocument();
+    assertMarks(0, 0, 0);
+    expect(screen.queryByText('All done for today')).toBeNull();
+    expect(screen.getByText('Add a task to start your day.')).toBeVisible();
   });
-
-  it('reflects completed / total progress in stroke-dashoffset', () => {
-    const now = new Date().toISOString();
-    seedTasks([task('open-1', 'Open task', false), task('done-1', 'Done task', true, now)]);
+  it('engraves only completed work in the day scope', () => {
+    seedTasks([
+      task('open', 'Open', false),
+      task('done', 'Done', true, new Date().toISOString()),
+      task('unknown', 'No date', true),
+    ]);
     renderToday();
-    const { ring, progress } = ringParts();
-    expect(ring).not.toHaveClass('is-idle');
-    expect(ring).not.toHaveClass('is-complete');
-    expect(ring).toHaveAttribute('data-progress', '50');
-    expect(Number(progress.getAttribute('stroke-dashoffset'))).toBeCloseTo(RING_CIRCUMFERENCE / 2);
-    expect(ring.querySelector('.today-ring-check')).toBeNull();
-    expect(screen.getByText('1 of 2 tasks completed')).toBeInTheDocument();
+    assertMarks(50, 2, 1);
+    expect(screen.getByText('1 of 2 tasks completed')).toBeVisible();
+    expect(screen.queryByText('All done for today')).toBeNull();
   });
-
-  it('draws the checkmark and completes the ring when every goal is done', () => {
-    const now = new Date().toISOString();
-    seedTasks([task('done-1', 'Done task', true, now)]);
+  it('fills the engraving on completion and clears it on reopen', () => {
+    seedTasks([task('done', 'Done', true, new Date().toISOString())]);
     renderToday();
-    const { ring, progress } = ringParts();
-    expect(ring).toHaveClass('is-complete');
-    expect(ring).not.toHaveClass('is-idle');
-    expect(ring).toHaveAttribute('data-progress', '100');
-    expect(Number(progress.getAttribute('stroke-dashoffset'))).toBeCloseTo(0);
-    expect(ring.querySelector('.today-ring-check')).not.toBeNull();
-    expect(screen.getByText('All done for today')).toBeInTheDocument();
+    assertMarks(100, 1, 1);
+    expect(screen.getByText('All done for today')).toBeVisible();
+    fireEvent.click(screen.getByLabelText('Mark “Done” as incomplete'));
+    assertMarks(0, 1, 0);
   });
-
-  it('styles the ring as a minimal amber-gold SVG stroke with reduced-motion support', () => {
-    const css = readFileSync(resolve(process.cwd(), 'src', 'reference', 'reference.css'), 'utf8');
-    const start = css.indexOf('/* Today goal progress ring');
-    const end = css.indexOf('/* Calendar:', start);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(end).toBeGreaterThan(start);
-    const ringCss = css.slice(start, end);
-
-    expect(ringCss).not.toContain('linear-gradient');
-    expect(ringCss).not.toContain('rotate(-6deg)');
-    expect(ringCss).toMatch(/\.note \.ic\.today-ring \{[^}]*background:\s*transparent;/s);
-    expect(ringCss).toMatch(/\.note \.ic\.today-ring \{[^}]*box-shadow:\s*none;/s);
-    expect(ringCss).toMatch(/\.today-ring-track \{[^}]*stroke-width:\s*1\.75;/s);
-    expect(ringCss).toMatch(/\.today-ring-progress \{[^}]*stroke:\s*var\(--sd-warning\);/s);
-    expect(ringCss).toMatch(/\.today-ring-progress \{[^}]*stroke-width:\s*2\.5;/s);
-    expect(ringCss).toMatch(/\.today-ring-progress \{[^}]*transition:\s*stroke-dashoffset/s);
-    expect(ringCss).toMatch(
-      /@media \(prefers-reduced-motion: reduce\) \{[^}]*\.today-ring-progress \{[^}]*transition:\s*none;/s,
-    );
+  it('uses ink and relief with an explicit reduced motion alternative', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/features/today/today.css'), 'utf8');
+    expect(css).toContain('scaleY(1.25)');
+    expect(css).toMatch(/hatches i\s*\{[^}]*transition:/);
+    expect(css).toMatch(/prefers-reduced-motion: reduce[\s\S]+hatches i[^}]*transition: none/);
+    expect(css).not.toMatch(/linear-gradient|box-shadow/);
   });
 });

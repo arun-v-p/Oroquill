@@ -13,7 +13,7 @@ export function DaylineMark() {
 }
 
 /** Local wall time, midnight to midnight. No timer when the ruler is out of view. */
-export function DaylineRuler() {
+export function useVisibleMinute() {
   const ruler = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -42,6 +42,10 @@ export function DaylineRuler() {
       document.removeEventListener('visibilitychange', refresh);
     };
   }, []);
+  return { ruler, now };
+}
+export function DaylineRuler() {
+  const { ruler, now } = useVisibleMinute();
   const minutes = now.getHours() * 60 + now.getMinutes();
   const clock = [now.getHours(), now.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
   return (

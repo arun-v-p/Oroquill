@@ -147,7 +147,11 @@ export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSea
           )}
         </div>
       </div>
-      <DaylineRuler />
+      {pathname.replace(/\/$/, '') === '/today' ? (
+        <div className="dayline-seam" aria-hidden="true" />
+      ) : (
+        <DaylineRuler />
+      )}
     </header>
   );
 }

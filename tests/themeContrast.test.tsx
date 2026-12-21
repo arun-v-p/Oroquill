@@ -275,8 +275,8 @@ describe('B4 Glass component overrides', () => {
     );
   });
   it('T46 keeps reduced motion overrides for metrics and transitions', () => {
-    expect(css).toMatch(
-      /prefers-reduced-motion: reduce[\s\S]+today-ring-progress\s*\{\s*transition: none/,
+    expect(readSource('features', 'today', 'today.css')).toMatch(
+      /prefers-reduced-motion: reduce[\s\S]+hatches i[^}]*transition: none/,
     );
     expect(readSource('theme.css')).toContain('prefers-reduced-motion: reduce');
   });
