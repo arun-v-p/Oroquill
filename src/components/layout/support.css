@@ -15,14 +15,14 @@ main > :has(.modal-panel) {
 }
 .win .plan-sheet .modal-panel.card h2,
 .modal-panel.card h2,
-.waypoint h2,
+.route-message h2,
 .policy-document h3 {
   color: var(--sd-fg);
   font: 550 clamp(1.55rem, 2.1vw, 2rem)/1.15 var(--display);
   letter-spacing: -0.03em;
 }
 .modal-panel .btn,
-.waypoint .btn,
+.route-message .btn,
 .sd-notice .pill {
   border-radius: 0.3rem;
   min-height: 2.65rem;
@@ -162,13 +162,22 @@ main > :has(.modal-panel) {
 }
 @media (max-width: 32rem) {
   .search-hit {
-    gap: 0.5rem;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 0.2rem 0.5rem;
     padding: 0.7rem 0.45rem;
   }
   .search-kind {
-    max-width: 4.3rem;
-    text-align: right;
+    grid-column: 2;
+    grid-row: 1;
     line-height: 1.1;
+  }
+  .search-hit > svg {
+    grid-row: 1 / 3;
+  }
+  .search-hit > span:first-of-type {
+    grid-column: 2;
+    grid-row: 2;
   }
   .search-kind::before {
     font-size: 0.65rem;
@@ -199,14 +208,14 @@ main > :has(.modal-panel) {
   color: var(--sd-fg);
 }
 .policy-document h1,
-.waypoint > span {
+.route-message > span {
   font: 600 0.78rem var(--font-sans);
   color: var(--sd-muted);
   text-transform: uppercase;
   letter-spacing: 0.12em;
 }
 .policy-document h2,
-.win .waypoint h1 {
+.win .route-message h1 {
   font: 520 clamp(2.6rem, 6vw, 5rem)/1.04 var(--display);
   letter-spacing: -0.045em;
   margin-top: 1rem;
@@ -231,27 +240,27 @@ main > :has(.modal-panel) {
 .policy-document footer a {
   padding-block: 0.6rem;
 }
-.waypoint {
+.route-message {
   margin: clamp(2rem, 9vh, 9rem) auto;
   max-width: 40rem;
   color: var(--sd-fg);
   text-align: center;
   overflow-wrap: anywhere;
 }
-.waypoint > svg {
+.route-message > svg {
   margin: 0 auto 1rem;
 }
-.win .waypoint > p {
+.win .route-message > p {
   font-size: 1rem;
   color: var(--sd-muted);
   margin: 1rem 0 1.6rem;
 }
-.waypoint.failure {
+.route-message.failure {
   border-top: 2px solid var(--sd-danger);
   text-align: left;
   padding: 1.25rem;
 }
-.waypoint.failure pre {
+.route-message.failure pre {
   white-space: pre-wrap;
   font-size: 0.85rem;
   background: var(--sd-surface);

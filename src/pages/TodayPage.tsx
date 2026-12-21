@@ -364,7 +364,7 @@ export function TodayPage({ theme: _theme }: { theme: ResolvedTheme }) {
       {adding && (
         <div style={{ marginBottom: 18 }}>
           <div className="dr" style={{ marginBottom: addDetailsOpen ? 10 : 0 }}>
-            <div style={{ flex: 1, maxWidth: 520 }}>
+            <div className="task-draft">
               <input
                 aria-label="New task"
                 placeholder="Add a task and press Enter"

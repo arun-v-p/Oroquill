@@ -210,7 +210,7 @@ export function SearchPalette({ open, onClose }: { open: boolean; onClose: () =>
               choose(hits[active]);
             }
           }}
-          placeholder="Find a page or record…"
+          placeholder="Search StudyDesk…"
           aria-controls="search-results"
           aria-activedescendant={hits[active] ? 'search-option-' + active : undefined}
           aria-label="Search"

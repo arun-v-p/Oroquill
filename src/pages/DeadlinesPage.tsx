@@ -322,7 +322,7 @@ export function DeadlinesPage() {
           <input
             ref={quickInput}
             aria-label="Quick add"
-            placeholder="Quick add: OS assignment fri 6pm !high"
+            placeholder="Quick add: Lab Fri 6pm !high"
             style={{ margin: 0 }}
             value={quick}
             onChange={(event) => {

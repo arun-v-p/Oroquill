@@ -420,7 +420,8 @@ export function ExamTimetablePage() {
           className="btn btn--ghost !min-h-9 !py-1.5"
           onClick={() => setTemplateImportOpen(true)}
         >
-          <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template (JSON / CSV)
+          <FileUp className="h-4 w-4" aria-hidden="true" /> Import Template{' '}
+          <span className="max-sm:sr-only">(JSON / CSV)</span>
         </button>
         <Add label="Exam" ariaLabel="Add exam" onClick={() => setAdding((open) => !open)} />
       </div>
@@ -799,9 +800,7 @@ export function ExamTimetablePage() {
           <div style={{ marginTop: 12 }}>
             <textarea
               aria-label="Exam note text"
-              placeholder={
-                selectedExam ? `Add a note for ${selectedExam.subject}` : 'Add a general exam note'
-              }
+              placeholder={selectedExam ? 'Add an exam note' : 'Add a general exam note'}
               rows={2}
               value={noteDraft}
               onChange={(event) => {

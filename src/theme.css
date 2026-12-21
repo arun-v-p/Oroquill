@@ -235,16 +235,11 @@
     background: var(--sd-subtle);
   }
 
-  /* Native date/time pickers inherit the theme instead of the invert() hack */
+  /* Native picker icons already follow the root color scheme. */
   input[type='date']::-webkit-calendar-picker-indicator,
-  input[type='time']::-webkit-calendar-picker-indicator {
-    filter: invert(0.7);
+  input[type='time']::-webkit-calendar-picker-indicator,
+  input[type='datetime-local']::-webkit-calendar-picker-indicator {
     cursor: pointer;
-    opacity: 0.7;
-  }
-  :root[data-theme='light'] input[type='date']::-webkit-calendar-picker-indicator,
-  :root[data-theme='light'] input[type='time']::-webkit-calendar-picker-indicator {
-    filter: none;
   }
 }
 

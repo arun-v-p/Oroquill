@@ -3,7 +3,7 @@ import { DaylineMark } from '../components/layout/Dayline';
 
 export function NotFoundPage() {
   return (
-    <div className="waypoint">
+    <div className="route-message">
       <DaylineMark />
       <span>404</span>
       <h1>Page not found</h1>

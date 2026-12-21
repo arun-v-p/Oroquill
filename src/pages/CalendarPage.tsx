@@ -820,7 +820,7 @@ export function CalendarPage() {
               onChange={(e) => setEventDraft({ ...eventDraft, endDate: e.target.value })}
             />
           </label>
-          <label>
+          <label className="cal-all-day">
             <input
               type="checkbox"
               checked={eventDraft.allDay}
@@ -1175,7 +1175,7 @@ export function CalendarPage() {
               Title
               <input
                 aria-label="Title"
-                placeholder="Study group — Numerical Methods"
+                placeholder="Study group"
                 value={form.title}
                 onChange={(event) => {
                   setForm((current) => ({ ...current, title: event.target.value }));
