@@ -25,6 +25,70 @@ interface ProfileTransition {
   session: Session | null;
 }
 
+const SUPABASE_AUTH_STORAGE_KEY_PATTERN = /^sb-[a-z0-9-]+-auth-token$/i;
+
+function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function configuredSupabaseStorageKey(): string | null {
+  const url = import.meta.env.VITE_SUPABASE_URL;
+  if (typeof url !== 'string' || !url) return null;
+  try {
+    const projectRef = new URL(url).hostname.split('.')[0];
+    return projectRef ? `sb-${projectRef}-auth-token` : null;
+  } catch {
+    return null;
+  }
+}
+
+function isValidCachedSession(value: unknown): value is Session {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  const user = candidate.user;
+  if (!user || typeof user !== 'object') return false;
+  const id = (user as Record<string, unknown>).id;
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    id.length <= 200 &&
+    typeof candidate.access_token === 'string' &&
+    candidate.access_token.length > 0 &&
+    typeof candidate.refresh_token === 'string' &&
+    candidate.refresh_token.length > 0 &&
+    'expires_at' in candidate
+  );
+}
+
+function parseCachedSession(raw: string | null): Session | null {
+  if (!raw) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isValidCachedSession(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function readCachedSupabaseSession(): Session | null {
+  try {
+    const store = window.localStorage;
+    const expectedKey = configuredSupabaseStorageKey();
+    if (expectedKey) {
+      return parseCachedSession(store.getItem(expectedKey));
+    }
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index);
+      if (!key || !SUPABASE_AUTH_STORAGE_KEY_PATTERN.test(key)) continue;
+      const session = parseCachedSession(store.getItem(key));
+      if (session) return session;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 export function AccountProfileProvider({ children }: { children: ReactNode }) {
   const [profileState, setProfileState] = useState<ProfileState>({ status: 'loading' });
   const [transition, setTransition] = useState<ProfileTransition | null>(null);
@@ -34,6 +98,8 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let active = true;
     let authEventReceived = false;
+    let pausedForOffline = false;
+    let pendingProfile: StorageProfileId | undefined = undefined;
     if (!supabase) {
       setTransition({ revision: ++revision.current, session: null });
       return () => {
@@ -41,10 +107,26 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
       };
     }
 
+    const client = supabase;
+    const stopAutoRefresh = () => {
+      if (typeof client.auth.stopAutoRefresh === 'function') {
+        void client.auth.stopAutoRefresh();
+      }
+    };
+    const startAutoRefresh = () => {
+      if (typeof client.auth.startAutoRefresh === 'function') {
+        void client.auth.startAutoRefresh();
+      }
+    };
+
     const queueProfileChange = (session: Session | null) => {
       const nextProfile = session?.user.id ?? null;
       if (selectedProfile.current !== undefined && selectedProfile.current === nextProfile) {
+        pendingProfile = nextProfile;
         setProfileState({ status: 'ready', session });
+        return;
+      }
+      if (selectedProfile.current === undefined && pendingProfile === nextProfile) {
         return;
       }
       const nextRevision = ++revision.current;
@@ -56,34 +138,74 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
           return;
         }
       }
+      pendingProfile = nextProfile;
       setProfileState({ status: 'loading' });
       setTransition({ revision: nextRevision, session });
     };
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+
+    const offlineAtBoot = isOffline();
+    if (offlineAtBoot) {
+      pausedForOffline = true;
+      stopAutoRefresh();
+      queueProfileChange(readCachedSupabaseSession());
+    }
+
+    const handleOffline = () => {
+      pausedForOffline = true;
+      stopAutoRefresh();
+    };
+    const handleOnline = () => {
+      if (!pausedForOffline) return;
+      pausedForOffline = false;
+      startAutoRefresh();
+    };
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener('online', handleOnline);
+
+    const { data } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       authEventReceived = true;
+      if (event === 'INITIAL_SESSION' && session === null) {
+        const cached = readCachedSupabaseSession();
+        if (cached) {
+          queueProfileChange(cached);
+          return;
+        }
+        if (isOffline() && selectedProfile.current) return;
+      }
       queueProfileChange(session);
     });
-    void supabase.auth
-      .getSession()
-      .then(({ data: sessionData, error }) => {
-        if (!active || authEventReceived) return;
-        if (error) throw error;
-        queueProfileChange(sessionData.session);
-      })
-      .catch((error: unknown) => {
-        if (!active || authEventReceived) return;
-        setProfileState({
-          status: 'error',
-          message:
-            error instanceof Error
-              ? error.message
-              : 'Could not verify the current account session.',
+
+    if (!offlineAtBoot) {
+      void client.auth
+        .getSession()
+        .then(({ data: sessionData, error }) => {
+          if (!active || authEventReceived) return;
+          if (error) throw error;
+          const nextSession = sessionData.session ?? readCachedSupabaseSession();
+          queueProfileChange(nextSession);
+        })
+        .catch((error: unknown) => {
+          if (!active || authEventReceived) return;
+          const cached = readCachedSupabaseSession();
+          if (cached) {
+            queueProfileChange(cached);
+            return;
+          }
+          setProfileState({
+            status: 'error',
+            message:
+              error instanceof Error
+                ? error.message
+                : 'Could not verify the current account session.',
+          });
         });
-      });
+    }
 
     return () => {
       active = false;
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener('online', handleOnline);
       data.subscription.unsubscribe();
     };
   }, []);

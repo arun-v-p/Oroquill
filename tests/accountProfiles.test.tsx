@@ -14,13 +14,16 @@ const mocks = vi.hoisted(() => ({
   authCallback: null as ((event: string, session: Session | null) => void) | null,
   resolveGetSession: null as
     ((result: { data: { session: Session | null }; error: null }) => void) | null,
+  getSession: vi.fn(),
+  stopAutoRefresh: vi.fn(async () => undefined),
+  startAutoRefresh: vi.fn(async () => undefined),
 }));
 
 vi.mock('../src/lib/supabase', () => ({
   isSupabaseConfigured: true,
   supabase: {
     auth: {
-      getSession: vi.fn(
+      getSession: mocks.getSession.mockImplementation(
         () =>
           new Promise<{ data: { session: Session | null }; error: null }>((resolve) => {
             mocks.resolveGetSession = resolve;
@@ -30,15 +33,32 @@ vi.mock('../src/lib/supabase', () => ({
         mocks.authCallback = callback;
         return { data: { subscription: { unsubscribe: vi.fn() } } };
       }),
+      stopAutoRefresh: mocks.stopAutoRefresh,
+      startAutoRefresh: mocks.startAutoRefresh,
     },
   },
 }));
 
+const CACHED_AUTH_KEY = 'sb-testproject-auth-token';
+
+function setNavigatorOnline(online: boolean): void {
+  Object.defineProperty(window.navigator, 'onLine', {
+    configurable: true,
+    value: online,
+  });
+}
+
 afterEach(() => {
+  localStorage.clear();
+  setNavigatorOnline(true);
   setActiveStorageProfile(null);
   mocks.authCallback = null;
   mocks.resolveGetSession = null;
+  mocks.getSession.mockClear();
+  mocks.stopAutoRefresh.mockClear();
+  mocks.startAutoRefresh.mockClear();
   vi.useRealTimers();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
@@ -170,5 +190,97 @@ describe('account-local profiles', () => {
     expect(storageForProfile('account-b').getItem(MATERIALS_KEY)).toContain('"files":[]');
     expect(accountBBlob.put).not.toHaveBeenCalled();
     expect(profileBlobs).toHaveBeenCalledWith('account-a');
+  });
+
+  // Prevent offline startup from hanging on Supabase retries or logging out a cached user when INITIAL_SESSION emits null.
+  it('restores the cached local profile immediately when offline and reconciles when back online', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://testproject.supabase.co');
+    setNavigatorOnline(false);
+    storageForProfile(null).setItem('studydesk.tasks', 'guest-data');
+    storageForProfile('account-offline').setItem('studydesk.tasks', 'offline-tasks');
+    const cachedSession = {
+      access_token: 'cached-access-token',
+      refresh_token: 'cached-refresh-token',
+      expires_at: Math.floor(Date.now() / 1000) - 3600,
+      user: { id: 'account-offline', email: 'offline@example.test' },
+    } as Session;
+    localStorage.setItem(CACHED_AUTH_KEY, JSON.stringify(cachedSession));
+
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+
+    expect(await screen.findByText('account-offline:offline-tasks')).toBeInTheDocument();
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.stopAutoRefresh).toHaveBeenCalledOnce();
+    expect(getActiveStorageProfile()).toBe('account-offline');
+
+    // Supabase emits INITIAL_SESSION(null) after offline retry exhaustion; keep the cached profile active.
+    act(() => mocks.authCallback?.('INITIAL_SESSION', null));
+    expect(screen.getByText('account-offline:offline-tasks')).toBeInTheDocument();
+
+    // Coming back online resumes auto-refresh and accepts a refreshed token silently.
+    act(() => {
+      setNavigatorOnline(true);
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(mocks.startAutoRefresh).toHaveBeenCalledOnce();
+
+    act(() =>
+      mocks.authCallback?.('TOKEN_REFRESHED', {
+        ...cachedSession,
+        access_token: 'fresh-access-token',
+      }),
+    );
+    expect(screen.getByText('account-offline:offline-tasks')).toBeInTheDocument();
+
+    // Explicit sign-out (or server-confirmed invalidation) still signs out normally.
+    act(() => mocks.authCallback?.('SIGNED_OUT', null));
+    expect(await screen.findByText('guest:guest-data')).toBeInTheDocument();
+  });
+
+  // Protect cached users on flaky/unreachable connections where navigator.onLine stays true.
+  it('keeps the cached session when INITIAL_SESSION emits null while unreachable', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://testproject.supabase.co');
+    setNavigatorOnline(true);
+    storageForProfile(null).setItem('studydesk.tasks', 'guest-data');
+    storageForProfile('account-flaky').setItem('studydesk.tasks', 'flaky-tasks');
+    const cachedSession = {
+      access_token: 'cached-access-token',
+      refresh_token: 'cached-refresh-token',
+      expires_at: Math.floor(Date.now() / 1000) - 60,
+      user: { id: 'account-flaky', email: 'flaky@example.test' },
+    } as Session;
+    localStorage.setItem(CACHED_AUTH_KEY, JSON.stringify(cachedSession));
+
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+
+    act(() => mocks.authCallback?.('INITIAL_SESSION', null));
+    expect(await screen.findByText('account-flaky:flaky-tasks')).toBeInTheDocument();
+
+    act(() => mocks.authCallback?.('SIGNED_OUT', null));
+    expect(await screen.findByText('guest:guest-data')).toBeInTheDocument();
+  });
+
+  it('opens signed out immediately when offline with no cached session', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://testproject.supabase.co');
+    setNavigatorOnline(false);
+    storageForProfile(null).setItem('studydesk.tasks', 'guest-data');
+
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+
+    expect(await screen.findByText('guest:guest-data')).toBeInTheDocument();
+    expect(mocks.getSession).not.toHaveBeenCalled();
+    expect(mocks.stopAutoRefresh).toHaveBeenCalledOnce();
   });
 });
