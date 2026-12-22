@@ -10,8 +10,8 @@ Oroquill is a local-first academic workspace. See where classes and deadlines fa
 
 Sign in to get started. Your records and attachments stay in this browser. Use a ZIP backup to take them to another device.
 
-[![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/StudyDesk/)
-[Privacy Policy](https://arun-v-p.github.io/StudyDesk/privacy) · [Terms of Service](https://arun-v-p.github.io/StudyDesk/terms)
+[![Live demo](https://img.shields.io/badge/Live_demo-arun--v--p.github.io-8b7cf8?style=flat-square)](https://arun-v-p.github.io/Oroquill/)
+[Privacy Policy](https://arun-v-p.github.io/Oroquill/privacy) · [Terms of Service](https://arun-v-p.github.io/Oroquill/terms)
 [![CI](https://img.shields.io/badge/CI-passing-5cc39a?style=flat-square)](./.github/workflows/deploy.yml)
 [![Tests](https://img.shields.io/badge/tests-automated-5cc39a?style=flat-square)](./tests)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6.0_strict-3178c6?style=flat-square&logo=typescript&logoColor=white)](./tsconfig.json)
@@ -136,8 +136,8 @@ returns an explanatory offline page. Authentication is still required for the wo
 ## Getting started
 
 ```bash
-git clone https://github.com/arun-v-p/StudyDesk.git
-cd StudyDesk
+git clone https://github.com/arun-v-p/Oroquill.git
+cd Oroquill
 npm install
 npm run dev        # http://localhost:3000
 ```

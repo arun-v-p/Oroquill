@@ -92,12 +92,12 @@ async function run(label, url, blockStorage) {
 
 const a = await run(
   'normal browser (localStorage works)',
-  'https://arun-v-p.github.io/StudyDesk/',
+  'https://arun-v-p.github.io/Oroquill/',
   false,
 );
 const b = await run(
   'sandboxed preview pane (localStorage THROWS)',
-  'https://arun-v-p.github.io/StudyDesk/',
+  'https://arun-v-p.github.io/Oroquill/',
   true,
 );
 const c = await run(

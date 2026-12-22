@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { serviceWorkerSource } from '../scripts/app-shell-sw.mjs';
 
 const ORIGIN = 'https://arun-v-p.github.io';
-const SCOPE = `${ORIGIN}/StudyDesk/`;
+const SCOPE = `${ORIGIN}/Oroquill/`;
 const ASSETS = ['assets/index-abc123.js', 'assets/index-def456.css', 'manifest.webmanifest'];
 const prefix = 'studydesk-shell-' + encodeURIComponent(SCOPE) + ':';
 const BUILD_ID = 'build00000000001';

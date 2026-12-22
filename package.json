@@ -8,10 +8,10 @@
   },
   "description": "A local-first study planner: tasks, deadlines, timetable, calendar, notes and a Pomodoro timer.",
   "license": "MIT",
-  "homepage": "https://arun-v-p.github.io/StudyDesk/",
+  "homepage": "https://arun-v-p.github.io/Oroquill/",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/arun-v-p/StudyDesk.git"
+    "url": "git+https://github.com/arun-v-p/Oroquill.git"
   },
   "scripts": {
     "dev": "vite",

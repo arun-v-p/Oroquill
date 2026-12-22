@@ -67,7 +67,7 @@ function normalizePathBase(base) {
  * link and routes it to the app shell for the current build's base path instead
  * of hardcoding "/StudyDesk/", so renamed repos, custom domains, and user sites
  * keep working.
- * @param {string} base Vite base path (for example "/" or "/StudyDesk/").
+ * @param {string} base Vite base path (for example "/" or "/Oroquill/").
  * @returns {string} Complete 404.html document.
  */
 export function renderNotFoundHtml(base) {

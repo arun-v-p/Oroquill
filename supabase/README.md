@@ -9,7 +9,7 @@
    production URLs:
 
    - `http://localhost:3000/**`
-   - `https://arun-v-p.github.io/StudyDesk/**`
+   - `https://arun-v-p.github.io/Oroquill/**`
 
 4. In **Authentication → Sign In / Providers**, enable Email sign-in with
    password. Configure whether new users may sign up and whether email
