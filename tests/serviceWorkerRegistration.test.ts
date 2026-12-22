@@ -54,9 +54,9 @@ it('T37 T38 announces a waiting update after first control and observes installa
   registration.waiting = null;
   const alert = vi.fn();
   const stop = watchShell(alert, vi.fn());
-  await registerShell('/StudyDesk/');
-  expect(workers.register).toHaveBeenCalledWith('/StudyDesk/sw.js', {
-    scope: '/StudyDesk/',
+  await registerShell('/Oroquill/');
+  expect(workers.register).toHaveBeenCalledWith('/Oroquill/sw.js', {
+    scope: '/Oroquill/',
     updateViaCache: 'none',
   });
   expect(alert).not.toHaveBeenCalled();

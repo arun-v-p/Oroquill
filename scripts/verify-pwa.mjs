@@ -9,7 +9,7 @@ import { join, extname } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as wait } from 'node:timers/promises';
 
-const base = '/StudyDesk/';
+const base = '/Oroquill/';
 const temp = mkdtempSync(join(tmpdir(), 'studydesk-pwa-'));
 const profile = join(temp, 'chrome');
 const chromePath =

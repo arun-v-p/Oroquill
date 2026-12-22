@@ -25,7 +25,7 @@ function notFoundRedirect(
 
 describe('resolveBase', () => {
   it('derives the project base path from GITHUB_REPOSITORY', () => {
-    expect(resolveBase({ GITHUB_REPOSITORY: 'arun-v-p/StudyDesk' })).toBe('/StudyDesk/');
+    expect(resolveBase({ GITHUB_REPOSITORY: 'arun-v-p/Oroquill' })).toBe('/Oroquill/');
     expect(resolveBase({ GITHUB_REPOSITORY: 'some-user/custom-repo' })).toBe('/custom-repo/');
   });
 
@@ -43,8 +43,8 @@ describe('resolveBase', () => {
 
 describe('resolveSiteUrl', () => {
   it('derives the canonical site URL and honours VITE_SITE_URL', () => {
-    expect(resolveSiteUrl({ GITHUB_REPOSITORY: 'arun-v-p/StudyDesk' })).toBe(
-      'https://arun-v-p.github.io/StudyDesk/',
+    expect(resolveSiteUrl({ GITHUB_REPOSITORY: 'arun-v-p/Oroquill' })).toBe(
+      'https://arun-v-p.github.io/Oroquill/',
     );
     expect(resolveSiteUrl({ VITE_SITE_URL: 'https://example.test/' })).toBe(
       'https://example.test/',
@@ -57,25 +57,25 @@ describe('renderNotFoundHtml', () => {
   it('embeds the supplied base path instead of a hardcoded repository name', () => {
     const custom = renderNotFoundHtml('/custom-repo/');
     expect(custom).toContain('var target = "/custom-repo/";');
-    expect(custom).not.toContain('/StudyDesk/');
+    expect(custom).not.toContain('/Oroquill/');
 
     const root = renderNotFoundHtml('/');
     expect(root).toContain('var target = "/";');
-    expect(root).not.toContain('/StudyDesk/');
+    expect(root).not.toContain('/Oroquill/');
   });
 
   it('T21 preserves the deep-link path, query, and hash inside the derived base', () => {
-    const html = renderNotFoundHtml('/StudyDesk/');
+    const html = renderNotFoundHtml('/Oroquill/');
     const expected =
-      '/StudyDesk/?studydesk-path=' + encodeURIComponent('/deadlines?view=upcoming#top');
+      '/Oroquill/?studydesk-path=' + encodeURIComponent('/deadlines?view=upcoming#top');
     expect(
       notFoundRedirect(html, {
-        pathname: '/StudyDesk/deadlines',
+        pathname: '/Oroquill/deadlines',
         search: '?view=upcoming',
         hash: '#top',
       }),
     ).toBe(expected);
-    expect(notFoundRedirect(html, { pathname: '/StudyDesk/', search: '', hash: '' })).toBeNull();
+    expect(notFoundRedirect(html, { pathname: '/Oroquill/', search: '', hash: '' })).toBeNull();
   });
 
   it('routes unknown paths to the root for custom-domain bases', () => {

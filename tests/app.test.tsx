@@ -167,8 +167,8 @@ describe('App shell', () => {
   });
 
   it('loads a policy route directly beneath the GitHub Pages base path', async () => {
-    window.history.replaceState({}, '', '/StudyDesk/privacy');
-    render(<App basename="/StudyDesk/" />);
+    window.history.replaceState({}, '', '/Oroquill/privacy');
+    render(<App basename="/Oroquill/" />);
 
     expect(
       await screen.findByRole(
@@ -177,7 +177,7 @@ describe('App shell', () => {
         { timeout: ROUTE_LOAD_TIMEOUT },
       ),
     ).toBeVisible();
-    expect(window.location.pathname).toBe('/StudyDesk/privacy');
+    expect(window.location.pathname).toBe('/Oroquill/privacy');
   });
 
   it('marks the active nav item with aria-current', async () => {
