@@ -94,6 +94,11 @@ async function browser() {
     const msg = JSON.parse(data);
     pending.get(msg.id)?.(msg);
   };
+  ws.onclose = () => {
+    for (const resolve of [...pending.values()]) {
+      resolve({ error: { message: 'WebSocket closed' } });
+    }
+  };
   function send(method, params = {}, sessionId) {
     return new Promise((resolve, reject) => {
       const key = ++id;
@@ -145,7 +150,12 @@ async function browser() {
     };
     return { js, expect, go, call };
   }
-  return { tab, close: () => ws.close() };
+  return {
+    tab,
+    close: () => ws.close(),
+    quit: () =>
+      ws.readyState === WebSocket.OPEN ? send('Browser.close').catch(() => {}) : Promise.resolve(),
+  };
 }
 
 async function verify(browser, url, next) {
@@ -286,13 +296,42 @@ try {
   await verify(client, url, next);
   console.log('T48 configured and unconfigured artifacts, CSP and dormancy verified');
 } finally {
-  client?.close();
-  if (child?.pid && child.exitCode === null) {
+  if (child?.pid && child.exitCode === null && child.signalCode === null) {
     const exited = once(child, 'exit');
-    child.kill();
-    await exited;
+    if (client) {
+      const ac = new AbortController();
+      await Promise.race([
+        client.quit(),
+        exited,
+        wait(5000, undefined, { signal: ac.signal }).catch(() => {}),
+      ]);
+      ac.abort();
+      client.close();
+    }
+    if (child.exitCode === null && child.signalCode === null) {
+      const ac = new AbortController();
+      const done = await Promise.race([
+        exited.then(() => true),
+        wait(5000, false, { signal: ac.signal }).catch(() => false),
+      ]);
+      ac.abort();
+      if (!done) {
+        child.kill();
+        await exited;
+      }
+    }
+  } else {
+    client?.close();
   }
   server.close();
   server.closeAllConnections();
-  rmSync(temp, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  try {
+    rmSync(temp, { recursive: true, force: true, maxRetries: 8, retryDelay: 200 });
+  } catch (err) {
+    if (err?.code === 'ENOTEMPTY') {
+      console.warn(`Warning: failed to remove temp dir ${temp}: ${err.message}`);
+    } else {
+      throw err;
+    }
+  }
 }
