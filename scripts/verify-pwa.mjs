@@ -220,7 +220,7 @@ async function verify(browser, url, next) {
   for (const entry of cached)
     assert.ok(
       entry.startsWith(url) &&
-        /^(?:|assets\/[\w.-]+\.(?:js|css)|assets\/newsreader-latin-[\w-]+\.woff2|manifest\.webmanifest|favicon\.svg|(?:apple-touch-icon|icon-192|icon-512)\.png)$/.test(
+        /^(?:|assets\/[\w.-]+\.(?:js|css)|assets\/newsreader-latin-[\w-]+\.woff2|manifest\.webmanifest|favicon\.svg|(?:favicon|apple-touch-icon|icon-192|icon-512)\.png)$/.test(
           entry.slice(url.length),
         ),
     );
