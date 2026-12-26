@@ -287,6 +287,57 @@ describe('account-local profiles', () => {
 });
 
 describe('profile transition regressions', () => {
+  it('never opens an unrelated cached project when offline without a configured URL', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', '');
+    setNavigatorOnline(false);
+    localStorage.setItem(
+      CACHED_AUTH_KEY,
+      JSON.stringify({
+        ...session('unrelated'),
+        access_token: 'other-access',
+        refresh_token: 'other-refresh',
+        expires_at: 123,
+      }),
+    );
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+    expect(await screen.findByText('guest:empty')).toBeInTheDocument();
+    expect(getActiveStorageProfile()).toBeNull();
+  });
+
+  it('uses refreshed credentials during a duplicate offline profile restore', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://testproject.supabase.co');
+    setNavigatorOnline(false);
+    localStorage.setItem(
+      CACHED_AUTH_KEY,
+      JSON.stringify({
+        ...session('a'),
+        access_token: 'cached',
+        refresh_token: 'refresh',
+        expires_at: 123,
+      }),
+    );
+    function SessionProbe() {
+      return <output>{useAccountProfile().session?.user.email}</output>;
+    }
+    render(
+      <AccountProfileProvider>
+        <SessionProbe />
+      </AccountProfileProvider>,
+    );
+    act(() =>
+      mocks.authCallback?.('INITIAL_SESSION', {
+        ...session('a'),
+        user: { ...session('a').user, email: 'updated@example.test' },
+      }),
+    );
+    expect(await screen.findByText('updated@example.test')).toBeInTheDocument();
+    expect(getActiveStorageProfile()).toBe('a');
+  });
+
   it('ignores a superseded switch and a late initial auth event', async () => {
     render(
       <AccountProfileProvider>

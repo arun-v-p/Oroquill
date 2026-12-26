@@ -83,6 +83,7 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
   const [profileState, setProfileState] = useState<ProfileState>({ status: 'loading' });
   const [transition, setTransition] = useState<ProfileTransition | null>(null);
   const retrySave = useRef<(() => void) | null>(null);
+  const pendingSession = useRef<Session | null | undefined>(undefined);
   const revision = useRef(0);
   const selectedProfile = useRef<StorageProfileId | undefined>(undefined);
 
@@ -111,6 +112,13 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
 
     const queueProfileChange = (session: Session | null) => {
       const nextProfile = session?.user.id ?? null;
+      // Offline boot and INITIAL_SESSION can request the same restore.
+      // Keep the latest credentials without starting another restore.
+      if (selectedProfile.current === undefined) {
+        const pending = pendingSession.current;
+        pendingSession.current = session;
+        if (pending !== undefined && (pending?.user.id ?? null) === nextProfile) return;
+      }
       // Invalidate older callbacks even on a rapid A -> B -> A switch.
       const nextRevision = ++revision.current;
       const previous = selectedProfile.current;
@@ -229,9 +237,12 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
       recoverRestore(profileId);
       setActiveStorageProfile(profileId);
       selectedProfile.current = profileId;
-      setProfileState({ status: 'ready', session: transition.session });
+      const session = pendingSession.current ?? transition.session;
+      pendingSession.current = undefined;
+      setProfileState({ status: 'ready', session });
     }).catch((error: unknown) => {
       if (cancelled || transition.revision !== revision.current) return;
+      pendingSession.current = undefined;
       setProfileState({
         status: 'error',
         message:
