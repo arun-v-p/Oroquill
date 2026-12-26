@@ -1,3 +1,4 @@
+import { deleteSnapshots } from './snapshotDb';
 /**
  * Export / import.
  *
@@ -89,7 +90,18 @@ export type ClearAllResult = {
 };
 
 // These are all localStorage records. Material bytes are added separately to complete ZIP archives.
-const BACKUP_KEYS = [...Object.values(KEYS), EXAM_TIMETABLE_KEY, MATERIALS_KEY, TIMER_STORAGE_KEY];
+export const SNAPSHOT_KEYS = [...Object.values(KEYS), EXAM_TIMETABLE_KEY, TIMER_STORAGE_KEY];
+const BACKUP_KEYS = [...SNAPSHOT_KEYS, MATERIALS_KEY];
+
+export function validateSnapshot(records: Record<string, string | null>) {
+  if (Object.keys(records).length !== SNAPSHOT_KEYS.length) throw new Error('Incomplete snapshot.');
+  for (const key of SNAPSHOT_KEYS) {
+    const raw = records[key];
+    if (raw === null) continue;
+    if (typeof raw !== 'string') throw new Error('Invalid snapshot.');
+    validatedValue(key, raw);
+  }
+}
 
 export function exportBackup(profileId: StorageProfileId = getActiveStorageProfile()): Backup {
   flushProfile(profileId);
@@ -1050,6 +1062,7 @@ export async function clearAllData(): Promise<ClearAllResult> {
         clearKey(guestStorage, key, 'guest-sync');
       }
     }
+    if (profileId !== null && !(await deleteSnapshots(profileId))) storageOk = false;
     const attachmentsOk = await deleteMaterialDatabase(profileId);
     const syncOk = await sync;
     return {
@@ -1069,8 +1082,23 @@ function isRestoreSnapshot(
   return typeof (snapshot as RestoreSnapshot).storage === 'object';
 }
 
-export async function restoreSnapshot(
+export function restoreSnapshot(snapshot: RestoreSnapshot | Record<string, string | null>) {
+  return applySnapshot(snapshot, false);
+}
+
+export async function restoreLocalRecords(
+  id: string,
+  records: Record<string, string | null>,
+  expected: Record<string, string | null>,
+) {
+  validateSnapshot(records);
+  return applySnapshot({ profileId: id, storage: records }, true, expected);
+}
+
+async function applySnapshot(
   snapshot: RestoreSnapshot | Record<string, string | null>,
+  local: boolean,
+  expected?: Record<string, string | null>,
 ): Promise<void> {
   const profileId = isRestoreSnapshot(snapshot) ? snapshot.profileId : getActiveStorageProfile();
   if (profileId !== undefined && profileId !== getActiveStorageProfile()) {
@@ -1084,8 +1112,25 @@ export async function restoreSnapshot(
     const resume = suspendPersistence(id);
     try {
       const store = storageForProfile(id);
-      const original = snapshotStorage(id);
-      checkDestination(original);
+      const original = local
+        ? Object.fromEntries(SNAPSHOT_KEYS.map((key) => [key, store.getItem(key)]))
+        : snapshotStorage(id);
+      if (local) {
+        // Explicit recovery may repair corrupt JSON, but must never downgrade newer records.
+        for (const [key, raw] of Object.entries(original)) {
+          if (raw !== expected?.[key])
+            throw new Error('Records changed. Review the snapshot and retry.');
+          if (raw === null) continue;
+          let parsed: unknown;
+          try {
+            parsed = JSON.parse(raw);
+          } catch {
+            continue;
+          }
+          if (isRecordValue(parsed) && typeof parsed.v === 'number' && parsed.v > SCHEMA_VERSION)
+            throw new Error('A newer version of Oroquill is required.');
+        }
+      } else checkDestination(original);
       const marker = restoreKey(id);
       if (
         failures !== storageFailureCount() ||

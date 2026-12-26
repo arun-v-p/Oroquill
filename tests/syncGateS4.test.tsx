@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
   rpc: vi.fn(),
   create: vi.fn(),
   close: vi.fn(),
-  open: vi.fn(),
+  openSyncJournal: vi.fn(),
 }));
 vi.mock('../src/lib/supabase', () => ({
   isSupabaseConfigured: true,
@@ -86,23 +86,31 @@ beforeEach(() => {
   vi.stubEnv('VITE_SUPABASE_URL', `https://${project}.supabase.co`);
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'sb_publishable_' + project);
   vi.stubGlobal('fetch', vi.fn());
-  mocks.open.mockImplementation(() => {
+  mocks.openSyncJournal.mockImplementation(() => {
     const request = { onsuccess: () => {}, result: { close: mocks.close } };
     queueMicrotask(() => request.onsuccess());
     return request;
   });
   vi.stubGlobal('indexedDB', {
     open(name: string, version: number) {
-      if (!name.startsWith('studydesk-materials')) return mocks.open(name, version);
-      // App boot independently checks the materials store for orphaned blobs.
+      if (name.startsWith('studydesk-f18-staging-')) return mocks.openSyncJournal(name, version);
+      // Materials and recovery snapshots can open independently of sync consent.
       const db = {
         close: vi.fn(),
         transaction() {
           const tx = {
-            objectStore: () => ({ getAllKeys: () => ({ result: [] }) }),
+            objectStore: () => ({
+              getAllKeys: () => ({ result: [] }),
+              get() {
+                const read = { result: undefined, onsuccess: () => {} };
+                queueMicrotask(() => read.onsuccess());
+                return read;
+              },
+              put: vi.fn(),
+            }),
             oncomplete: () => {},
           };
-          queueMicrotask(() => tx.oncomplete());
+          queueMicrotask(() => queueMicrotask(() => tx.oncomplete()));
           return tx;
         },
       };
@@ -129,7 +137,7 @@ describe('Feature 18 eligibility and lifecycle', () => {
       await change(session('A'));
       fireEvent(window, new Event('online'));
       expect(screen.queryByRole('button')).toBeNull();
-      expect(mocks.open).not.toHaveBeenCalled();
+      expect(mocks.openSyncJournal).not.toHaveBeenCalled();
       expect(mocks.create).not.toHaveBeenCalled();
       expect(mocks.rpc).not.toHaveBeenCalled();
       expect(fetch).not.toHaveBeenCalled();
@@ -211,11 +219,12 @@ describe('Feature 18 eligibility and lifecycle', () => {
     await change(session('A'));
     const consent = await screen.findByRole('checkbox', { name: 'Enable staging record sync' });
     expect(consent).not.toBeChecked();
-    expect(mocks.open).not.toHaveBeenCalled();
+    expect(mocks.openSyncJournal).not.toHaveBeenCalled();
     fireEvent.click(consent);
     await waitFor(() =>
       expect(mocks.rpc).toHaveBeenCalledWith('f18_pull_v1', { p_after: null, p_limit: 100 }),
     );
+    expect(mocks.openSyncJournal).toHaveBeenCalledWith(`studydesk-f18-staging-${project}`, 1);
     expect(mocks.create).toHaveBeenCalledTimes(1);
     expect(builder.setHeader).toHaveBeenCalledWith('Authorization', 'Bearer test-A');
     fireEvent.click(consent);

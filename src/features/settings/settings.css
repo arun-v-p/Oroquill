@@ -188,3 +188,20 @@ main > .settings-sheet {
     font-size: 0.82rem;
   }
 }
+
+.local-recovery h3 {
+  margin: 1.5rem 0 0.5rem;
+  font: 550 1.2rem/1.3 var(--display);
+}
+.local-recovery p {
+  margin-block: 0.65rem;
+}
+.snapshot-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  padding-block: 0.5rem;
+  border-bottom: var(--rule);
+}

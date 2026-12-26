@@ -1,3 +1,4 @@
+import { watchSnapshots } from '../../store/localSnapshots';
 import { isDemo, workspaceUrl } from '../../lib/demo';
 import { applyShellUpdate, watchShell } from '../../lib/serviceWorker';
 import { useCallback, useEffect, useState } from 'react';
@@ -45,6 +46,10 @@ export function AppShell() {
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const { pathname } = useLocation();
   const { toast, storageError } = useStore();
+  const [snapshotFailed, setSnapshotFailed] = useState(false);
+  useEffect(() => {
+    if (!isDemo && profileId) return watchSnapshots(profileId, setSnapshotFailed);
+  }, [profileId]);
   const [showBackup, setShowBackup] = useState(true);
 
   const [applying, setApplying] = useState(false);
@@ -145,8 +150,14 @@ export function AppShell() {
           </div>
         )}
 
+        {snapshotFailed && (
+          <aside className="backup-reminder" role="status">
+            Automatic snapshot unavailable.{' '}
+            <Link to="/settings">Review recovery and export a backup</Link>
+          </aside>
+        )}
         {!isDemo && storageError && <StorageWarning message={storageError} />}
-        {!isDemo && !storageError && showBackup && pathname === '/today' && (
+        {!isDemo && !snapshotFailed && !storageError && showBackup && pathname === '/today' && (
           <aside className="backup-reminder" aria-label="Backup reminder">
             <span>
               This workspace uses browser storage. Keep a separate ZIP copy before clearing site

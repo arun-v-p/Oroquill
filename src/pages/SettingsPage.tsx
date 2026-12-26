@@ -1,3 +1,4 @@
+import { RecoverySettings } from '../features/settings/RecoverySettings';
 import { isDemo } from '../lib/demo';
 import { Check, HardDrive } from 'lucide-react';
 import '../features/planning/planning.css';
@@ -333,6 +334,7 @@ export function SettingsPage() {
                     : 'Replace overwrites existing data'}
                 </span>
               </div>
+              {profileId && <RecoverySettings key={profileId} id={profileId} />}
             </section>
           )}
 
@@ -539,8 +541,8 @@ export function SettingsPage() {
               )}
               {confirmClear && (
                 <p style={{ marginTop: 8 }}>
-                  Removes all Oroquill data from this profile, including exams, materials and timer
-                  stats.{' '}
+                  Removes all Oroquill data from this profile, including local snapshots, exams,
+                  materials and timer stats.{' '}
                   <Pill onClick={clearData} small>
                     Delete everything
                   </Pill>
