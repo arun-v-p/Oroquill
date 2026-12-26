@@ -1,3 +1,4 @@
+import { isDemo, workspaceUrl } from '../../lib/demo';
 import { applyShellUpdate, watchShell } from '../../lib/serviceWorker';
 import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
@@ -34,7 +35,9 @@ function hasOtherWorkspace(id: string) {
 
 export function AppShell() {
   const { session, profileId } = useAccountProfile();
-  const [showProfile, setShowProfile] = useState(() => profileId && hasOtherWorkspace(profileId));
+  const [showProfile, setShowProfile] = useState(
+    () => !isDemo && profileId && hasOtherWorkspace(profileId),
+  );
   const [searchOpen, setSearchOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const { pathname } = useLocation();
@@ -86,6 +89,19 @@ export function AppShell() {
         </a>
         <Topbar pathname={pathname} onOpenSearch={() => setSearchOpen(true)} />
 
+        {isDemo && (
+          <div className="sd-notice demo-bar">
+            <span>
+              <strong>Demo workspace</strong> &middot; Edits last until you refresh or leave.
+            </span>
+            <button type="button" className="pill d s" onClick={() => window.location.reload()}>
+              Reset demo
+            </button>
+            <a className="pill s" href={workspaceUrl}>
+              Exit demo
+            </a>
+          </div>
+        )}
         {showProfile && (
           <div role="status" className="sd-notice">
             <span>

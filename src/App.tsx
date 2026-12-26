@@ -1,6 +1,8 @@
+import { isDemo } from './lib/demo';
 import { lazy, Suspense } from 'react';
 import {
   BrowserRouter,
+  HashRouter,
   MemoryRouter,
   Navigate,
   Outlet,
@@ -16,7 +18,11 @@ import { ShellBoot } from './components/ShellBoot';
 import { useTheme } from './hooks/useTheme';
 import { useStore } from './store/AppStore';
 import { TodayPage } from './pages/TodayPage';
-import { AccountProfileProvider, useAccountProfile } from './features/sync/AccountProfile';
+import {
+  DemoProfile,
+  AccountProfileProvider,
+  useAccountProfile,
+} from './features/sync/AccountProfile';
 import { SyncProvider } from './features/sync/SyncProvider';
 import { AuthLandingPage } from './pages/AuthLandingPage';
 
@@ -76,7 +82,7 @@ function restoreGithubPagesPath(): void {
   );
 }
 
-restoreGithubPagesPath();
+if (!isDemo) restoreGithubPagesPath();
 
 /**
  * The production build emits static entry documents for the legal routes so
@@ -97,9 +103,17 @@ function hasUsableLocation(): boolean {
   }
 }
 
-const Router = hasUsableLocation() ? BrowserRouter : MemoryRouter;
+const Router = isDemo ? HashRouter : hasUsableLocation() ? BrowserRouter : MemoryRouter;
 
 export default function App({ basename = import.meta.env.BASE_URL }: { basename?: string } = {}) {
+  if (isDemo)
+    return (
+      <DemoProfile>
+        <AppStoreProvider>
+          <ThemedApp basename="/" />
+        </AppStoreProvider>
+      </DemoProfile>
+    );
   return (
     <AccountProfileProvider>
       <ProfiledApp basename={basename} />
@@ -128,8 +142,14 @@ function ThemedApp({ basename }: { basename: string }) {
         <Routes>
           <Route path="privacy" element={<PrivacyPolicyPage />} />
           <Route path="terms" element={<TermsOfServicePage />} />
-          <Route path="login" element={<AuthLandingPage />} />
-          <Route path="/" element={<AuthLandingPage />} />
+          <Route
+            path="login"
+            element={isDemo ? <Navigate replace to="/today" /> : <AuthLandingPage />}
+          />
+          <Route
+            path="/"
+            element={isDemo ? <Navigate replace to="/today" /> : <AuthLandingPage />}
+          />
           <Route element={<RequireAuthentication />}>
             <Route
               element={
@@ -238,7 +258,7 @@ function RequireAuthentication() {
   const { session } = useAccountProfile();
   const location = useLocation();
 
-  if (!session) {
+  if (!isDemo && !session) {
     return (
       <Navigate
         to="/"

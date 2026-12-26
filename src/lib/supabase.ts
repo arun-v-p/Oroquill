@@ -1,3 +1,4 @@
+import { isDemo } from '../lib/demo';
 import { createClient } from '@supabase/supabase-js';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -7,7 +8,7 @@ const isOnline = typeof navigator === 'undefined' || navigator.onLine !== false;
 
 /** Undefined in preview builds until the project is configured. */
 export const supabase =
-  url && publishableKey
+  !isDemo && url && publishableKey
     ? createClient(url, publishableKey, {
         auth: {
           persistSession: true,

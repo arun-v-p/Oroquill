@@ -1,3 +1,4 @@
+import { isDemo } from '../lib/demo';
 /**
  * Validated, versioned, cross-tab-synced localStorage state.
  *
@@ -333,7 +334,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
         // Store writers compete. Restore and sync notifications already flush or merge pending edits.
         receive(detail.value, detail.sourceId !== undefined);
     };
-    window.addEventListener('storage', onStorage);
+    if (!isDemo) window.addEventListener('storage', onStorage);
     window.addEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
     return () => {
       window.removeEventListener('storage', onStorage);

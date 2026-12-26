@@ -63,7 +63,8 @@
         try {
           // Reading localStorage throws in a sandboxed iframe or when site data
           // is blocked; the app itself degrades gracefully via lib/safeStorage.
-          raw = window.localStorage.getItem('studydesk.settings');
+          if (!new URLSearchParams(location.search).has('demo'))
+            raw = window.localStorage.getItem('studydesk.settings');
         } catch (e) {
           raw = null;
         }

@@ -1,3 +1,4 @@
+import { isDemo } from '../lib/demo';
 /**
  * Storage access that never throws.
  *
@@ -347,10 +348,10 @@ export function storageFailureError(cause: unknown): Error {
   return error;
 }
 
-const backend = new DomStorage();
+const backend = isDemo ? new MemoryStorage('Temporary demo workspace') : new DomStorage();
 
 export function lastStorageError(): Error {
-  return backend.failure ?? storageFailureError(null);
+  return (backend instanceof DomStorage && backend.failure) || storageFailureError(null);
 }
 
 const fixedProfileStores = new Map<string, SafeStorage>();

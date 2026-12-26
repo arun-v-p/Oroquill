@@ -1,3 +1,4 @@
+import { demoUrl } from '../lib/demo';
 import { DaylineMark } from '../components/layout/Dayline';
 import { useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Eye, EyeOff, LoaderCircle } from 'lucide-react';
@@ -261,6 +262,9 @@ export function AuthLandingPage() {
             ? 'Sign in to your local-first academic workspace'
             : 'Create your local-first academic workspace'}
         </p>
+        <a className="pill d demo-entry" href={demoUrl}>
+          Explore demo <span aria-hidden="true">&rarr;</span>
+        </a>
         <svg className="auth-landscape" viewBox="0 0 560 160" fill="none" aria-hidden="true">
           <circle cx="395" cy="44" r="23" fill="var(--sd-marker)" />
           {Array.from({ length: 18 }, (_, i) => (
