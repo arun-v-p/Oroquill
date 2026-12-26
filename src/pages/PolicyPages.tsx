@@ -88,9 +88,12 @@ export function PrivacyPolicyPage() {
       <PolicySection title="Local-first storage and profiles">
         <p>
           Oroquill stores planner records and settings locally in this browser using localStorage.
-          Each signed-in account has a separate profile. Attachments are stored in IndexedDB.
-          Storage is specific to the browser and site origin. Clearing site data or losing access to
-          your device can make these records unavailable.
+          Each signed-in account has a separate profile. Attachments and up to six rotating recovery
+          snapshots per account are stored in IndexedDB. Snapshots exclude Study Materials and
+          attachments. Clear all data removes the current profile’s snapshots. Browser storage
+          protection applies to this site and cannot prevent deliberate deletion. Storage is
+          specific to the browser and site origin. Clearing site data or losing access to your
+          device can make these records unavailable.
         </p>
         <p>
           Older unscoped Oroquill data remains in a separate local profile and can be imported into

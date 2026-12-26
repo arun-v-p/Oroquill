@@ -251,6 +251,36 @@ async function verify(browser, url, next) {
         ),
     );
   console.log('T44 controlled reload, public-only shell cache passed');
+  // A signed-in fixture only. Verify actual IndexedDB recovery after malformed localStorage.
+  const noteKey = 'studydesk.profile.pwa-local.studydesk.notes';
+  const originalNote = JSON.stringify({
+    v: 2,
+    data: [
+      {
+        id: 'fixture',
+        title: 'Snapshot fixture',
+        content: 'Recovery test',
+        tags: [],
+        pinned: false,
+        createdAt: 'now',
+        updatedAt: 'now',
+      },
+    ],
+  });
+  await js('localStorage.setItem("' + noteKey + '",' + JSON.stringify(originalNote) + ')');
+  await go(url + 'settings');
+  await expect('!!document.querySelector(".snapshot-row button")');
+  await js('localStorage.setItem("' + noteKey + '","{")');
+  await go(url + 'settings');
+  await expect('!!document.querySelector(".snapshot-row button")');
+  await js('document.querySelector(".snapshot-row button").click()');
+  await expect('!!document.querySelector(".local-recovery .dw button")');
+  await js('document.querySelector(".local-recovery .dw button").click()');
+  await expect('document.body.textContent.includes("Local records restored")');
+  assert.equal(await js('localStorage.getItem("' + noteKey + '")'), originalNote);
+  await go(url);
+  await expect(controlled);
+  console.log('IndexedDB snapshot and corrupt record recovery passed');
   const other = await browser.tab();
   await other.go(url);
   await other.expect(controlled);
