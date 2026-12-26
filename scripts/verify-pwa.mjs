@@ -90,8 +90,10 @@ async function browser() {
   await once(ws, 'open');
   let id = 0;
   const pending = new Map();
+  const listeners = new Map();
   ws.onmessage = ({ data }) => {
     const msg = JSON.parse(data);
+    if (msg.method) listeners.get(msg.sessionId)?.(msg);
     pending.get(msg.id)?.(msg);
   };
   ws.onclose = () => {
@@ -115,9 +117,10 @@ async function browser() {
       ws.send(JSON.stringify({ id: key, method, params, sessionId }));
     });
   }
-  async function tab() {
+  async function tab(onEvent) {
     const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+    if (onEvent) listeners.set(sessionId, onEvent);
     const call = (method, params) => send(method, params, sessionId);
     await call('Page.enable');
     await call('Page.addScriptToEvaluateOnNewDocument', {
@@ -148,7 +151,11 @@ async function browser() {
           ' && document.readyState==="complete" && !document.querySelector("#boot")',
       );
     };
-    return { js, expect, go, call };
+    async function close() {
+      listeners.delete(sessionId);
+      await send('Target.closeTarget', { targetId });
+    }
+    return { js, expect, go, call, close };
   }
   return {
     tab,
@@ -158,9 +165,62 @@ async function browser() {
   };
 }
 
+async function addDemoTask({ js, expect, call }, title) {
+  await js('document.querySelector(".day-actions button.add").click()');
+  await expect('!!document.querySelector(".task-draft input")');
+  await js(`document.querySelector('input[aria-label="New task"]').focus()`);
+  await call('Input.insertText', { text: title });
+  await call('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+  });
+  await expect(`document.body.textContent.includes(${JSON.stringify(title)})`);
+}
+
+async function verifyFirstVisitDemo(browser, url) {
+  // No prior landing page, auth session, cached assets or service worker.
+  const failures = [];
+  function observe({ method, params }) {
+    if (method === 'Runtime.exceptionThrown') {
+      const { exception, text } = params.exceptionDetails;
+      failures.push(exception?.description || text);
+    }
+    if (method === 'Runtime.consoleAPICalled' && params.type === 'error')
+      failures.push(params.args.map((arg) => arg.value ?? arg.description).join(' '));
+    if (method === 'Log.entryAdded' && params.entry.level === 'error')
+      failures.push(params.entry.text);
+    if (
+      method === 'Network.requestWillBeSent' &&
+      new URL(params.request.url).hostname.endsWith('.supabase.co')
+    )
+      failures.push('Unexpected Supabase request: ' + params.request.url);
+  }
+  const page = await browser.tab(observe);
+  try {
+    const { call, go, js, expect } = page;
+    await call('Runtime.enable');
+    await call('Log.enable');
+    await go(url + '?demo');
+    await expect(
+      '!!document.querySelector(".demo-bar") && document.body.textContent.includes("Upcoming exams")',
+    );
+    assert.equal(await js('!!document.querySelector("#auth-title")'), false);
+    await addDemoTask(page, 'First visitor task');
+    assert.equal(await js('localStorage.length'), 0);
+    assert.deepEqual(failures, []);
+  } finally {
+    await page.close();
+  }
+  console.log('First visit via ?demo with Supabase blocked passed without errors');
+}
+
 async function verify(browser, url, next) {
+  await verifyFirstVisitDemo(browser, url);
   const page = await browser.tab();
   const { js, expect, go, call } = page;
+  await call('Storage.clearDataForOrigin', { origin: new URL(url).origin, storageTypes: 'all' });
   await go(url);
   await expect('!!document.querySelector("#auth-title") && !!navigator.serviceWorker.controller');
   // T43 Check actual browser manifest parsing and eligibility, not OS prompt timing.
@@ -196,17 +256,7 @@ async function verify(browser, url, next) {
     'document.querySelector(".demo-bar") && document.body.textContent.includes("Upcoming exams")';
   await expect(ready);
   assert.equal(await js('location.href'), demo + '#/today');
-  await js('document.querySelector(".day-actions button.add").click()');
-  await expect('!!document.querySelector(".task-draft input")');
-  await js(`document.querySelector('input[aria-label="New task"]').focus()`);
-  await call('Input.insertText', { text: 'Demo reset check' });
-  await call('Input.dispatchKeyEvent', {
-    type: 'keyDown',
-    key: 'Enter',
-    code: 'Enter',
-    windowsVirtualKeyCode: 13,
-  });
-  await expect('document.body.textContent.includes("Demo reset check")');
+  await addDemoTask(page, 'Demo reset check');
   const opened = await js('performance.timeOrigin');
   await js('document.querySelector(".demo-bar button").click()');
   await expect('performance.timeOrigin !== ' + opened + ' && ' + ready);
