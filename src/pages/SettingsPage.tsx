@@ -1,3 +1,4 @@
+import { isDemo } from '../lib/demo';
 import { Check, HardDrive } from 'lucide-react';
 import '../features/planning/planning.css';
 import '../features/settings/settings.css';
@@ -248,6 +249,7 @@ export function SettingsPage() {
       <div className="settings-layout">
         <nav aria-label="Settings sections">
           {SECTIONS.map((section, index) => {
+            if (isDemo && (index === 0 || index === 3)) return null;
             const expandable = section === 'Preferences';
             return (
               <button
@@ -272,60 +274,62 @@ export function SettingsPage() {
           })}
         </nav>
         <div className="settings-sections">
-          <section>
-            <h2 id="setting-0" tabIndex={-1}>
-              Backup &amp; restore
-            </h2>
-            <span className="eb">
-              {recordSync
-                ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
-                : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
-            </span>
-            <p style={{ marginTop: 12 }}>
-              <Pill onClick={exportBackup}>Export backup</Pill>{' '}
-              <Pill dark onClick={() => setConfirmRestore(true)}>
-                Import backup
-              </Pill>
-            </p>
-            {confirmRestore && (
-              <aside className="dw" style={{ marginTop: 12 }}>
-                <p style={{ color: 'var(--sd-fg)' }}>
-                  {importMode === 'Merge'
-                    ? 'Merge backup into this profile?'
-                    : 'Replace data in this profile?'}
-                </p>
-                <p style={{ marginTop: 8 }}>
-                  {importMode === 'Merge'
-                    ? 'Merge is non-destructive: it adds records that are not already present and keeps your existing notes, tasks, settings and attachments. Records with the same ID are kept unchanged.'
-                    : 'Replace overwrites this profile’s records. ZIP also replaces attachments. Older JSON contains no attachment files. Export a backup first.'}
-                </p>
-                <p style={{ marginTop: 12 }}>
-                  <Pill onClick={importSelected}>
-                    {importMode === 'Merge'
-                      ? 'Choose backup and merge data'
-                      : 'Choose backup and replace data'}
-                  </Pill>{' '}
-                  <Pill dark onClick={() => setConfirmRestore(false)}>
-                    Cancel
-                  </Pill>
-                </p>
-              </aside>
-            )}
-            <div className="dr" style={{ marginTop: 14 }}>
-              <span className="eb">On import</span>
-              <Segmented
-                options={['Merge', 'Replace'] as const}
-                value={importMode}
-                onChange={setImportMode}
-                label="Import mode"
-              />
+          {!isDemo && (
+            <section>
+              <h2 id="setting-0" tabIndex={-1}>
+                Backup &amp; restore
+              </h2>
               <span className="eb">
-                {importMode === 'Merge'
-                  ? 'Merge keeps existing data'
-                  : 'Replace overwrites existing data'}
+                {recordSync
+                  ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
+                  : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
               </span>
-            </div>
-          </section>
+              <p style={{ marginTop: 12 }}>
+                <Pill onClick={exportBackup}>Export backup</Pill>{' '}
+                <Pill dark onClick={() => setConfirmRestore(true)}>
+                  Import backup
+                </Pill>
+              </p>
+              {confirmRestore && (
+                <aside className="dw" style={{ marginTop: 12 }}>
+                  <p style={{ color: 'var(--sd-fg)' }}>
+                    {importMode === 'Merge'
+                      ? 'Merge backup into this profile?'
+                      : 'Replace data in this profile?'}
+                  </p>
+                  <p style={{ marginTop: 8 }}>
+                    {importMode === 'Merge'
+                      ? 'Merge is non-destructive: it adds records that are not already present and keeps your existing notes, tasks, settings and attachments. Records with the same ID are kept unchanged.'
+                      : 'Replace overwrites this profile’s records. ZIP also replaces attachments. Older JSON contains no attachment files. Export a backup first.'}
+                  </p>
+                  <p style={{ marginTop: 12 }}>
+                    <Pill onClick={importSelected}>
+                      {importMode === 'Merge'
+                        ? 'Choose backup and merge data'
+                        : 'Choose backup and replace data'}
+                    </Pill>{' '}
+                    <Pill dark onClick={() => setConfirmRestore(false)}>
+                      Cancel
+                    </Pill>
+                  </p>
+                </aside>
+              )}
+              <div className="dr" style={{ marginTop: 14 }}>
+                <span className="eb">On import</span>
+                <Segmented
+                  options={['Merge', 'Replace'] as const}
+                  value={importMode}
+                  onChange={setImportMode}
+                  label="Import mode"
+                />
+                <span className="eb">
+                  {importMode === 'Merge'
+                    ? 'Merge keeps existing data'
+                    : 'Replace overwrites existing data'}
+                </span>
+              </div>
+            </section>
+          )}
 
           <section>
             <h2 id="setting-1" tabIndex={-1}>
@@ -381,99 +385,104 @@ export function SettingsPage() {
               })}
             </div>
           </section>
-          <section>
-            <h2 id="setting-3" tabIndex={-1}>
-              Account &amp; sync
-            </h2>
-            <label className="f">
-              Name
-              <input
-                value={settings.displayName}
-                placeholder="Your name"
-                onChange={(event) => updateSettings({ displayName: event.target.value })}
-              />
-            </label>
-            {recordSync ? (
-              <>
-                <label className="rw c">
-                  <span className="g1">Enable staging record sync</span>
-                  <input
-                    type="checkbox"
-                    checked={recordSync.enabled}
-                    onChange={(event) => recordSync.setEnabled(event.target.checked)}
-                  />
-                </label>
-                <p className="eb">
-                  Downloads test records and sends queued test edits for this account. Your
-                  workspace and attachments stay separate.
-                </p>
-                {recordSync.message && <p role="status">{recordSync.message}</p>}
-              </>
-            ) : (
-              <p className="local-caption">
-                <HardDrive aria-hidden="true" size={16} />
-                Cloud record sync disabled in v1
-              </p>
-            )}
-            {guestRecords > 0 && (
-              <div style={{ marginTop: 12 }}>
-                <p className="eb">Previous guest workspace on this browser</p>
-                <p style={{ marginTop: 4 }}>
-                  {guestRecords} recoverable guest record(s) remain from before you signed in.
-                  Importing merges new records into this account: existing account records and
-                  settings are kept, and the guest workspace is not deleted.
-                </p>
-                <p style={{ marginTop: 8 }}>
-                  <Pill onClick={() => setConfirmGuestImport(true)} disabled={guestImportBusy}>
-                    Import guest data
-                  </Pill>
-                </p>
-                {confirmGuestImport && (
-                  <aside className="dw" style={{ marginTop: 8 }}>
-                    <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
-                    <p style={{ marginTop: 8 }}>
-                      Existing account records win when IDs match. Guest attachments are copied into
-                      this account's attachment store; the original guest data stays recoverable.
-                    </p>
-                    <p style={{ marginTop: 12 }}>
-                      <Pill onClick={importGuest} disabled={guestImportBusy}>
-                        Merge guest data
-                      </Pill>{' '}
-                      <Pill
-                        dark
-                        onClick={() => setConfirmGuestImport(false)}
-                        disabled={guestImportBusy}
-                      >
-                        Cancel
-                      </Pill>
-                    </p>
-                  </aside>
-                )}
-                {guestImportBusy && (
-                  <p role="status" className="eb" style={{ marginTop: 8 }}>
-                    Importing guest data…
+          {!isDemo && (
+            <section>
+              <h2 id="setting-3" tabIndex={-1}>
+                Account &amp; sync
+              </h2>
+              <label className="f">
+                Name
+                <input
+                  value={settings.displayName}
+                  placeholder="Your name"
+                  onChange={(event) => updateSettings({ displayName: event.target.value })}
+                />
+              </label>
+              {recordSync ? (
+                <>
+                  <label className="rw c">
+                    <span className="g1">Enable staging record sync</span>
+                    <input
+                      type="checkbox"
+                      checked={recordSync.enabled}
+                      onChange={(event) => recordSync.setEnabled(event.target.checked)}
+                    />
+                  </label>
+                  <p className="eb">
+                    Downloads test records and sends queued test edits for this account. Your
+                    workspace and attachments stay separate.
                   </p>
-                )}
-                {guestImportMessage && (
-                  <p
-                    role={guestImportMessage.tone === 'alert' ? 'alert' : 'status'}
-                    className="eb"
-                    style={{ marginTop: 8 }}
-                  >
-                    {guestImportMessage.text}
+                  {recordSync.message && <p role="status">{recordSync.message}</p>}
+                </>
+              ) : (
+                <p className="local-caption">
+                  <HardDrive aria-hidden="true" size={16} />
+                  Cloud record sync disabled in v1
+                </p>
+              )}
+              {guestRecords > 0 && (
+                <div style={{ marginTop: 12 }}>
+                  <p className="eb">Previous guest workspace on this browser</p>
+                  <p style={{ marginTop: 4 }}>
+                    {guestRecords} recoverable guest record(s) remain from before you signed in.
+                    Importing merges new records into this account: existing account records and
+                    settings are kept, and the guest workspace is not deleted.
                   </p>
-                )}
-              </div>
-            )}
-            <label className="rw c">
-              <span className="g1">Week starts Monday</span>
-              <input
-                type="checkbox"
-                checked={settings.weekStartsOn === 1}
-                onChange={(event) => updateSettings({ weekStartsOn: event.target.checked ? 1 : 0 })}
-              />
-            </label>
-          </section>
+                  <p style={{ marginTop: 8 }}>
+                    <Pill onClick={() => setConfirmGuestImport(true)} disabled={guestImportBusy}>
+                      Import guest data
+                    </Pill>
+                  </p>
+                  {confirmGuestImport && (
+                    <aside className="dw" style={{ marginTop: 8 }}>
+                      <p style={{ color: 'var(--sd-fg)' }}>Merge guest data into this account?</p>
+                      <p style={{ marginTop: 8 }}>
+                        Existing account records win when IDs match. Guest attachments are copied
+                        into this account's attachment store; the original guest data stays
+                        recoverable.
+                      </p>
+                      <p style={{ marginTop: 12 }}>
+                        <Pill onClick={importGuest} disabled={guestImportBusy}>
+                          Merge guest data
+                        </Pill>{' '}
+                        <Pill
+                          dark
+                          onClick={() => setConfirmGuestImport(false)}
+                          disabled={guestImportBusy}
+                        >
+                          Cancel
+                        </Pill>
+                      </p>
+                    </aside>
+                  )}
+                  {guestImportBusy && (
+                    <p role="status" className="eb" style={{ marginTop: 8 }}>
+                      Importing guest data…
+                    </p>
+                  )}
+                  {guestImportMessage && (
+                    <p
+                      role={guestImportMessage.tone === 'alert' ? 'alert' : 'status'}
+                      className="eb"
+                      style={{ marginTop: 8 }}
+                    >
+                      {guestImportMessage.text}
+                    </p>
+                  )}
+                </div>
+              )}
+              <label className="rw c">
+                <span className="g1">Week starts Monday</span>
+                <input
+                  type="checkbox"
+                  checked={settings.weekStartsOn === 1}
+                  onChange={(event) =>
+                    updateSettings({ weekStartsOn: event.target.checked ? 1 : 0 })
+                  }
+                />
+              </label>
+            </section>
+          )}
 
           {preferencesOpen && (
             <section>
@@ -507,20 +516,22 @@ export function SettingsPage() {
                   here.
                 </p>
               )}
-              <p style={{ marginTop: 16 }}>
-                <Pill
-                  dark
-                  onClick={() =>
-                    setSampleTarget({ profile: profileId, generation: profileGeneration() })
-                  }
-                  small
-                >
-                  Load sample term
-                </Pill>{' '}
-                <Pill dark small onClick={() => setConfirmClear((open) => !open)}>
-                  Clear all data
-                </Pill>
-              </p>
+              {!isDemo && (
+                <p style={{ marginTop: 16 }}>
+                  <Pill
+                    dark
+                    onClick={() =>
+                      setSampleTarget({ profile: profileId, generation: profileGeneration() })
+                    }
+                    small
+                  >
+                    Load sample term
+                  </Pill>{' '}
+                  <Pill dark small onClick={() => setConfirmClear((open) => !open)}>
+                    Clear all data
+                  </Pill>
+                </p>
+              )}
               {confirmClear && (
                 <p style={{ marginTop: 8 }}>
                   Removes all Oroquill data from this profile, including exams, materials and timer

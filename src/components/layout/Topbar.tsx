@@ -1,3 +1,4 @@
+import { isDemo } from '../../lib/demo';
 import { flushProfile } from '../../lib/safeStorage';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
@@ -98,62 +99,68 @@ export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSea
             {/Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl '}K
           </kbd>
         </button>
-        <div className="account" ref={containerRef}>
-          <button
-            ref={triggerRef}
-            onKeyDown={handleMenuKeyDown}
-            type="button"
-            aria-label={`Account: ${displayName}`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            aria-controls={menuOpen ? accountMenuId : undefined}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            <span aria-hidden="true">{Array.from(displayName)[0]?.toLocaleUpperCase()}</span>
-          </button>
-          {menuOpen && (
-            <section className="me-popover" aria-label="Account menu">
-              <strong>{displayName}</strong>
-              <p id={accountMenuId + '-description'}>
-                {session?.user.email ?? 'Signed in on this device'}
-              </p>
-              <div
-                id={accountMenuId}
-                ref={menuRef}
-                onKeyDown={handleMenuKeyDown}
-                role="menu"
-                aria-label="Account menu"
-                tabIndex={-1}
-                aria-describedby={accountMenuId + '-description'}
-              >
-                <div role="presentation">
-                  <SafeLink
-                    role="menuitem"
-                    tabIndex={-1}
-                    to="/privacy"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Privacy Policy
-                  </SafeLink>
-                  <SafeLink
-                    role="menuitem"
-                    tabIndex={-1}
-                    to="/terms"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Terms of Service
-                  </SafeLink>
+        {!isDemo && (
+          <div className="account" ref={containerRef}>
+            <button
+              ref={triggerRef}
+              onKeyDown={handleMenuKeyDown}
+              type="button"
+              aria-label={`Account: ${displayName}`}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-controls={menuOpen ? accountMenuId : undefined}
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span aria-hidden="true">{Array.from(displayName)[0]?.toLocaleUpperCase()}</span>
+            </button>
+            {menuOpen && (
+              <section className="me-popover" aria-label="Account menu">
+                <strong>{displayName}</strong>
+                <p id={accountMenuId + '-description'}>
+                  {session?.user.email ?? 'Signed in on this device'}
+                </p>
+                <div
+                  id={accountMenuId}
+                  ref={menuRef}
+                  onKeyDown={handleMenuKeyDown}
+                  role="menu"
+                  aria-label="Account menu"
+                  tabIndex={-1}
+                  aria-describedby={accountMenuId + '-description'}
+                >
+                  <div role="presentation">
+                    <SafeLink
+                      role="menuitem"
+                      tabIndex={-1}
+                      to="/privacy"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Privacy Policy
+                    </SafeLink>
+                    <SafeLink
+                      role="menuitem"
+                      tabIndex={-1}
+                      to="/terms"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      Terms of Service
+                    </SafeLink>
+                  </div>
+                  <AccountAction
+                    busy={busy}
+                    onClick={() => void signOut('local')}
+                    label="Log out"
+                  />
+                  <AccountAction
+                    busy={busy}
+                    onClick={() => void signOut('global')}
+                    label="Log out of all devices"
+                  />
                 </div>
-                <AccountAction busy={busy} onClick={() => void signOut('local')} label="Log out" />
-                <AccountAction
-                  busy={busy}
-                  onClick={() => void signOut('global')}
-                  label="Log out of all devices"
-                />
-              </div>
-            </section>
-          )}
-        </div>
+              </section>
+            )}
+          </div>
+        )}
       </div>
       {pathname.replace(/\/$/, '') === '/today' ? (
         <div className="dayline-seam" aria-hidden="true" />

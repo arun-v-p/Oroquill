@@ -1,3 +1,4 @@
+import { demoUrl } from '../../lib/demo';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { recoverRestore, withRestoreLock } from '../../store/backup';
@@ -77,6 +78,14 @@ function readCachedSupabaseSession(): Session | null {
   } catch {
     return null;
   }
+}
+
+export function DemoProfile({ children }: { children: ReactNode }) {
+  return (
+    <AccountProfileContext.Provider value={{ session: null, profileId: null }}>
+      {children}
+    </AccountProfileContext.Provider>
+  );
 }
 
 export function AccountProfileProvider({ children }: { children: ReactNode }) {
@@ -258,6 +267,9 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
     return (
       <main className="text-muted grid min-h-screen place-items-center p-6 text-sm" role="status">
         Preparing your private Oroquill profile…
+        <a className="pill d" href={demoUrl}>
+          Explore demo
+        </a>
       </main>
     );
   }
@@ -270,6 +282,11 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
             : 'Your data is locked until sign-in is checked'}
         </h1>
         <p>{profileState.message}</p>
+        {!retrySave.current && (
+          <a className="pill d" href={demoUrl}>
+            Explore demo
+          </a>
+        )}
         <button
           type="button"
           className="btn btn--primary"

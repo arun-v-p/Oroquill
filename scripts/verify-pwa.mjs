@@ -187,6 +187,32 @@ async function verify(browser, url, next) {
   const eligibility = await call('Page.getInstallabilityErrors');
   assert.deepEqual(eligibility.installabilityErrors, []);
   console.log('T43 Chromium installability, manifest, scope and icons passed');
+  // Enter through the public link with Supabase blocked, then verify a real reset.
+  const demo = url + '?demo';
+  assert.equal(await js('document.querySelector(".demo-entry").href'), demo);
+  const stored = await js('JSON.stringify(localStorage)');
+  await js('document.querySelector(".demo-entry").click()');
+  const ready =
+    'document.querySelector(".demo-bar") && document.body.textContent.includes("Upcoming exams")';
+  await expect(ready);
+  assert.equal(await js('location.href'), demo + '#/today');
+  await js('document.querySelector(".day-actions button.add").click()');
+  await expect('!!document.querySelector(".task-draft input")');
+  await js(`document.querySelector('input[aria-label="New task"]').focus()`);
+  await call('Input.insertText', { text: 'Demo reset check' });
+  await call('Input.dispatchKeyEvent', {
+    type: 'keyDown',
+    key: 'Enter',
+    code: 'Enter',
+    windowsVirtualKeyCode: 13,
+  });
+  await expect('document.body.textContent.includes("Demo reset check")');
+  const opened = await js('performance.timeOrigin');
+  await js('document.querySelector(".demo-bar button").click()');
+  await expect('performance.timeOrigin !== ' + opened + ' && ' + ready);
+  assert.equal(await js('document.body.textContent.includes("Demo reset check")'), false);
+  assert.equal(await js('JSON.stringify(localStorage)'), stored);
+  console.log('Public demo entry, editing, reset and storage isolation passed');
   // Local fixture only. No live credentials or requests to an auth provider.
   const session = {
     user: { id: 'pwa-local', email: 'pwa@example.test', user_metadata: {} },

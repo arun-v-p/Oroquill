@@ -1,3 +1,4 @@
+import { isDemo } from '../lib/demo';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createId } from '../lib/id';
 import {
@@ -84,7 +85,7 @@ export function inspectMetadata(profileId: StorageProfileId) {
   const store = storageForProfile(profileId);
   try {
     const raw = store.getItem(MATERIALS_KEY);
-    if (!store.persistent) return { status: 'unreadable' } as const;
+    if (!isDemo && !store.persistent) return { status: 'unreadable' } as const;
     if (raw === null) return { status: 'missing' } as const;
     const parsed = JSON.parse(raw);
     if (typeof parsed?.v === 'number' && parsed.v !== MATERIALS_SCHEMA_VERSION)
@@ -192,7 +193,25 @@ function blobRequest<T>(
   );
 }
 
+const demoFiles = new Map<string, Blob>();
 function materialBlobStore(profileId: StorageProfileId) {
+  if (isDemo)
+    return {
+      put: async (id: string, blob: Blob): Promise<IDBValidKey> => {
+        demoFiles.set(id, blob);
+        return id;
+      },
+      get: async (id: string) => demoFiles.get(id),
+      delete: async (id: string) => {
+        demoFiles.delete(id);
+        return undefined;
+      },
+      listIds: async () => [...demoFiles.keys()],
+      replaceAll: async (entries: Array<{ id: string; blob: Blob }>) => {
+        demoFiles.clear();
+        for (const { id, blob } of entries) demoFiles.set(id, blob);
+      },
+    };
   return {
     put: (id: string, blob: Blob) => blobRequest((store) => store.put(blob, id), profileId),
     get: (id: string) => blobRequest<Blob | undefined>((store) => store.get(id), profileId),
@@ -224,16 +243,10 @@ function materialBlobStore(profileId: StorageProfileId) {
 }
 
 export const materialBlobs = {
-  put: (id: string, blob: Blob) =>
-    blobRequest((store) => store.put(blob, id), getActiveStorageProfile()),
-  get: (id: string) =>
-    blobRequest<Blob | undefined>((store) => store.get(id), getActiveStorageProfile()),
-  delete: (id: string) => blobRequest((store) => store.delete(id), getActiveStorageProfile()),
-  listIds: () =>
-    blobRequest<IDBValidKey[]>((store) => store.getAllKeys(), getActiveStorageProfile()).then(
-      (keys) => keys.filter((key): key is string => typeof key === 'string'),
-    ),
-  /** Replace the complete blob store in one IndexedDB transaction. */
+  put: (id: string, blob: Blob) => materialBlobStore(getActiveStorageProfile()).put(id, blob),
+  get: (id: string) => materialBlobStore(getActiveStorageProfile()).get(id),
+  delete: (id: string) => materialBlobStore(getActiveStorageProfile()).delete(id),
+  listIds: () => materialBlobStore(getActiveStorageProfile()).listIds(),
   replaceAll: (entries: Array<{ id: string; blob: Blob }>) =>
     materialBlobStore(getActiveStorageProfile()).replaceAll(entries),
   forProfile: (profileId: StorageProfileId) => materialBlobStore(profileId),
@@ -244,6 +257,10 @@ export const materialBlobs = {
  * report failure instead of claiming that all local data was cleared.
  */
 export function deleteMaterialDatabase(profileId: StorageProfileId): Promise<boolean> {
+  if (isDemo) {
+    demoFiles.clear();
+    return Promise.resolve(true);
+  }
   return new Promise((resolve) => {
     try {
       const db = globalThis.indexedDB;

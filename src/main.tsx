@@ -1,3 +1,5 @@
+import { isDemo } from './lib/demo';
+import { seedDemo } from './store/demoSeed';
 import { registerShell } from './lib/serviceWorker';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -29,7 +31,8 @@ document.documentElement.dataset.theme =
  * the namespaced, versioned keys this build uses. Runs before mount so the very
  * first render already sees the user's data instead of an empty app.
  */
-migrateLegacyKeys();
+if (isDemo) seedDemo();
+else migrateLegacyKeys();
 
 if (import.meta.env.PROD && import.meta.env.BASE_URL !== './')
   void registerShell(import.meta.env.BASE_URL);

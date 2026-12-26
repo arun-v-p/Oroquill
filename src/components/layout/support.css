@@ -265,3 +265,26 @@ main > :has(.modal-panel) {
   font-size: 0.85rem;
   background: var(--sd-surface);
 }
+
+.auth-header .demo-entry {
+  grid-column: 1/-1;
+  justify-self: start;
+  background: var(--sd-fg);
+  color: var(--sd-bg);
+  padding: 0.75rem 1.2rem;
+  border-radius: 2rem;
+  font-weight: 600;
+  display: inline-flex;
+  margin-top: 1.25rem;
+  gap: 1rem;
+  text-decoration: none;
+}
+.win .demo-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+.demo-bar span {
+  flex: 1 1 16rem;
+}
