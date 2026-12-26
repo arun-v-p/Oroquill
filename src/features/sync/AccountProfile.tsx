@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { Session } from '@supabase/supabase-js';
 import { recoverRestore, withRestoreLock } from '../../store/backup';
 import {
+  captureProfileFlush,
   flushProfile,
   setActiveStorageProfile,
   type StorageProfileId,
@@ -24,8 +25,6 @@ interface ProfileTransition {
   revision: number;
   session: Session | null;
 }
-
-const SUPABASE_AUTH_STORAGE_KEY_PATTERN = /^sb-[a-z0-9-]+-auth-token$/i;
 
 function isOffline(): boolean {
   return typeof navigator !== 'undefined' && navigator.onLine === false;
@@ -74,16 +73,7 @@ function readCachedSupabaseSession(): Session | null {
   try {
     const store = window.localStorage;
     const expectedKey = configuredSupabaseStorageKey();
-    if (expectedKey) {
-      return parseCachedSession(store.getItem(expectedKey));
-    }
-    for (let index = 0; index < store.length; index += 1) {
-      const key = store.key(index);
-      if (!key || !SUPABASE_AUTH_STORAGE_KEY_PATTERN.test(key)) continue;
-      const session = parseCachedSession(store.getItem(key));
-      if (session) return session;
-    }
-    return null;
+    return expectedKey ? parseCachedSession(store.getItem(expectedKey)) : null;
   } catch {
     return null;
   }
@@ -92,6 +82,7 @@ function readCachedSupabaseSession(): Session | null {
 export function AccountProfileProvider({ children }: { children: ReactNode }) {
   const [profileState, setProfileState] = useState<ProfileState>({ status: 'loading' });
   const [transition, setTransition] = useState<ProfileTransition | null>(null);
+  const retrySave = useRef<(() => void) | null>(null);
   const revision = useRef(0);
   const selectedProfile = useRef<StorageProfileId | undefined>(undefined);
 
@@ -99,7 +90,6 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
     let active = true;
     let authEventReceived = false;
     let pausedForOffline = false;
-    let pendingProfile: StorageProfileId | undefined = undefined;
     if (!supabase) {
       setTransition({ revision: ++revision.current, session: null });
       return () => {
@@ -121,24 +111,29 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
 
     const queueProfileChange = (session: Session | null) => {
       const nextProfile = session?.user.id ?? null;
-      if (selectedProfile.current !== undefined && selectedProfile.current === nextProfile) {
-        pendingProfile = nextProfile;
+      // Invalidate older callbacks even on a rapid A -> B -> A switch.
+      const nextRevision = ++revision.current;
+      const previous = selectedProfile.current;
+      if (previous !== undefined && previous === nextProfile && !retrySave.current) {
         setProfileState({ status: 'ready', session });
         return;
       }
-      if (selectedProfile.current === undefined && pendingProfile === nextProfile) {
-        return;
-      }
-      const nextRevision = ++revision.current;
-      if (selectedProfile.current !== undefined) {
+      if (previous !== undefined) {
+        const save = retrySave.current ?? captureProfileFlush(previous);
         try {
-          flushProfile(selectedProfile.current);
+          save();
+          retrySave.current = null;
         } catch {
-          setProfileState({ status: 'error', message: 'Unable to save pending edits.' });
+          retrySave.current = save;
+          setTransition({ revision: nextRevision, session });
+          setProfileState({
+            status: 'error',
+            message:
+              'Changes in the previous profile are unsaved. Keep this tab open, check browser storage and retry saving before switching profiles.',
+          });
           return;
         }
       }
-      pendingProfile = nextProfile;
       setProfileState({ status: 'loading' });
       setTransition({ revision: nextRevision, session });
     };
@@ -164,6 +159,7 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
 
     const { data } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'INITIAL_SESSION' && authEventReceived) return;
       authEventReceived = true;
       if (event === 'INITIAL_SESSION' && session === null) {
         const cached = readCachedSupabaseSession();
@@ -211,7 +207,21 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!transition || transition.revision !== revision.current) return;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      try {
+        if (retrySave.current) throw new Error('Pending profile change');
+        if (selectedProfile.current !== undefined) flushProfile(selectedProfile.current);
+      } catch {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    }
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, []);
+
+  useEffect(() => {
+    if (retrySave.current || !transition || transition.revision !== revision.current) return;
     const profileId = transition.session?.user.id ?? null;
     let cancelled = false;
     void withRestoreLock(profileId, async () => {
@@ -221,6 +231,7 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
       selectedProfile.current = profileId;
       setProfileState({ status: 'ready', session: transition.session });
     }).catch((error: unknown) => {
+      if (cancelled || transition.revision !== revision.current) return;
       setProfileState({
         status: 'error',
         message:
@@ -243,11 +254,32 @@ export function AccountProfileProvider({ children }: { children: ReactNode }) {
     return (
       <main className="text-muted mx-auto grid min-h-screen max-w-lg place-content-center gap-3 p-6 text-sm">
         <h1 className="text-fg text-lg font-semibold">
-          Your data is locked until sign-in is checked
+          {retrySave.current
+            ? 'Profile switch paused'
+            : 'Your data is locked until sign-in is checked'}
         </h1>
         <p>{profileState.message}</p>
-        <button type="button" className="btn btn--primary" onClick={() => window.location.reload()}>
-          Retry
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={() => {
+            if (!retrySave.current || !transition) return window.location.reload();
+            try {
+              retrySave.current();
+            } catch {
+              setProfileState({
+                status: 'error',
+                message:
+                  'Still unable to save the previous profile. Keep this tab open and check browser storage before retrying.',
+              });
+              return;
+            }
+            retrySave.current = null;
+            setProfileState({ status: 'loading' });
+            setTransition({ ...transition, revision: ++revision.current });
+          }}
+        >
+          {retrySave.current ? 'Retry saving' : 'Retry'}
         </button>
       </main>
     );

@@ -1,3 +1,4 @@
+import { flushProfile } from '../../lib/safeStorage';
 import { Search } from 'lucide-react';
 import { useState } from 'react';
 import { useMenuFocus } from '../../hooks/useMenuFocus';
@@ -39,6 +40,13 @@ export function Topbar({ pathname, onOpenSearch }: { pathname: string; onOpenSea
     }
     setBusy(true);
     try {
+      try {
+        flushProfile(session?.user.id ?? null);
+      } catch {
+        throw new Error(
+          'Sign-out paused. Changes are unsaved. Keep this tab open, check browser storage and retry.',
+        );
+      }
       const { error } = await supabase.auth.signOut({ scope });
       if (error) throw error;
       closeMenuAndRestoreFocus();

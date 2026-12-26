@@ -66,6 +66,15 @@ export function registerFlush(fn: (profile: StorageProfileId) => void) {
     flushers.delete(fn);
   };
 }
+// Retain the outgoing writers for retry after auth unmounts the private UI.
+export function captureProfileFlush(id: StorageProfileId) {
+  const writers = [...flushers];
+  return () => {
+    if (restoring(id)) throw new Error('Restore in progress.');
+    for (const flush of writers) flush(id);
+  };
+}
+
 export function flushProfile(id: StorageProfileId) {
   if (restoring(id)) throw new Error('Restore in progress.');
   for (const flush of flushers) flush(id);
