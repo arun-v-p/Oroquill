@@ -1,8 +1,9 @@
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { fireEvent, act, render, renderHook, screen } from '@testing-library/react';
 import type { Session } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AccountProfileProvider, useAccountProfile } from '../src/features/sync/AccountProfile';
 import {
+  flushProfile,
   getActiveStorageProfile,
   setActiveStorageProfile,
   storageForProfile,
@@ -282,5 +283,128 @@ describe('account-local profiles', () => {
     expect(await screen.findByText('guest:guest-data')).toBeInTheDocument();
     expect(mocks.getSession).not.toHaveBeenCalled();
     expect(mocks.stopAutoRefresh).toHaveBeenCalledOnce();
+  });
+});
+
+describe('profile transition regressions', () => {
+  it('never opens an unrelated cached project when offline without a configured URL', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', '');
+    setNavigatorOnline(false);
+    localStorage.setItem(
+      CACHED_AUTH_KEY,
+      JSON.stringify({
+        ...session('unrelated'),
+        access_token: 'other-access',
+        refresh_token: 'other-refresh',
+        expires_at: 123,
+      }),
+    );
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+    expect(await screen.findByText('guest:empty')).toBeInTheDocument();
+    expect(getActiveStorageProfile()).toBeNull();
+  });
+
+  it('uses refreshed credentials during a duplicate offline profile restore', async () => {
+    vi.stubEnv('VITE_SUPABASE_URL', 'https://testproject.supabase.co');
+    setNavigatorOnline(false);
+    localStorage.setItem(
+      CACHED_AUTH_KEY,
+      JSON.stringify({
+        ...session('a'),
+        access_token: 'cached',
+        refresh_token: 'refresh',
+        expires_at: 123,
+      }),
+    );
+    function SessionProbe() {
+      return <output>{useAccountProfile().session?.user.email}</output>;
+    }
+    render(
+      <AccountProfileProvider>
+        <SessionProbe />
+      </AccountProfileProvider>,
+    );
+    act(() =>
+      mocks.authCallback?.('INITIAL_SESSION', {
+        ...session('a'),
+        user: { ...session('a').user, email: 'updated@example.test' },
+      }),
+    );
+    expect(await screen.findByText('updated@example.test')).toBeInTheDocument();
+    expect(getActiveStorageProfile()).toBe('a');
+  });
+
+  it('ignores a superseded switch and a late initial auth event', async () => {
+    render(
+      <AccountProfileProvider>
+        <ProfileProbe />
+      </AccountProfileProvider>,
+    );
+    act(() => mocks.authCallback?.('SIGNED_IN', session('a')));
+    await screen.findByText('a:empty');
+    await act(async () => {
+      mocks.authCallback?.('SIGNED_IN', session('b'));
+      mocks.authCallback?.('SIGNED_IN', session('a'));
+      mocks.authCallback?.('INITIAL_SESSION', session('b'));
+    });
+    expect(screen.getByText('a:empty')).toBeInTheDocument();
+    expect(getActiveStorageProfile()).toBe('a');
+  });
+
+  it('locks the previous editor on a failed switch and retries only its own writes', async () => {
+    const key = 'studydesk.examTimetable';
+    const other = JSON.stringify({ v: 2, data: ['private-b'] });
+    storageForProfile('b').setItem(key, other);
+    function Editor() {
+      const [items, setItems] = usePersistentState({
+        key,
+        fallback: [] as string[],
+        debounceMs: 60000,
+      });
+      return <button onClick={() => setItems(['private-a'])}>{items[0] ?? 'edit'}</button>;
+    }
+    render(
+      <AccountProfileProvider>
+        <Editor />
+      </AccountProfileProvider>,
+    );
+    act(() => mocks.authCallback?.('SIGNED_IN', session('a')));
+    fireEvent.click(await screen.findByText('edit'));
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    act(() => mocks.authCallback?.('SIGNED_IN', session('b')));
+    expect(screen.getByText(/previous profile are unsaved/)).toBeInTheDocument();
+    expect(screen.queryByText(/private-/)).toBeNull();
+    expect(storageForProfile('b').getItem(key)).toBe(other);
+    spy.mockRestore();
+    fireEvent.click(screen.getByText('Retry saving'));
+    await screen.findByText('private-b');
+    expect(storageForProfile('a').getItem(key)).toContain('private-a');
+    expect(storageForProfile('b').getItem(key)).toBe(other);
+    act(() => mocks.authCallback?.('SIGNED_IN', session('a')));
+    await screen.findByText('private-a');
+  });
+
+  it('does not replace records written before a storage event arrives', () => {
+    vi.useFakeTimers();
+    setActiveStorageProfile('a');
+    const key = 'studydesk.timetable';
+    const onError = vi.fn();
+    const hook = renderHook(() => usePersistentState({ key, fallback: [] as string[], onError }));
+    const newer = JSON.stringify({ v: 2, data: ['newer'] });
+    storageForProfile('a').setItem(key, newer);
+    act(() => vi.advanceTimersByTime(200));
+    expect(storageForProfile('a').getItem(key)).toBe(newer);
+    act(() => hook.result.current[1](['pending']));
+    act(() => vi.advanceTimersByTime(200));
+    expect(onError).toHaveBeenCalled();
+    expect(() => flushProfile('a')).toThrow(/changed elsewhere/);
+    expect(storageForProfile('a').getItem(key)).toBe(newer);
+    hook.unmount();
   });
 });

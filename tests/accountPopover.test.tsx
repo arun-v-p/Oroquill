@@ -1,3 +1,4 @@
+import { AppShell } from '../src/components/layout/AppShell';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -5,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Topbar } from '../src/components/layout/Topbar';
 import { AccountMenu } from '../src/features/sync/AccountMenu';
 import { AccountProfileProvider } from '../src/features/sync/AccountProfile';
-import { setActiveStorageProfile } from '../src/lib/safeStorage';
+import { registerFlush, setActiveStorageProfile } from '../src/lib/safeStorage';
 import { AppStoreProvider } from '../src/store/AppStore';
 
 const UNCONFIGURED_MESSAGE = 'Sign-out is unavailable because Supabase is not configured.';
@@ -280,4 +281,39 @@ describe.each([
     expect(item).toHaveFocus();
     expect(item).toHaveAttribute('aria-disabled', 'false');
   });
+});
+
+it('stops local sign-out before auth when pending edits cannot be saved', async () => {
+  const user = userEvent.setup();
+  renderTopbar();
+  await user.click(await screen.findByRole('button', { name: /^Account:/ }));
+  const unregister = registerFlush(() => {
+    throw new Error('full');
+  });
+  try {
+    await user.click(screen.getByRole('menuitem', { name: 'Log out' }));
+    expect(mocks.signOut).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Sign-out paused/)).toBeInTheDocument();
+  } finally {
+    unregister();
+  }
+});
+
+it('identifies the current workspace without disclosing another account or its data', async () => {
+  localStorage.setItem(
+    'studydesk.profile.hidden-user.studydesk.timetable',
+    JSON.stringify({ v: 2, data: ['secret-record'] }),
+  );
+  render(
+    <MemoryRouter>
+      <AccountProfileProvider>
+        <AppStoreProvider>
+          <AppShell />
+        </AppStoreProvider>
+      </AccountProfileProvider>
+    </MemoryRouter>,
+  );
+  const notice = await screen.findByText(/Another local workspace/);
+  expect(notice).toHaveTextContent('popover@example.com');
+  expect(document.body).not.toHaveTextContent(/hidden-user|secret-record/);
 });

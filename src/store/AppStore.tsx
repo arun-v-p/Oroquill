@@ -110,7 +110,7 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
     const text =
       quota || name === 'QuotaExceededError'
-        ? 'Browser storage is full. Recent changes may not survive a reload — export a backup from Settings.'
+        ? 'Browser storage is full. Keep this tab open. Free up space and retry saving before leaving.'
         : `A change could not be saved to this browser. ${message || 'Export a backup from Settings to be safe.'}`;
     // Report distinct failures instead of suppressing every error after the first.
     if (lastErrorRef.current === text) return;
@@ -265,7 +265,10 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       newPlannerEntry,
       toast: toastCtl.push,
       storageError,
-      dismissStorageError: () => setStorageError(null),
+      dismissStorageError: () => {
+        lastErrorRef.current = null;
+        setStorageError(null);
+      },
     }),
     [
       tasks,

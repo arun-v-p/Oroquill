@@ -3,9 +3,38 @@ import { useCallback, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Topbar } from './Topbar';
 import { SearchPalette } from '../SearchPalette';
-import { useStore } from '../../store/AppStore';
+import { useAccountProfile } from '../../features/sync/AccountProfile';
+import { flushProfile, getProfileStorageKey } from '../../lib/safeStorage';
+import { EXAM_TIMETABLE_KEY } from '../../store/examTimetable';
+import { KEYS, useStore } from '../../store/AppStore';
+
+// Check names only, without reading another profile's records or showing its identity.
+function hasOtherWorkspace(id: string) {
+  const keys = [...Object.values(KEYS), EXAM_TIMETABLE_KEY].filter((k) => k !== KEYS.settings);
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const physical = localStorage.key(i);
+      if (
+        physical &&
+        keys.some(
+          (key) =>
+            physical === key ||
+            (physical.startsWith('studydesk.profile.') &&
+              physical.endsWith('.' + key) &&
+              physical !== getProfileStorageKey(key, id)),
+        )
+      )
+        return true;
+    }
+  } catch {
+    // Blocked storage is reported by the store.
+  }
+  return false;
+}
 
 export function AppShell() {
+  const { session, profileId } = useAccountProfile();
+  const [showProfile, setShowProfile] = useState(() => profileId && hasOtherWorkspace(profileId));
   const [searchOpen, setSearchOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const { pathname } = useLocation();
@@ -57,6 +86,18 @@ export function AppShell() {
         </a>
         <Topbar pathname={pathname} onOpenSearch={() => setSearchOpen(true)} />
 
+        {showProfile && (
+          <div role="status" className="sd-notice">
+            <span>
+              Viewing {session?.user.email || 'your signed-in profile'} on this browser. Another
+              local workspace exists here. If records look missing, check which account you used.
+              Workspaces stay separate.
+            </span>
+            <button type="button" className="pill d s" onClick={() => setShowProfile(false)}>
+              Dismiss profile notice
+            </button>
+          </div>
+        )}
         {offlineWarning && (
           <div role="status" className="sd-notice">
             Offline support could not be verified. Reconnect and reload to retry.
@@ -86,7 +127,25 @@ export function AppShell() {
 
         {storageError && (
           <div role="alert" className="sd-notice">
-            <span>{storageError}</span>{' '}
+            <span>{storageError}</span>
+            <button
+              type="button"
+              className="pill d s"
+              onClick={() => {
+                try {
+                  flushProfile(profileId);
+                  dismissStorageError();
+                } catch {
+                  toast({
+                    tone: 'danger',
+                    message:
+                      'Changes are still unsaved. Keep this tab open and check browser storage.',
+                  });
+                }
+              }}
+            >
+              Retry saving
+            </button>{' '}
             <button type="button" className="pill d s" onClick={dismissStorageError}>
               Dismiss
             </button>

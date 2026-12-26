@@ -132,12 +132,14 @@ export function readStorage<T>(
   fallback: T,
   opts: { validateItem?: (v: unknown) => boolean; migrations?: Migration[] } = {},
   profileStorage = storageForProfile(getActiveStorageProfile()),
+  snapshot?: { current: string | null | undefined },
 ): { value: T; dropped: number } {
   const { validateItem, migrations = [] } = opts;
   try {
     const before = storageFailureCount();
     const raw = profileStorage.getItem(key);
     if (storageFailureCount() !== before) return { value: fallback, dropped: -1 };
+    if (snapshot) snapshot.current = raw;
     if (raw == null) return { value: fallback, dropped: 0 };
 
     const parsed: unknown = migrate(JSON.parse(raw), migrations);
@@ -173,7 +175,8 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
 
   const pendingRef = useRef(false);
   const registryOwner = useRef(Symbol());
-  const writeOnMount = useRef(false);
+  const snapshot = useRef<string | null>();
+  const readProblem = useRef(false);
   const onErrorRef = useRef(opts.onError);
   onErrorRef.current = opts.onError;
   const migrationsRef = useRef(migrations);
@@ -189,11 +192,18 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       fallback,
       { validateItem, migrations },
       profileStorage,
+      snapshot,
     );
-    writeOnMount.current = dropped === 0;
+    readProblem.current = dropped !== 0;
     if (dropped > 0) console.warn(`[studydesk] dropped ${dropped} invalid record(s) from "${key}"`);
     return value;
   });
+  useEffect(() => {
+    if (readProblem.current)
+      onErrorRef.current?.(
+        new Error('Some saved records could not be loaded. Original data was left untouched.'),
+      );
+  }, []);
   const stateRef = useRef(state);
   stateRef.current = state;
   const persistentValue = JSON.stringify({ v: SCHEMA_VERSION, data: state });
@@ -204,7 +214,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   });
   const setPersistentState = useCallback<React.Dispatch<React.SetStateAction<T>>>(
     (action) => {
-      if (restoring(profileId)) return;
+      if (getActiveStorageProfile() !== profileId || restoring(profileId)) return;
       const next =
         typeof action === 'function' ? (action as (previous: T) => T)(stateRef.current) : action;
       stateRef.current = next;
@@ -238,22 +248,32 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
         );
         if (current.dropped !== 0) throw new Error('Stored data needs recovery before saving.');
       }
+      if (raw !== snapshot.current)
+        throw new Error(
+          'Stored records changed elsewhere. Your pending changes have not replaced them.',
+        );
       const value = JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current });
       if (!profileStorage.setItem(key, value)) throw lastStorageError();
       pendingRef.current = false;
-      writeOnMount.current = false;
-      inMemoryPersistentValues.set(profileStorageKey, {
-        value,
-        pending: false,
-        owner: registryOwner.current,
-      });
+      snapshot.current = value;
+      if (inMemoryPersistentValues.get(profileStorageKey)?.owner === registryOwner.current)
+        inMemoryPersistentValues.set(profileStorageKey, {
+          value,
+          pending: false,
+          owner: registryOwner.current,
+        });
       announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     };
     const unregister = registerFlush((target) => {
       if (target === profileId && pendingRef.current) persist();
     });
     const id = window.setTimeout(() => {
-      if ((!pendingRef.current && !writeOnMount.current) || getActiveStorageProfile() !== profileId)
+      if (getActiveStorageProfile() !== profileId) return;
+      // Upgrade legacy snapshots without creating empty workspaces on first visit.
+      if (
+        !pendingRef.current &&
+        (readProblem.current || snapshot.current == null || snapshot.current === persistentValue)
+      )
         return;
       try {
         persist();
@@ -265,12 +285,12 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       unregister();
       window.clearTimeout(id);
     };
-  }, [key, profileId, profileStorage, profileStorageKey, state, debounceMs]);
+  }, [key, profileId, profileStorage, profileStorageKey, state, debounceMs, persistentValue]);
 
   // Native and same-document events must accept the same data before
   // consuming pending edits. A null storage value means explicit deletion.
   useEffect(() => {
-    const receive = (raw: string | null) => {
+    const receive = (raw: string | null, competingWriter = true) => {
       try {
         const incoming =
           raw === null
@@ -281,7 +301,18 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
                 validateRef.current,
               );
         if (incoming.dropped < 0 || (incoming.dropped && pendingRef.current)) return;
-        writeOnMount.current = false;
+        if (
+          competingWriter &&
+          pendingRef.current &&
+          raw !== JSON.stringify({ v: SCHEMA_VERSION, data: stateRef.current })
+        ) {
+          onErrorRef.current?.(
+            new Error('Records changed in another tab. Your edits are still unsaved.'),
+          );
+          return;
+        }
+        snapshot.current = raw;
+        readProblem.current = false;
         pendingRef.current = false;
         stateRef.current = incoming.value;
         setStateInternal(incoming.value);
@@ -299,7 +330,8 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
         detail.profileId === profileId &&
         detail.sourceId !== registryOwner.current
       )
-        receive(detail.value);
+        // Store writers compete. Restore and sync notifications already flush or merge pending edits.
+        receive(detail.value, detail.sourceId !== undefined);
     };
     window.addEventListener('storage', onStorage);
     window.addEventListener(LOCAL_STORAGE_CHANGE, onLocalChange);
