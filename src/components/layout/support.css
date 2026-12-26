@@ -288,3 +288,39 @@ main > :has(.modal-panel) {
 .demo-bar span {
   flex: 1 1 16rem;
 }
+
+.win .storage-warning {
+  position: sticky;
+  top: env(safe-area-inset-top, 0px);
+  z-index: 10;
+  max-height: 50dvh;
+  overflow: auto;
+  background: var(--sd-surface);
+  box-shadow: 0 3px 12px rgb(0 0 0 / 12%);
+}
+.storage-feedback {
+  display: block;
+  margin-top: 0.5rem;
+  font-weight: 600;
+}
+.backup-reminder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  padding-block: 0.6rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid var(--sd-border);
+  color: var(--sd-muted);
+}
+.backup-reminder span {
+  flex: 1 1 19rem;
+}
+.backup-reminder a,
+.backup-reminder button {
+  color: var(--sd-fg);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+  padding-block: 0.4rem;
+}

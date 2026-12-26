@@ -1,11 +1,14 @@
 import { isDemo, workspaceUrl } from '../../lib/demo';
 import { applyShellUpdate, watchShell } from '../../lib/serviceWorker';
 import { useCallback, useEffect, useState } from 'react';
-import { Outlet, useLocation } from 'react-router-dom';
+import { Link, Outlet, useLocation } from 'react-router-dom';
 import { Topbar } from './Topbar';
 import { SearchPalette } from '../SearchPalette';
 import { useAccountProfile } from '../../features/sync/AccountProfile';
-import { flushProfile, getProfileStorageKey } from '../../lib/safeStorage';
+import { getInMemoryPersistentValue } from '../../store/usePersistentState';
+import { downloadRecovery } from '../../store/backup';
+import { useTimer } from '../../features/timer/TimerProvider';
+import { retryProfileSave, getProfileStorageKey } from '../../lib/safeStorage';
 import { EXAM_TIMETABLE_KEY } from '../../store/examTimetable';
 import { KEYS, useStore } from '../../store/AppStore';
 
@@ -41,7 +44,8 @@ export function AppShell() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const { pathname } = useLocation();
-  const { toast, storageError, dismissStorageError } = useStore();
+  const { toast, storageError } = useStore();
+  const [showBackup, setShowBackup] = useState(true);
 
   const [applying, setApplying] = useState(false);
   const [offlineWarning, setOfflineWarning] = useState(false);
@@ -141,31 +145,22 @@ export function AppShell() {
           </div>
         )}
 
-        {storageError && (
-          <div role="alert" className="sd-notice">
-            <span>{storageError}</span>
+        {!isDemo && storageError && <StorageWarning message={storageError} />}
+        {!isDemo && !storageError && showBackup && pathname === '/today' && (
+          <aside className="backup-reminder" aria-label="Backup reminder">
+            <span>
+              This workspace uses browser storage. Keep a separate ZIP copy before clearing site
+              data or changing devices.
+            </span>
+            <Link to="/settings">Back up workspace</Link>
             <button
               type="button"
-              className="pill d s"
-              onClick={() => {
-                try {
-                  flushProfile(profileId);
-                  dismissStorageError();
-                } catch {
-                  toast({
-                    tone: 'danger',
-                    message:
-                      'Changes are still unsaved. Keep this tab open and check browser storage.',
-                  });
-                }
-              }}
+              aria-label="Remind me about backups later"
+              onClick={() => setShowBackup(false)}
             >
-              Retry saving
-            </button>{' '}
-            <button type="button" className="pill d s" onClick={dismissStorageError}>
-              Dismiss
+              Later
             </button>
-          </div>
+          </aside>
         )}
 
         <main id="main-content" tabIndex={-1}>
@@ -173,6 +168,64 @@ export function AppShell() {
         </main>
       </div>
       <SearchPalette open={searchOpen} onClose={() => setSearchOpen(false)} />
+    </div>
+  );
+}
+
+function StorageWarning({ message }: { message: string }) {
+  const { profileId } = useAccountProfile();
+  const timer = useTimer();
+  const { toast, dismissStorageError } = useStore();
+  const [feedback, setFeedback] = useState('');
+  function retry() {
+    try {
+      retryProfileSave(profileId);
+      if (
+        [...Object.values(KEYS), EXAM_TIMETABLE_KEY].some(
+          (key) => getInMemoryPersistentValue(key)?.unreadable,
+        )
+      ) {
+        setFeedback(
+          'Some records could not be loaded. Export a recovery copy before reloading to check them.',
+        );
+        return;
+      }
+      dismissStorageError();
+      toast({
+        tone: 'success',
+        message: 'Storage is available. Recheck any failed uploads and export a ZIP in Settings.',
+      });
+    } catch {
+      setFeedback('Saving still failed. Keep this tab open and export a recovery copy.');
+    }
+  }
+  function recover() {
+    try {
+      downloadRecovery(profileId, timer?.timer.recoveryStats);
+      setFeedback(
+        'Download requested. Check your Downloads folder. Browser saving still needs attention.',
+      );
+    } catch (error) {
+      setFeedback(
+        'Recovery export failed. ' +
+          (error instanceof Error ? error.message : 'Check your browser download settings.'),
+      );
+    }
+  }
+  return (
+    <div role="alert" className="sd-notice storage-warning">
+      <span>
+        <strong>Storage warning.</strong> {message} Changes may be unsaved. Keep this tab open.
+        Export a recovery JSON now to keep the records in this tab, including pending edits. Study
+        Materials and attachments are excluded.
+        {feedback && <span className="storage-feedback">{feedback}</span>}
+      </span>
+      <button className="pill s" type="button" onClick={recover}>
+        Export recovery copy
+      </button>
+      <button className="pill d s" type="button" onClick={retry}>
+        Retry saving
+      </button>
     </div>
   );
 }

@@ -30,6 +30,9 @@ import { migrateStoredValue } from '../../store/usePersistentState';
 import { useNow } from '../../hooks/useNow';
 import {
   getActiveStorageProfile,
+  registerFlush,
+  lastStorageError,
+  reportStorageFailure,
   persistenceEpoch,
   restoring,
   storage,
@@ -137,18 +140,27 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
       persistenceEpoch(initial.profile) !== initial.epoch
     )
       return;
-    try {
-      readStats();
-    } catch (error) {
-      console.warn('[studydesk] leaving timer storage untouched', error);
-      return;
-    }
     const value = JSON.stringify(stats);
-    if (!storage.setItem(TIMER_STORAGE_KEY, value)) {
-      console.warn('[studydesk] timer stats not persisted:', storage.reason);
-      return;
+    let saved = false;
+    let original: string | null | undefined;
+    const persist = () => {
+      if (saved || persistenceEpoch(initial.profile) !== initial.epoch) return;
+      const current = JSON.stringify(readStats());
+      if (original !== undefined && current !== original)
+        throw new Error('Timer totals changed in another tab.');
+      original = current;
+      if (!storage.setItem(TIMER_STORAGE_KEY, value)) throw lastStorageError();
+      saved = true;
+      announceLocalStorageChange({ key: TIMER_STORAGE_KEY, value });
+    };
+    try {
+      persist();
+    } catch (error) {
+      reportStorageFailure(initial.profile, error instanceof Error ? error : lastStorageError());
+      return registerFlush((target) => {
+        if (target === initial.profile && target === getActiveStorageProfile()) persist();
+      });
     }
-    announceLocalStorageChange({ key: TIMER_STORAGE_KEY, value });
   }, [stats, initial]);
 
   /* --- single interval, only while running --- */
@@ -257,6 +269,7 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     mode,
     remaining,
     isRunning,
+    recoveryStats: initial.readable ? stats : undefined,
     progress: total > 0 ? 1 - remaining / total : 0,
     minutes: Math.floor(remaining / 60),
     seconds: remaining % 60,

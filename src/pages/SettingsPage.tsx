@@ -279,16 +279,21 @@ export function SettingsPage() {
               <h2 id="setting-0" tabIndex={-1}>
                 Backup &amp; restore
               </h2>
-              <span className="eb">
+              <p>
                 {recordSync
                   ? 'Your workspace stays in this browser. Use manual ZIP export/import for backups and device transfers.'
-                  : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1; use manual ZIP export/import to back up or move data between devices.'}
-              </span>
+                  : 'Oroquill v1 stores this profile locally in this browser. Cloud record sync is disabled in v1. Use manual ZIP export/import to move your data.'}
+              </p>
+              <p>
+                Export a ZIP regularly and keep an independent copy on another drive. Check the
+                download before clearing site data. Recovery JSON excludes Study Materials and
+                attachments.
+              </p>
               <p style={{ marginTop: 12 }}>
-                <Pill onClick={exportBackup}>Export backup</Pill>{' '}
-                <Pill dark onClick={() => setConfirmRestore(true)}>
-                  Import backup
-                </Pill>
+                <Pill dark onClick={exportBackup}>
+                  Export backup
+                </Pill>{' '}
+                <Pill onClick={() => setConfirmRestore(true)}>Import backup</Pill>
               </p>
               {confirmRestore && (
                 <aside className="dw" style={{ marginTop: 12 }}>

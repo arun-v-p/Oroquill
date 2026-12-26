@@ -8,6 +8,7 @@
 import { clearSyncProfile } from '../features/sync/syncGate';
 import { KEYS } from './AppStore';
 import {
+  getInMemoryPersistentValue,
   isEnvelope,
   migrateStoredValue,
   SCHEMA_VERSION,
@@ -51,6 +52,8 @@ import {
 } from './validators';
 
 export interface Backup {
+  /** Records-only snapshot. Absent collections must survive a recovery import. */
+  recovery?: true;
   app: 'studydesk';
   schemaVersion: number;
   exportedAt: string;
@@ -121,20 +124,55 @@ export async function downloadBackup(onProgress?: (progress: ArchiveProgress) =>
 }
 async function initiateDownload(onProgress?: (progress: ArchiveProgress) => void): Promise<void> {
   const profileId = getActiveStorageProfile();
+  const generation = profileGeneration();
+  const before = storageFailureCount();
   const data = exportBackup(profileId).data;
-  if (!storageForProfile(profileId).persistent)
-    throw new Error('Cannot verify persistent storage.');
+  if (storageFailureCount() !== before) throw new Error('Cannot verify persistent storage.');
   const blob = await createArchive(
     validateData(data, SCHEMA_VERSION),
     import.meta.env.VITE_APP_VERSION,
     onProgress,
     profileId,
   );
-  assertActiveProfile(profileId);
+  if (generation !== profileGeneration() || getActiveStorageProfile() !== profileId)
+    throw new Error('Backup cancelled because the profile changed.');
+  downloadFile(blob, 'backup', 'zip');
+}
+
+// The emergency path must never flush, read localStorage, or depend on IndexedDB.
+// Restrict the snapshot to mounted, profile-scoped records in the import allowlist.
+export function recoveryBackup(profileId: StorageProfileId, timer?: unknown): Backup {
+  if (profileId !== getActiveStorageProfile()) throw new Error('Profile changed.');
+  const data: Record<string, unknown> = {};
+  for (const key of [...Object.values(KEYS), EXAM_TIMETABLE_KEY]) {
+    const current = getInMemoryPersistentValue(key);
+    // An unreadable collection may only contain the empty boot fallback.
+    if (current && (!current.unreadable || current.pending)) data[key] = JSON.parse(current.value);
+  }
+  if (timer !== undefined) data[TIMER_STORAGE_KEY] = timer;
+  return {
+    app: 'studydesk',
+    schemaVersion: SCHEMA_VERSION,
+    exportedAt: new Date().toISOString(),
+    recovery: true,
+    data: validateData(data, SCHEMA_VERSION),
+  };
+}
+
+export function downloadRecovery(profileId: StorageProfileId, timer?: unknown) {
+  const backup = recoveryBackup(profileId, timer);
+  downloadFile(
+    new Blob([JSON.stringify(backup)], { type: 'application/json' }),
+    'recovery',
+    'json',
+  );
+}
+
+function downloadFile(blob: Blob, kind: string, extension: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `oroquill-backup-${new Date().toISOString().slice(0, 10)}.zip`;
+  a.download = `oroquill-${kind}-${new Date().toISOString().slice(0, 10)}.${extension}`;
   document.body.appendChild(a);
   try {
     a.click();
@@ -511,6 +549,7 @@ async function commitRestore(
   mode: ImportMode,
   check: () => void,
   onProgress?: (progress: ArchiveProgress) => void,
+  recovery = false,
 ): Promise<ImportResult> {
   const profileStorage = storageForProfile(profileId);
   const profileBlobs = materialBlobs.forProfile(profileId);
@@ -585,7 +624,7 @@ async function commitRestore(
       });
       check();
       verifyOriginal();
-      if (mode === 'replace') {
+      if (mode === 'replace' && !recovery) {
         for (const key of Object.keys(snapshot.storage))
           if (!profileStorage.removeItem(key))
             throw new Error(profileStorage.reason ?? `Could not clear "${key}".`);
@@ -600,7 +639,7 @@ async function commitRestore(
         writtenKeys.add(key);
         announcements.push({ key, value: raw });
       }
-      if (mode === 'replace') {
+      if (mode === 'replace' && !recovery) {
         // Keys that were removed by the replacement must also clear mounted stores.
         for (const key of Object.keys(snapshot.storage)) {
           if (!writtenKeys.has(key)) announcements.push({ key, value: null });
@@ -687,9 +726,14 @@ export async function importBackup(
     if (!current() || generation !== profileGeneration())
       throw new Error('Import cancelled because the profile changed.');
   }
-  const commit = (data: Record<string, unknown>, blobs: BlobEntry[], legacy: boolean) =>
+  const commit = (
+    data: Record<string, unknown>,
+    blobs: BlobEntry[],
+    legacy: boolean,
+    recovery = false,
+  ) =>
     withRestoreLock(profileId, () =>
-      commitRestore(data, blobs, legacy, profileId, mode, check, onProgress),
+      commitRestore(data, blobs, legacy, profileId, mode, check, onProgress, recovery),
     );
 
   if (file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip') {
@@ -722,7 +766,7 @@ export async function importBackup(
     if (backup.app !== 'studydesk' || !backup.data || typeof backup.data !== 'object')
       return { ok: false, error: 'That file is not an Oroquill backup.' };
     const version = assertSupportedBackupVersion(backup.schemaVersion);
-    return await commit(validateData(backup.data, version), [], true);
+    return await commit(validateData(backup.data, version), [], true, backup.recovery === true);
   } catch (error) {
     return {
       ok: false,
