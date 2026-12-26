@@ -8,6 +8,7 @@ export const APP_SHELL_CACHE_PREFIX = 'studydesk-shell-';
 export const APP_SHELL_PUBLIC_FILES = [
   'manifest.webmanifest',
   'favicon.svg',
+  'favicon.png',
   'icon-192.png',
   'icon-512.png',
   'apple-touch-icon.png',
