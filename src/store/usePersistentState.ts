@@ -34,6 +34,7 @@ export type Migration = (data: unknown) => unknown;
 interface InMemoryPersistentValue {
   value: string;
   pending: boolean;
+  unreadable?: boolean;
   owner: symbol;
 }
 
@@ -211,6 +212,7 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
   inMemoryPersistentValues.set(profileStorageKey, {
     value: persistentValue,
     pending: pendingRef.current,
+    unreadable: readProblem.current,
     owner: registryOwner.current,
   });
   const setPersistentState = useCallback<React.Dispatch<React.SetStateAction<T>>>(
@@ -266,7 +268,13 @@ export function usePersistentState<T>(opts: PersistentOptions<T>) {
       announceLocalStorageChange({ key, value, profileId, sourceId: registryOwner.current });
     };
     const unregister = registerFlush((target) => {
-      if (target === profileId && pendingRef.current) persist();
+      if (target !== profileId || !pendingRef.current) return;
+      try {
+        persist();
+      } catch (error) {
+        onErrorRef.current?.(error);
+        throw error;
+      }
     });
     const id = window.setTimeout(() => {
       if (getActiveStorageProfile() !== profileId) return;

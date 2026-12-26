@@ -8,6 +8,7 @@
 import {
   createContext,
   useCallback,
+  useLayoutEffect,
   useContext,
   useMemo,
   useRef,
@@ -29,6 +30,7 @@ import {
   isValidTask,
   isValidTimetableEntry,
 } from './validators';
+import { watchStorageFailures } from '../lib/safeStorage';
 import { createId } from '../lib/id';
 import {
   DEFAULT_SETTINGS,
@@ -110,13 +112,15 @@ export function AppStoreProvider({ children }: { children: ReactNode }) {
       (err.name === 'QuotaExceededError' || err.name === 'NS_ERROR_DOM_QUOTA_REACHED');
     const text =
       quota || name === 'QuotaExceededError'
-        ? 'Browser storage is full. Keep this tab open. Free up space and retry saving before leaving.'
-        : `A change could not be saved to this browser. ${message || 'Export a backup from Settings to be safe.'}`;
+        ? 'Browser storage is full. Free up space without clearing Oroquill site data.'
+        : message || 'Browser storage is unavailable.';
     // Report distinct failures instead of suppressing every error after the first.
     if (lastErrorRef.current === text) return;
     lastErrorRef.current = text;
     setStorageError(text);
   }, []);
+
+  useLayoutEffect(() => watchStorageFailures(onStorageError), [onStorageError]);
 
   const exams = useExamTimetableStore(onStorageError);
   const tasks = useCollection<Task>({

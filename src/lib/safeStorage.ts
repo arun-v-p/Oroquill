@@ -106,6 +106,22 @@ export function getProfileStorageKey(
   return physicalKey(profileId, key);
 }
 
+// Direct writers (for example materials and timer stats) bypass the React store.
+type FailureListener = (error: Error) => void;
+const failureListeners = new Set<FailureListener>();
+export function watchStorageFailures(listener: FailureListener) {
+  failureListeners.add(listener);
+  return () => {
+    failureListeners.delete(listener);
+  };
+}
+
+export function reportStorageFailure(id: StorageProfileId, error: Error) {
+  if (!isDemo && id === getActiveStorageProfile()) {
+    for (const listener of failureListeners) listener(error);
+  }
+}
+
 class ProfileStorage implements SafeStorage {
   constructor(
     private readonly backend: SafeStorage,
@@ -127,11 +143,17 @@ class ProfileStorage implements SafeStorage {
   setItem(key: string, value: string): boolean {
     if (this.getProfileId === getActiveStorageProfile && restoring(this.getProfileId()))
       return false;
-    return this.backend.setItem(physicalKey(this.getProfileId(), key), value);
+    const id = this.getProfileId();
+    const saved = this.backend.setItem(physicalKey(id, key), value);
+    if (!saved) reportStorageFailure(id, lastStorageError());
+    return saved;
   }
 
   removeItem(key: string): boolean {
-    return this.backend.removeItem(physicalKey(this.getProfileId(), key));
+    const id = this.getProfileId();
+    const removed = this.backend.removeItem(physicalKey(id, key));
+    if (!removed) reportStorageFailure(id, lastStorageError());
+    return removed;
   }
 
   private visibleKeys(): Array<{ logical: string; physical: string }> {
@@ -249,6 +271,13 @@ class DomStorage implements SafeStorage {
     }
   }
 
+  verifyAccess() {
+    if (!this.store) throw lastStorageError();
+    this.degraded = null;
+    this.failure = undefined;
+    this.fallback = null;
+  }
+
   private memory(): MemoryStorage {
     if (!this.fallback) this.fallback = new MemoryStorage(this.degraded ?? 'unavailable');
     return this.fallback;
@@ -349,6 +378,14 @@ export function storageFailureError(cause: unknown): Error {
 }
 
 const backend = isDemo ? new MemoryStorage('Temporary demo workspace') : new DomStorage();
+
+export function retryProfileSave(id: StorageProfileId) {
+  if (id !== getActiveStorageProfile()) throw new Error('Profile changed.');
+  const before = storageFailureCount();
+  flushProfile(id);
+  if (storageFailureCount() !== before) throw lastStorageError();
+  if (backend instanceof DomStorage) backend.verifyAccess();
+}
 
 export function lastStorageError(): Error {
   return (backend instanceof DomStorage && backend.failure) || storageFailureError(null);
