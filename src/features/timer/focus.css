@@ -13,11 +13,20 @@
   container-type: inline-size;
 }
 .focus-clock {
+  display: flex;
+  justify-content: center;
   font: 450 min(27cqw, 10rem)/1 var(--display);
   font-variant-numeric: lining-nums tabular-nums;
   font-kerning: none;
   letter-spacing: -0.025em;
   margin: 1.2rem 0 0;
+}
+.focus-digit {
+  flex: 0 0 1ch;
+  contain: layout paint;
+  /* Leave room for serif overhang while bounding each digit's repaint. */
+  overflow-clip-margin: 0.1em;
+  transform: translateZ(0);
 }
 .focus-clock[data-digits='3'] {
   font-size: min(24cqw, 10rem);

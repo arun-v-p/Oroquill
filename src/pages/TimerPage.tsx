@@ -19,10 +19,20 @@ function Countdown({ timer }: { timer: NonNullable<ReturnType<typeof useTimer>>[
   const minutes = String(Math.floor(remaining / 60));
   const seconds = String(remaining % 60).padStart(2, '0');
   const digits = Math.max(2, String(Math.floor(total / 60)).length);
+  const time = `${minutes.padStart(digits, '0')}:${seconds}`;
   return (
     <>
       <div role="timer" aria-label="Time remaining" className="focus-clock" data-digits={digits}>
-        {minutes.padStart(digits, '0')}:{seconds}
+        {/* Keep cells in place across ticks so only changed glyphs need paint. */}
+        {Array.from(time, (character, position) =>
+          character === ':' ? (
+            <span key={position}>:</span>
+          ) : (
+            <span className="focus-digit" key={position}>
+              {character}
+            </span>
+          ),
+        )}
       </div>
       <FocusHorizon progress={total > 0 ? 1 - remaining / total : 0} />
     </>
