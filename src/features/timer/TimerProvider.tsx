@@ -69,7 +69,7 @@ function useController() {
   }, [switchMode]);
   const locked = session !== null;
   const begin = () => {
-    if (!valid || timer.isRunning || timer.remaining === 0) return;
+    if (!valid || timer.isRunning || timer.finished) return;
     if (!session) setSession({ linkedId, minutes: durations.focus / 60 });
     timer.start();
   };

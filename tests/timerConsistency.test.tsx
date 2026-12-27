@@ -2,7 +2,7 @@ import { suspendPersistence } from '../src/lib/safeStorage';
 import { StrictMode } from 'react';
 import { act, fireEvent } from '@testing-library/react';
 import { vi, beforeEach, afterEach } from 'vitest';
-import { TimerProvider } from '../src/features/timer/TimerProvider';
+import { TimerProvider, useTimer } from '../src/features/timer/TimerProvider';
 import { KEYS, useStore } from '../src/store/AppStore';
 import { addDays, format } from 'date-fns';
 import { render, renderHook, screen } from '@testing-library/react';
@@ -96,6 +96,35 @@ describe('B3 timer lifecycle', () => {
     return view;
   }
   const tasks = () => JSON.parse(screen.getByTestId('tasks').textContent!);
+  it('ticks without rerendering timer controls or changing the running tab title', () => {
+    const rendered = vi.fn();
+    function ControllerProbe() {
+      rendered(useTimer());
+      return null;
+    }
+    render(
+      <AppStoreProvider>
+        <TimerProvider>
+          <TimerPage />
+          <ControllerProbe />
+        </TimerProvider>
+      </AppStoreProvider>,
+    );
+    const original = document.title;
+    click('Custom');
+    change('Custom focus minutes', '100');
+    click('Start');
+    const running = document.title;
+    rendered.mockClear();
+    tick(1000);
+    expect(screen.getByRole('timer')).toHaveTextContent('099:59');
+    tick(1000);
+    expect(screen.getByRole('timer')).toHaveTextContent('099:58');
+    expect(rendered).not.toHaveBeenCalled();
+    expect(document.title).toBe(running);
+    click('Pause');
+    expect(document.title).toBe(original);
+  });
   it('T24 T25 checks presets and rejects invalid custom minutes', () => {
     mount();
     for (const [preset, time] of [

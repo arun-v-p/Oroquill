@@ -8,9 +8,9 @@ import { SCHEMA_VERSION } from '../src/store/usePersistentState';
 vi.mock('../src/features/timer/usePomodoro', () => ({
   usePomodoro: () => ({
     mode: 'focus',
-    minutes: 25,
-    seconds: 0,
-    progress: 0,
+    total: 1500,
+    finished: false,
+    countdown: { subscribe: () => () => {}, secondsLeft: () => 1500 },
     focusSecondsToday: 0,
     sessionsToday: 0,
     switchMode: vi.fn(),

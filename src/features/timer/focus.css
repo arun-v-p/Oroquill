@@ -15,6 +15,7 @@
 .focus-clock {
   font: 450 min(27cqw, 10rem)/1 var(--display);
   font-variant-numeric: lining-nums tabular-nums;
+  font-kerning: none;
   letter-spacing: -0.025em;
   margin: 1.2rem 0 0;
 }
@@ -39,6 +40,8 @@
   opacity: 0.48;
 }
 .focus-track {
+  position: relative;
+  container-type: inline-size;
   border-top: 1px solid currentColor;
   height: 12px;
   background:
@@ -47,27 +50,33 @@
     repeating-linear-gradient(to right, currentColor 0 1px, transparent 1px 12.5%);
   border-right: 1px solid;
 }
-.focus-track span {
-  display: block;
-  position: relative;
-  background: var(--sd-marker);
+.focus-fill,
+.focus-cursor {
+  position: absolute;
+  left: 0;
   height: 3px;
   top: -2px;
+  will-change: transform;
 }
-.focus-track span::before,
-.focus-track span::after {
+.focus-fill {
+  width: 100%;
+  background: var(--sd-marker);
+  transform-origin: left;
+}
+.focus-cursor::before,
+.focus-cursor::after {
   content: '';
   position: absolute;
-  left: 100%;
+  left: 0;
   background: var(--sd-marker);
   transform: translateX(-50%);
 }
-.focus-track span::before {
+.focus-cursor::before {
   height: clamp(2.5rem, 5cqw, 4rem);
   width: 2px;
   bottom: -10px;
 }
-.focus-track span::after {
+.focus-cursor::after {
   bottom: calc(clamp(2.5rem, 5cqw, 4rem) - 14px);
   width: 0.8rem;
   height: 0.8rem;

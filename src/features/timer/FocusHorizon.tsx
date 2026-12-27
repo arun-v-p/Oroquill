@@ -31,7 +31,8 @@ export function FocusHorizon({ progress }: { progress: number }) {
     >
       <Relief />
       <div className="focus-track">
-        <span style={{ width: `${percent}%` }} />
+        <span className="focus-fill" style={{ transform: `scaleX(${progress})` }} />
+        <span className="focus-cursor" style={{ transform: `translateX(${percent}cqw)` }} />
       </div>
       <div className="focus-scale" aria-hidden="true">
         <span>0%</span>

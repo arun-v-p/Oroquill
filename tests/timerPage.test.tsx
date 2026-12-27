@@ -9,9 +9,9 @@ const { chime } = vi.hoisted(() => ({ chime: vi.fn() }));
 vi.mock('../src/features/timer/usePomodoro', () => ({
   usePomodoro: () => ({
     mode: 'focus',
-    minutes: 25,
-    seconds: 0,
-    progress: 0,
+    total: 1500,
+    finished: false,
+    countdown: { subscribe: () => () => {}, secondsLeft: () => 1500 },
     focusSecondsToday: 0,
     sessionsToday: 0,
     switchMode: vi.fn(),

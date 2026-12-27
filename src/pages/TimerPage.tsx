@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
 import { FocusHorizon } from '../features/timer/FocusHorizon';
 import '../features/planning/planning.css';
 import '../features/timer/focus.css';
@@ -12,6 +12,22 @@ import {
 } from '../features/timer/TimerProvider';
 import { useStore } from '../store/AppStore';
 import { Pill, Progress, STUDY_NAV, SectionNav, Segmented } from '../reference/Reference';
+
+function Countdown({ timer }: { timer: NonNullable<ReturnType<typeof useTimer>>['timer'] }) {
+  const { countdown, total } = timer;
+  const remaining = useSyncExternalStore(countdown.subscribe, countdown.secondsLeft);
+  const minutes = String(Math.floor(remaining / 60));
+  const seconds = String(remaining % 60).padStart(2, '0');
+  const digits = Math.max(2, String(Math.floor(total / 60)).length);
+  return (
+    <>
+      <div role="timer" aria-label="Time remaining" className="focus-clock" data-digits={digits}>
+        {minutes.padStart(digits, '0')}:{seconds}
+      </div>
+      <FocusHorizon progress={total > 0 ? 1 - remaining / total : 0} />
+    </>
+  );
+}
 
 export function TimerPage() {
   const controller = useTimer();
@@ -40,7 +56,7 @@ function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof u
     customBreak,
     setCustomBreak,
   } = controller;
-  const finished = timer.remaining === 0;
+  const { finished } = timer;
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (
@@ -68,8 +84,6 @@ function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof u
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [timer, valid, finished, begin]);
-  const minutes = String(timer.minutes).padStart(2, '0');
-  const seconds = String(timer.seconds).padStart(2, '0');
   // Completed tasks are not selectable, but keep an actively linked task
   // visible if it is completed while the timer session is in progress.
   const linkedTasks = tasks.items.filter((task) => !task.completed || task.id === linkedId);
@@ -102,15 +116,7 @@ function TimerView({ controller }: { controller: NonNullable<ReturnType<typeof u
         <div className="measure-label" role="status">
           {MODE_LABEL[timer.mode]} · {status}
         </div>
-        <div
-          role="timer"
-          aria-label="Time remaining"
-          className="focus-clock"
-          data-digits={minutes.length}
-        >
-          {minutes}:{seconds}
-        </div>
-        <FocusHorizon progress={timer.progress} />
+        <Countdown timer={timer} />
         <p className="focus-cycle">
           Session{' '}
           {(Math.max(0, timer.sessionsToday - (finished || timer.mode !== 'focus' ? 1 : 0)) % 4) +
