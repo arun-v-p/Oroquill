@@ -24,7 +24,7 @@
  * only on `isRunning`, and completion is handled in an effect (pure updater).
  * Sessions persist and are bucketed by local date.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { isValidTimerStats } from '../../store/validators';
 import { migrateStoredValue } from '../../store/usePersistentState';
 import { useNow } from '../../hooks/useNow';
@@ -100,12 +100,36 @@ export interface UsePomodoroOptions {
   durations?: Partial<Record<TimerMode, number>>;
 }
 
+// The controller only subscribes to completion. The readout subscribes to seconds
+// and can unmount during navigation without interrupting the deadline.
+function createCountdown(initial: number) {
+  let remaining = initial;
+  const listeners = new Set<() => void>();
+  return {
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    secondsLeft: () => remaining,
+    finished: () => remaining === 0,
+    setRemaining(value: number) {
+      if (remaining === value) return;
+      remaining = value;
+      listeners.forEach((notify) => notify());
+    },
+  };
+}
+
 export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) {
   const secs = useMemo(() => ({ ...DURATIONS, ...durations }), [durations]);
 
   const [mode, setMode] = useState<TimerMode>('focus');
   const [isRunning, setIsRunning] = useState(false);
-  const [remaining, setRemaining] = useState(secs.focus);
+  const [countdown] = useState(() => createCountdown(secs.focus));
+  const { setRemaining } = countdown;
+  const finished = useSyncExternalStore(countdown.subscribe, countdown.finished);
   const profile = getActiveStorageProfile();
   const epoch = persistenceEpoch(profile);
   const [initial, setInitial] = useState(() => ({ ...loadPersisted(), profile, epoch }));
@@ -128,7 +152,7 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     setRemaining(secs[mode]);
     setInitial(next);
     setStats(next.stats);
-  }, [epoch, profile, initial, secs, mode, clock]);
+  }, [epoch, profile, initial, secs, mode, clock, setRemaining]);
 
   /* --- persist stats --- */
   useEffect(() => {
@@ -195,26 +219,27 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     const id = window.setInterval(tick, 250); // sub-second granularity, no drift
     return () => window.clearInterval(id);
     // Deliberately NOT dependent on `remaining`: that is the drift bug.
-  }, [isRunning, mode, secs.focus, initial]);
+  }, [isRunning, mode, secs.focus, initial, setRemaining]);
 
   /* --- notify on completion --- */
   useEffect(() => {
     if (
       isRunning ||
-      remaining !== 0 ||
+      !finished ||
       initial.epoch !== persistenceEpoch(initial.profile) ||
       initial.profile !== getActiveStorageProfile()
     )
       return;
     onCompleteRef.current?.(mode, stats.completed);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isRunning, remaining]);
+  }, [isRunning, finished]);
 
   const start = useCallback(() => {
+    const remaining = countdown.secondsLeft();
     if (remaining <= 0) return;
     endsAtRef.current = Date.now() + remaining * 1000;
     setIsRunning(true);
-  }, [remaining]);
+  }, [countdown]);
 
   const pause = useCallback(() => {
     endsAtRef.current = null;
@@ -227,7 +252,7 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
     endsAtRef.current = null;
     setIsRunning(false);
     setRemaining(secs[mode]);
-  }, [mode, secs]);
+  }, [mode, secs, setRemaining]);
 
   const switchMode = useCallback(
     (next: TimerMode, { autostart = false }: { autostart?: boolean } = {}) => {
@@ -240,7 +265,7 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
         setIsRunning(true);
       }
     },
-    [secs],
+    [secs, setRemaining],
   );
 
   /** Pomodoro cycle: auto-suggest a long break every N focus sessions. */
@@ -252,27 +277,24 @@ export function usePomodoro({ onComplete, durations }: UsePomodoroOptions = {}) 
 
   const skip = useCallback(() => switchMode(nextMode()), [nextMode, switchMode]);
 
-  /* --- tab title, so the countdown is visible from another tab --- */
+  /* --- Keep the tab title stable throughout each running interval. --- */
   useEffect(() => {
     if (!isRunning) return;
     const base = document.title;
-    const m = String(Math.floor(remaining / 60)).padStart(2, '0');
-    const s = String(remaining % 60).padStart(2, '0');
-    document.title = `${m}:${s} · ${LABELS[mode]} — Oroquill`;
+    document.title = `Running · ${LABELS[mode]} — Oroquill`;
     return () => {
       document.title = base;
     };
-  }, [isRunning, remaining, mode]);
+  }, [isRunning, mode]);
 
   const total = secs[mode];
   return {
     mode,
-    remaining,
+    countdown,
+    finished,
     isRunning,
     recoveryStats: initial.readable ? stats : undefined,
-    progress: total > 0 ? 1 - remaining / total : 0,
-    minutes: Math.floor(remaining / 60),
-    seconds: remaining % 60,
+    total,
     epoch: initial.epoch,
     sessionsToday: stats.day === day ? stats.completed : 0,
     focusSecondsToday: stats.day === day ? stats.focusSeconds : 0,
