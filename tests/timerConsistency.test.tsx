@@ -117,9 +117,16 @@ describe('B3 timer lifecycle', () => {
     const running = document.title;
     rendered.mockClear();
     tick(1000);
-    expect(screen.getByRole('timer')).toHaveTextContent('099:59');
+    const clock = screen.getByRole('timer');
+    expect(clock).toHaveTextContent('099:59');
+    const mutations = new MutationObserver(() => {});
+    mutations.observe(clock, { childList: true, characterData: true, subtree: true });
     tick(1000);
-    expect(screen.getByRole('timer')).toHaveTextContent('099:58');
+    const changes = mutations.takeRecords();
+    mutations.disconnect();
+    expect(clock).toHaveTextContent('099:58');
+    expect(changes).toHaveLength(1);
+    expect(changes[0]?.target).toBe(clock.lastChild?.firstChild);
     expect(rendered).not.toHaveBeenCalled();
     expect(document.title).toBe(running);
     click('Pause');
@@ -133,7 +140,7 @@ describe('B3 timer lifecycle', () => {
       ['15/3', '15:00'],
     ] as const) {
       click(preset);
-      expect(screen.getByText(time)).toBeVisible();
+      expect(screen.getByRole('timer')).toHaveTextContent(time);
     }
     click('Custom');
     for (const raw of ['', '0', '1.5', '481']) {
@@ -148,14 +155,14 @@ describe('B3 timer lifecycle', () => {
     tick(3000);
     click('Pause');
     tick(60000);
-    expect(screen.getByText('00:57')).toBeVisible();
+    expect(screen.getByRole('timer')).toHaveTextContent('00:57');
     expect(screen.getByLabelText('Linked to')).toBeDisabled();
     expect(screen.getByText('50/10')).toBeDisabled();
     click('Resume');
     tick(2000);
-    expect(screen.getByText('00:55')).toBeVisible();
+    expect(screen.getByRole('timer')).toHaveTextContent('00:55');
     click('Reset');
-    expect(screen.getByText('01:00')).toBeVisible();
+    expect(screen.getByRole('timer')).toHaveTextContent('01:00');
     expect(tasks()[0].actualFocusMinutes).toBe(0);
   });
   it('measures elapsed time through pause and reset without crediting unfinished work', () => {
